@@ -15,13 +15,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +55,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.dadeyar.studio.data.AppSettings
+import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.engine.AudioDecoder
@@ -101,6 +103,7 @@ fun VoiceCloneScreen(
     var refWavFile by remember { mutableStateOf<File?>(null) }
     var refLabel by remember { mutableStateOf("نمونه صدای مرجع (۳ تا ۱۰ ثانیه) ضبط یا انتخاب کنید.") }
     var refTranscript by remember { mutableStateOf("") }
+    var profileSaveName by remember { mutableStateOf("") }
 
     var inputTab by remember { mutableIntStateOf(0) } // 0 = Text-to-Clone, 1 = Voice-to-Voice
     var targetText by remember { mutableStateOf("") }
@@ -230,6 +233,33 @@ fun VoiceCloneScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (refWavFile != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = profileSaveName,
+                        onValueChange = { profileSaveName = it },
+                        label = { Text("نام صدا برای ذخیره در مخزن") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(onClick = {
+                        val name = profileSaveName.trim().ifBlank { "صدای کلون ${System.currentTimeMillis() % 1000}" }
+                        storage.upsertVoiceProfile(
+                            SavedVoiceProfile(
+                                name = name,
+                                refAudioPath = refWavFile!!.absolutePath,
+                                refText = refTranscript.trim()
+                            )
+                        )
+                        profileSaveName = ""
+                        scope.launch { snackbar.showSnackbar("صدا در مخزن برای ویزارد تبلیغات ذخیره شد ✅") }
+                    }) {
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("ذخیره در مخزن")
+                    }
+                }
+            }
         }
 
         // Section 2: Target Content (Text or Voice-to-Voice)
@@ -439,7 +469,7 @@ fun VoiceCloneScreen(
                             scope.launch { snackbar.showSnackbar("صدای کلون‌شده به پروژه اضافه شد ✅") }
                         }
                     ) {
-                        Icon(Icons.Rounded.Send, contentDescription = null, tint = Color.Black)
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = Color.Black)
                         Spacer(Modifier.width(6.dp))
                         Text("افزودن به پروژه", color = Color.Black)
                     }

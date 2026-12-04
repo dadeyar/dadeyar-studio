@@ -1,9 +1,9 @@
 {
   "app/build.gradle.kts": {
-    "mtime": 1796404917.5131528,
-    "seen": 1796406914.6681955,
-    "ast_hash": "de19a871c2f77d17596479a7f453db70",
-    "semantic_hash": "de19a871c2f77d17596479a7f453db70"
+    "mtime": 1796408354.9014761,
+    "seen": 1796409441.7172105,
+    "ast_hash": "c17bd71b21e986fd1331a098b36d7c0c",
+    "semantic_hash": "c17bd71b21e986fd1331a098b36d7c0c"
   },
   "app/src/main/java/com/dadeyar/studio/MainActivity.kt": {
     "mtime": 1796406288.0874555,
@@ -12,16 +12,16 @@
     "semantic_hash": "d74b746ffdd2d1a34eb6951d8cab3adc"
   },
   "app/src/main/java/com/dadeyar/studio/data/StudioModels.kt": {
-    "mtime": 1796404917.6464136,
-    "seen": 1796406914.6681955,
-    "ast_hash": "12f01f7c8d28656e72c6328e595ebeff",
-    "semantic_hash": "12f01f7c8d28656e72c6328e595ebeff"
+    "mtime": 1796408355.0902863,
+    "seen": 1796409441.7172105,
+    "ast_hash": "e8cc1737be500124bcdd40ccd88513cc",
+    "semantic_hash": "e8cc1737be500124bcdd40ccd88513cc"
   },
   "app/src/main/java/com/dadeyar/studio/data/StudioStorage.kt": {
-    "mtime": 1796404917.7873528,
-    "seen": 1796406914.6681955,
-    "ast_hash": "50fa3f05e1927813ca5b8e74c8e71e47",
-    "semantic_hash": "50fa3f05e1927813ca5b8e74c8e71e47"
+    "mtime": 1796408355.2382658,
+    "seen": 1796409441.7172105,
+    "ast_hash": "f4dc2b15036937db89ac582cf7061efa",
+    "semantic_hash": "f4dc2b15036937db89ac582cf7061efa"
   },
   "app/src/main/java/com/dadeyar/studio/engine/AudioDecoder.kt": {
     "mtime": 1796378962.3338277,
@@ -90,16 +90,16 @@
     "semantic_hash": "1142bcb213030d43a32cc101df2b3a6f"
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/MainShellScreen.kt": {
-    "mtime": 1796406288.3087125,
-    "seen": 1796406914.6681955,
-    "ast_hash": "5dea1406ce3871a69f430fc260cfb10c",
-    "semantic_hash": "5dea1406ce3871a69f430fc260cfb10c"
+    "mtime": 1796408598.3251565,
+    "seen": 1796409441.7172105,
+    "ast_hash": "b34d0429c74d2855672316e5add11a7a",
+    "semantic_hash": "b34d0429c74d2855672316e5add11a7a"
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/SettingsScreen.kt": {
-    "mtime": 1796404918.1235366,
-    "seen": 1796406914.6681955,
-    "ast_hash": "7e8d09e00f6739a99e462a0b4edecb2f",
-    "semantic_hash": "7e8d09e00f6739a99e462a0b4edecb2f"
+    "mtime": 1796408577.0430791,
+    "seen": 1796409441.7172105,
+    "ast_hash": "63117b1a1873da92b39a23fb8f186712",
+    "semantic_hash": "63117b1a1873da92b39a23fb8f186712"
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/StudioPlaceholderScreens.kt": {
     "mtime": 1796406288.6919935,
@@ -138,10 +138,10 @@
     "semantic_hash": "f092910dfa8e47c5a37a452c3f6baf8a"
   },
   "settings.gradle.kts": {
-    "mtime": 1796378472.6671169,
-    "seen": 1796383070.810532,
-    "ast_hash": "71b3e5410015a135ff24e3cef87b2f1d",
-    "semantic_hash": "71b3e5410015a135ff24e3cef87b2f1d"
+    "mtime": 1796408796.2993767,
+    "seen": 1796409441.7182124,
+    "ast_hash": "7229045e587925675127bcfd670e2524",
+    "semantic_hash": "7229045e587925675127bcfd670e2524"
   },
   "app/src/main/java/com/dadeyar/studio/engine/DubTrackAssembler.kt": {
     "mtime": 1796406098.8775904,
@@ -210,10 +210,10 @@
     "semantic_hash": "0357fce97ce0a36647b5519596afa1fc"
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/tools/SpeechToTextScreen.kt": {
-    "mtime": 1796406168.9340627,
-    "seen": 1796406914.6681955,
-    "ast_hash": "6bbbd8bb69d4cf03e385c31986bb2ed9",
-    "semantic_hash": "6bbbd8bb69d4cf03e385c31986bb2ed9"
+    "mtime": 1796408454.9165184,
+    "seen": 1796409441.7172105,
+    "ast_hash": "b93da3cf783042f6052d6da1c918ef89",
+    "semantic_hash": "b93da3cf783042f6052d6da1c918ef89"
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/tools/ToolScaffold.kt": {
     "mtime": 1796406168.79082,
@@ -222,15 +222,93 @@
     "semantic_hash": "4af95b50ccbb231647190d2b49445708"
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/tools/VoiceCloneScreen.kt": {
-    "mtime": 1796406169.2400632,
-    "seen": 1796406914.6681955,
-    "ast_hash": "310d68f0259410e4d696201c6dfc608a",
-    "semantic_hash": "310d68f0259410e4d696201c6dfc608a"
+    "mtime": 1796408355.515672,
+    "seen": 1796409441.7182124,
+    "ast_hash": "55474c775def0afb219f1365e7f06ef7",
+    "semantic_hash": "55474c775def0afb219f1365e7f06ef7"
   },
   "app/src/test/java/com/dadeyar/studio/Phase2EnginesTests.kt": {
     "mtime": 1796406326.167811,
     "seen": 1796406914.6681955,
     "ast_hash": "41fa35ee383916b4c991ed9ef50b8605",
     "semantic_hash": "41fa35ee383916b4c991ed9ef50b8605"
+  },
+  "app/src/main/java/com/dadeyar/studio/engine/BgmSynthesizer.kt": {
+    "mtime": 1796408455.109622,
+    "seen": 1796409441.7172105,
+    "ast_hash": "4441cab4cf87bc1e960e535823ad81d1",
+    "semantic_hash": "4441cab4cf87bc1e960e535823ad81d1"
+  },
+  "app/src/main/java/com/dadeyar/studio/engine/CardBitmapRenderer.kt": {
+    "mtime": 1796408455.2831876,
+    "seen": 1796409441.7172105,
+    "ast_hash": "35db4039b9e4dd052a101757f73e32b4",
+    "semantic_hash": "35db4039b9e4dd052a101757f73e32b4"
+  },
+  "app/src/main/java/com/dadeyar/studio/engine/CommercialVideoMerger.kt": {
+    "mtime": 1796408529.2292166,
+    "seen": 1796409441.7172105,
+    "ast_hash": "5c9db8b640dac59a079937861a4b3966",
+    "semantic_hash": "5c9db8b640dac59a079937861a4b3966"
+  },
+  "app/src/main/java/com/dadeyar/studio/engine/FlowDownloadsHelper.kt": {
+    "mtime": 1796408402.4616182,
+    "seen": 1796409441.7172105,
+    "ast_hash": "c6c3bb7c39fcea5709a105ceb80e8dc0",
+    "semantic_hash": "c6c3bb7c39fcea5709a105ceb80e8dc0"
+  },
+  "app/src/main/java/com/dadeyar/studio/engine/LipSyncVoiceReplacer.kt": {
+    "mtime": 1796408402.1454375,
+    "seen": 1796409441.7172105,
+    "ast_hash": "15107c058198fe143bd278e2a1977793",
+    "semantic_hash": "15107c058198fe143bd278e2a1977793"
+  },
+  "app/src/main/java/com/dadeyar/studio/engine/TimeSyncAudioEngine.kt": {
+    "mtime": 1796408401.9923522,
+    "seen": 1796409441.7172105,
+    "ast_hash": "0539b778b628144ac920e3f00af1ed1c",
+    "semantic_hash": "0539b778b628144ac920e3f00af1ed1c"
+  },
+  "app/src/main/java/com/dadeyar/studio/network/CommercialScenarioEngine.kt": {
+    "mtime": 1796408402.2955346,
+    "seen": 1796409441.7172105,
+    "ast_hash": "59cd37cbc9620a168c1ddb58bde5e7a5",
+    "semantic_hash": "59cd37cbc9620a168c1ddb58bde5e7a5"
+  },
+  "app/src/main/java/com/dadeyar/studio/network/HuggingFaceSpaceResolver.kt": {
+    "mtime": 1796408401.5926738,
+    "seen": 1796409441.7172105,
+    "ast_hash": "eecedd6529f0da8e36a7832f1fc87c7c",
+    "semantic_hash": "eecedd6529f0da8e36a7832f1fc87c7c"
+  },
+  "app/src/main/java/com/dadeyar/studio/network/SeedVcService.kt": {
+    "mtime": 1796408401.755908,
+    "seen": 1796409441.7172105,
+    "ast_hash": "04c59038691b014945654f56c6fed82f",
+    "semantic_hash": "04c59038691b014945654f56c6fed82f"
+  },
+  "app/src/main/java/com/dadeyar/studio/ui/screens/commercial/CommercialWizardScreen.kt": {
+    "mtime": 1796408529.7815294,
+    "seen": 1796409441.7172105,
+    "ast_hash": "130080c11cb82a5325aaba7acfc71670",
+    "semantic_hash": "130080c11cb82a5325aaba7acfc71670"
+  },
+  "app/src/main/java/com/dadeyar/studio/ui/screens/commercial/CommercialWizardSteps1to4.kt": {
+    "mtime": 1796408576.7055514,
+    "seen": 1796409441.7172105,
+    "ast_hash": "6b23834eb875996998d36ab388eee12f",
+    "semantic_hash": "6b23834eb875996998d36ab388eee12f"
+  },
+  "app/src/main/java/com/dadeyar/studio/ui/screens/commercial/CommercialWizardSteps5to8.kt": {
+    "mtime": 1796409074.8783333,
+    "seen": 1796409441.7172105,
+    "ast_hash": "be6d897d3d142ade0310981909226c48",
+    "semantic_hash": "be6d897d3d142ade0310981909226c48"
+  },
+  "app/src/test/java/com/dadeyar/studio/Phase3CommercialTests.kt": {
+    "mtime": 1796408598.5188487,
+    "seen": 1796409441.7182124,
+    "ast_hash": "1578dc9ffd04292475f52c557c525868",
+    "semantic_hash": "1578dc9ffd04292475f52c557c525868"
   }
 }

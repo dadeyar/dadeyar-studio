@@ -1,0 +1,296 @@
+package com.dadeyar.studio.engine
+
+import android.content.Context
+import android.net.Uri
+import androidx.media3.common.Effect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.Presentation
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import com.dadeyar.studio.data.BgmStyle
+import com.dadeyar.studio.data.ProductAsset
+import com.dadeyar.studio.data.SceneAudioChoice
+import com.dadeyar.studio.data.SceneItem
+import com.dadeyar.studio.data.StudioProject
+import com.google.common.collect.ImmutableList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Pure JVM audio stitcher + Auto-Ducked BGM mixer for multi-scene commercial ads.
+ */
+object CommercialAudioAssembler {
+
+    const val SAMPLE_RATE = 44100
+
+    fun assembleCommercialMasterWav(
+        segmentClips: List<Pair<Float, ShortArray?>>, // (durationSec, optional mono 44.1kHz speech)
+        bgmStyle: BgmStyle,
+        outWavFile: File
+    ): Float {
+        val totalSec = segmentClips.sumOf { it.first.toDouble() }.toFloat().coerceAtLeast(1f)
+        val totalSamples = (totalSec * SAMPLE_RATE).roundToInt().coerceAtLeast(SAMPLE_RATE)
+        val speechMix = FloatArray(totalSamples)
+        val speechActive = BooleanArray(totalSamples)
+
+        var cursor = 0
+        for ((durSec, monoOpt) in segmentClips) {
+            val segLen = (durSec * SAMPLE_RATE).roundToInt().coerceAtLeast(1)
+            if (monoOpt != null && monoOpt.isNotEmpty()) {
+                val copyLen = min(segLen, min(monoOpt.size, totalSamples - cursor))
+                for (i in 0 until copyLen) {
+                    speechMix[cursor + i] = monoOpt[i].toFloat()
+                    speechActive[cursor + i] = true
+                }
+            }
+            cursor += segLen
+        }
+
+        val bgmSamples = if (bgmStyle != BgmStyle.NONE) {
+            BgmSynthesizer.generateMono44100(bgmStyle, totalSec)
+        } else null
+
+        val out = ShortArray(totalSamples)
+        var duck = 0.50f
+        for (i in 0 until totalSamples) {
+            val targetDuck = if (speechActive[i]) 0.16f else 0.50f
+            duck = if (duck > targetDuck) max(targetDuck, duck - 0.004f) else min(targetDuck, duck + 0.0008f)
+            val bgm = if (bgmSamples != null && i < bgmSamples.size) bgmSamples[i] * duck else 0f
+            out[i] = (speechMix[i] + bgm)
+                .roundToInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                .toShort()
+        }
+
+        WavUtils.writeWav(outWavFile, WavUtils.normalizeAndSoftLimit(out), SAMPLE_RATE, 1)
+        return totalSamples.toFloat() / SAMPLE_RATE.toFloat()
+    }
+}
+
+/**
+ * Hardware-accelerated multi-scene commercial video merger powered by AndroidX Media3 Transformer.
+ */
+@UnstableApi
+object CommercialVideoMerger {
+
+    suspend fun mergeCommercialProject(
+        context: Context,
+        project: StudioProject,
+        product: ProductAsset?,
+        workDir: File,
+        onProgress: (Float, String) -> Unit
+    ): Result<File> {
+        val validScenes = project.scenes.filter { it.renderedClipPath.isNotBlank() && File(it.renderedClipPath).exists() }
+        if (validScenes.isEmpty()) {
+            return Result.failure(IllegalArgumentException("حداقل یک سکانس باید دارای کلیپ ویدئویی از Google Flow باشد."))
+        }
+
+        workDir.mkdirs()
+        val ratio = project.aspectRatio
+        val editedItems = mutableListOf<EditedMediaItem>()
+        val audioSegments = mutableListOf<Pair<Float, ShortArray?>>()
+
+        try {
+            withContext(Dispatchers.IO) {
+                onProgress(0.08f, "آماده‌سازی کارت‌های برند، زیرنویس و صداها...")
+
+                // 1. Optional Intro Card
+                if (project.introEnabled && project.introTextFa.isNotBlank()) {
+                    val introPng = CardBitmapRenderer.renderIntroCard(
+                        context = context,
+                        ratio = ratio,
+                        titleFa = project.introTextFa,
+                        subtitleFa = project.clientName.ifBlank { project.name },
+                        outPng = File(workDir, "intro_${System.currentTimeMillis()}.png")
+                    )
+                    editedItems.add(buildImageMediaItem(introPng, durationSec = 2.5f, ratio.width, ratio.height))
+                    audioSegments.add(2.5f to null)
+                }
+
+                // 2. Main Commercial Scene Clips
+                for ((idx, scene) in validScenes.withIndex()) {
+                    val clipFile = File(scene.renderedClipPath)
+                    val clipDur = VideoAnalyzer.getVideoDurationSec(context, Uri.fromFile(clipFile)).coerceAtLeast(1f)
+                    val effects = mutableListOf<Effect>(
+                        Presentation.createForWidthAndHeight(
+                            ratio.width,
+                            ratio.height,
+                            Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+                        )
+                    )
+
+                    if (project.subtitlesEnabled && scene.dialogueFaDiacritized.isNotBlank()) {
+                        val subBmp = CardBitmapRenderer.renderMinimalSubtitleOverlay(
+                            context = context,
+                            width = ratio.width,
+                            height = ratio.height,
+                            text = scene.dialogueFaDiacritized
+                        )
+                        effects.add(OverlayEffect(ImmutableList.of(BitmapOverlay.createStaticBitmapOverlay(subBmp))))
+                    }
+
+                    val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(clipFile)))
+                        .setRemoveAudio(true)
+                        .setEffects(Effects(emptyList(), effects))
+                        .build()
+                    editedItems.add(item)
+
+                    val chosenAudioMono = resolveSceneAudioMono(scene, clipFile, workDir)
+                    audioSegments.add(clipDur to chosenAudioMono)
+                    onProgress(0.10f + 0.15f * (idx + 1) / validScenes.size, "آماده‌سازی شات ${idx + 1}...")
+                }
+
+                // 3. Packshot + CTA Card (real studio product photo -> Rule #5)
+                val prodImgPath = product?.enhancedPhotoPath?.ifBlank { product.rawPhotoPaths.firstOrNull().orEmpty() }.orEmpty()
+                if (project.ctaMessageFa.isNotBlank() || project.ctaKeywordOrPhone.isNotBlank() || prodImgPath.isNotBlank()) {
+                    val ctaPng = CardBitmapRenderer.renderPackshotCtaCard(
+                        context = context,
+                        ratio = ratio,
+                        productPhotoPath = prodImgPath,
+                        ctaMessageFa = project.ctaMessageFa,
+                        ctaContactFa = project.ctaKeywordOrPhone,
+                        outPng = File(workDir, "cta_${System.currentTimeMillis()}.png")
+                    )
+                    editedItems.add(buildImageMediaItem(ctaPng, durationSec = 3.5f, ratio.width, ratio.height))
+                    audioSegments.add(3.5f to null)
+                }
+
+                // 4. Brand Outro Card
+                if (project.outroBrandName.isNotBlank() || project.outroBrandHandle.isNotBlank()) {
+                    val outroPng = CardBitmapRenderer.renderBrandOutroCard(
+                        context = context,
+                        ratio = ratio,
+                        brandName = project.outroBrandName,
+                        brandHandle = project.outroBrandHandle,
+                        logoPath = project.outroLogoPath,
+                        outPng = File(workDir, "outro_${System.currentTimeMillis()}.png")
+                    )
+                    editedItems.add(buildImageMediaItem(outroPng, durationSec = 3.0f, ratio.width, ratio.height))
+                    audioSegments.add(3.0f to null)
+                }
+            }
+
+            // 5. Render silent video sequence via Media3 Transformer on Main Looper
+            onProgress(0.30f, "رندر سخت‌افزاری تصویر (Media3 Transformer)...")
+            val silentMp4 = File(workDir, "merged_silent_${System.currentTimeMillis()}.mp4")
+            runTransformerSequence(context, editedItems, silentMp4) { p ->
+                onProgress(0.30f + p * 0.50f, "ادغام ویدئوی سکانس‌ها (${(p * 100).roundToInt()}%)...")
+            }
+
+            // 6. Stitch Master Audio + Auto-Ducking BGM
+            onProgress(0.84f, "میکس صداگذاری‌ها و موسیقی پس‌زمینه...")
+            val masterWav = File(workDir, "master_audio_${System.currentTimeMillis()}.wav")
+            withContext(Dispatchers.IO) {
+                CommercialAudioAssembler.assembleCommercialMasterWav(audioSegments, project.bgmStyle, masterWav)
+            }
+
+            // 7. Mux Final Video + Master AAC Audio
+            onProgress(0.92f, "ترکیب نهایی و ذخیره‌سازی MP4...")
+            val finalMp4 = File(workDir, "DadeyarAd_${System.currentTimeMillis()}.mp4")
+            val muxRes = VideoAudioMuxer.muxVideoWithDubbedWav(context, Uri.fromFile(silentMp4), masterWav, finalMp4)
+            silentMp4.delete()
+            masterWav.delete()
+
+            muxRes.onSuccess { onProgress(1.0f, "تکمیل شد ✅") }
+            return muxRes
+        } catch (e: Exception) {
+            return Result.failure(RuntimeException("خطا در ادغام ویدئوی تبلیغاتی: ${e.localizedMessage ?: "نامشخص"}", e))
+        }
+    }
+
+    private fun buildImageMediaItem(pngFile: File, durationSec: Float, width: Int, height: Int): EditedMediaItem {
+        val presentation = Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+        return EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(pngFile)))
+            .setDurationUs((durationSec * 1_000_000L).toLong())
+            .setFrameRate(30)
+            .setEffects(Effects(emptyList(), listOf(presentation)))
+            .build()
+    }
+
+    private fun resolveSceneAudioMono(scene: SceneItem, clipFile: File, workDir: File): ShortArray? {
+        val chosenFile: File? = when (scene.audioChoice) {
+            SceneAudioChoice.CLONED_SYNCED -> scene.convertedVoiceWavPath.takeIf { it.isNotBlank() }?.let(::File)
+            SceneAudioChoice.CUSTOM_VOICEOVER -> scene.narrationAudioPath.takeIf { it.isNotBlank() }?.let(::File)
+            SceneAudioChoice.FLOW_ORIGINAL -> null
+        }
+
+        if (chosenFile != null && chosenFile.exists()) {
+            val wav = runCatching { WavUtils.readWav(chosenFile) }.getOrNull()
+            if (wav != null) return WavUtils.toMono44100(wav)
+        }
+
+        // Default to extracting Flow original clip audio
+        val tempWav = File(workDir, "scene_flow_aud_${System.currentTimeMillis()}.wav")
+        val res = AudioDecoder.decodeFileToMono44100Wav(clipFile, tempWav)
+        val mono = if (res.isSuccess) runCatching { WavUtils.toMono44100(WavUtils.readWav(tempWav)) }.getOrNull() else null
+        tempWav.delete()
+        return mono
+    }
+
+    private suspend fun runTransformerSequence(
+        context: Context,
+        items: List<EditedMediaItem>,
+        outFile: File,
+        onProgress: (Float) -> Unit
+    ) = withContext(Dispatchers.Main) {
+        val seq = EditedMediaItemSequence(items)
+        val composition = Composition.Builder(seq).build()
+        val holder = ProgressHolder()
+        var finished = false
+
+        suspendCancellableCoroutine { cont ->
+            val transformer = Transformer.Builder(context)
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        finished = true
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+
+                    override fun onError(
+                        composition: Composition,
+                        exportResult: ExportResult,
+                        exportException: ExportException
+                    ) {
+                        finished = true
+                        if (cont.isActive) cont.resumeWithException(exportException)
+                    }
+                })
+                .build()
+
+            transformer.start(composition, outFile.absolutePath)
+
+            val poller = CoroutineScope(Dispatchers.Main).launch {
+                while (!finished) {
+                    val state = transformer.getProgress(holder)
+                    if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
+                        onProgress((holder.progress / 100f).coerceIn(0f, 1f))
+                    }
+                    delay(350L)
+                }
+            }
+            cont.invokeOnCancellation {
+                poller.cancel()
+                runCatching { transformer.cancel() }
+            }
+        }
+    }
+}

@@ -124,6 +124,30 @@ data class ProductAsset(
 )
 
 @Serializable
+enum class SceneAudioChoice(val titleFa: String) {
+    FLOW_ORIGINAL("صدای اصلی کاراکتر در Flow"),
+    CLONED_SYNCED("صدای کلون‌شده با حفظ لب‌خوانی"),
+    CUSTOM_VOICEOVER("گوینده جداگانه / فایل صوتی")
+}
+
+@Serializable
+enum class BgmStyle(val titleFa: String) {
+    NONE("بدون موزیک پس‌زمینه"),
+    LUXURY_WARM("ملایم و لوکس تبلیغاتی"),
+    UPBEAT_COMMERCIAL("پرانرژی ریلز"),
+    MODERN_TECH("مدرن و تکنولوژی")
+}
+
+@Serializable
+data class SavedVoiceProfile(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val refAudioPath: String,
+    val refText: String = "",
+    val createdAtEpochSec: Long = System.currentTimeMillis() / 1000L
+)
+
+@Serializable
 data class SceneItem(
     val id: String = UUID.randomUUID().toString(),
     val orderIndex: Int = 0,
@@ -141,7 +165,15 @@ data class SceneItem(
     val voiceConfig: VoiceConfig = VoiceConfig(),
     val renderedClipPath: String = "",
     val narrationAudioPath: String = "",
-    val isCompletedInFlow: Boolean = false
+    val isCompletedInFlow: Boolean = false,
+    val audioChoice: SceneAudioChoice = SceneAudioChoice.FLOW_ORIGINAL,
+    val convertedVoiceWavPath: String = "",
+    val convertedVoiceMethodFa: String = "",
+    val selectedVoiceProfileId: String? = null,
+    val qualityCheckNote: String = "",
+    val qualityPassed: Boolean? = null,
+    val overlayProductOnClip: Boolean = false,
+    val productPerspectiveDeg: Float = 0f
 )
 
 @Serializable
@@ -149,11 +181,15 @@ data class StudioProject(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val clientName: String = "",
+    val briefGoalFa: String = "",
     val projectType: ProjectType = ProjectType.COMMERCIAL_AD,
     val aspectRatio: AspectRatio = AspectRatio.PORTRAIT_9_16,
     val targetDurationSec: Int = 48,
     val stage: ProjectStage = ProjectStage.BRIEF,
     val subtitlesEnabled: Boolean = true,
+    val bgmStyle: BgmStyle = BgmStyle.NONE,
+    val voiceModeIsFlowLipSync: Boolean = true,
+    val wizardStepIndex: Int = 0,
     val characterId: String? = null,
     val environmentId: String? = null,
     val productId: String? = null,
@@ -196,6 +232,7 @@ data class AppSettings(
     val voiceStudioUrl: String = "http://192.168.1.100:3900",
     val voiceStudioApiKey: String = "",
     val omniVoiceSpaceUrl: String = "https://k2-fsa-omnivoice.hf.space",
+    val seedVcSpaceUrl: String = "https://plachta-seed-vc.hf.space",
     val defaultAspectRatio: AspectRatio = AspectRatio.PORTRAIT_9_16,
     val defaultSubtitlesEnabled: Boolean = true,
     val defaultBrandName: String = "dadeyar solutions co",

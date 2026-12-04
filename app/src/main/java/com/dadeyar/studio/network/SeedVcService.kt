@@ -1,0 +1,158 @@
+package com.dadeyar.studio.network
+
+import com.dadeyar.studio.engine.AudioDecoder
+import com.dadeyar.studio.engine.WavUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+data class SeedVcResult(
+    val durationSec: Float,
+    val usedSpaceUrl: String
+)
+
+/**
+ * Zero-shot lip-sync preserving voice conversion via HuggingFace Seed-VC Gradio Spaces
+ * with automatic live Space discovery & endpoint detection.
+ */
+class SeedVcService(
+    private val resolver: HuggingFaceSpaceResolver = HuggingFaceSpaceResolver()
+) {
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    suspend fun convertVoicePreservingTiming(
+        preferredSpaceUrl: String,
+        sourceSpeechWav: File,
+        targetVoiceSampleWav: File,
+        outWavFile: File
+    ): Result<SeedVcResult> = withContext(Dispatchers.IO) {
+        if (!sourceSpeechWav.exists() || sourceSpeechWav.length() < 100) {
+            return@withContext Result.failure(IllegalArgumentException("فایل صوتی کلیپ Flow یافت نشد."))
+        }
+        if (!targetVoiceSampleWav.exists() || targetVoiceSampleWav.length() < 100) {
+            return@withContext Result.failure(IllegalArgumentException("نمونه صدای کلون‌شده انتخاب نشده است."))
+        }
+
+        val resolvedRes = resolver.resolveWorkingSpace(
+            searchQuery = "seed-vc",
+            preferredUrl = preferredSpaceUrl,
+            fallbackUrls = listOf(
+                "https://plachta-seed-vc.hf.space",
+                "https://plachta-seed-vc-v2.hf.space"
+            ),
+            preferredEndpoints = listOf("/predict", "/predict_v1", "/convert_voice", "/predict_1")
+        )
+        val space = resolvedRes.getOrElse { return@withContext Result.failure(it) }
+
+        try {
+            val srcPath = uploadAudio(space.baseUrl, sourceSpeechWav)
+            val refPath = uploadAudio(space.baseUrl, targetVoiceSampleWav)
+            val cleanEndpoint = space.apiName.trimStart('/')
+
+            val payload = buildSeedVcPayload(srcPath, refPath, space.parameterCount)
+            val callReq = Request.Builder()
+                .url("${space.baseUrl}/gradio_api/call/$cleanEndpoint")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+
+            val eventId = client.newCall(callReq).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw RuntimeException("خطای شروع Seed-VC (${resp.code}): ${body.take(120)}")
+                }
+                json.parseToJsonElement(body).jsonObject["event_id"]?.jsonPrimitive?.content
+                    ?: throw IllegalStateException("شناسه پردازش Seed-VC دریافت نشد.")
+            }
+
+            val sseReq = Request.Builder()
+                .url("${space.baseUrl}/gradio_api/call/$cleanEndpoint/$eventId")
+                .get()
+                .build()
+
+            val sseBody = client.newCall(sseReq).execute().use { resp ->
+                val txt = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw RuntimeException("خطای دریافت خروجی Seed-VC (${resp.code})")
+                txt
+            }
+
+            val audioUrl = OmniVoiceSpaceService.parseSseCompleteAudioUrl(sseBody, space.baseUrl)
+                ?: throw IllegalStateException("فایل صوتی تبدیل‌شده از Seed-VC دریافت نشد.")
+
+            val tempDl = File(outWavFile.parentFile, "seedvc_dl_${System.currentTimeMillis()}.tmp")
+            try {
+                client.newCall(Request.Builder().url(audioUrl).get().build()).execute().use { resp ->
+                    if (!resp.isSuccessful) throw RuntimeException("دانلود خروجی Seed-VC ناموفق بود (${resp.code})")
+                    val bytes = resp.body?.bytes() ?: throw IllegalStateException("خروجی صوتی خالی بود.")
+                    tempDl.writeBytes(bytes)
+                }
+                outWavFile.parentFile?.mkdirs()
+                val decRes = AudioDecoder.decodeFileToMono44100Wav(tempDl, outWavFile)
+                val dur = if (decRes.isSuccess) {
+                    decRes.getOrThrow().coerceAtLeast(0.8f)
+                } else {
+                    tempDl.copyTo(outWavFile, overwrite = true)
+                    WavUtils.getWavDurationSec(outWavFile).coerceAtLeast(0.8f)
+                }
+                Result.success(SeedVcResult(durationSec = dur, usedSpaceUrl = space.baseUrl))
+            } finally {
+                tempDl.delete()
+            }
+        } catch (e: Exception) {
+            Result.failure(RuntimeException("عدم موفقیت Seed-VC (${space.baseUrl}): ${e.localizedMessage ?: "نامشخص"}", e))
+        }
+    }
+
+    private fun uploadAudio(baseUrl: String, wavFile: File): String {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("files", wavFile.name, wavFile.asRequestBody("audio/wav".toMediaType()))
+            .build()
+        val req = Request.Builder().url("$baseUrl/gradio_api/upload").post(body).build()
+        client.newCall(req).execute().use { resp ->
+            val str = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw RuntimeException("آپلود صدا به Seed-VC ناموفق بود (${resp.code})")
+            return json.parseToJsonElement(str).jsonArray[0].jsonPrimitive.content
+        }
+    }
+
+    private fun buildSeedVcPayload(srcPath: String, refPath: String, paramCount: Int): String {
+        val srcObj = """{"path": ${jsonEscape(srcPath)}, "meta": {"_type": "gradio.FileData"}}"""
+        val refObj = """{"path": ${jsonEscape(refPath)}, "meta": {"_type": "gradio.FileData"}}"""
+        val baseArgs = mutableListOf(
+            srcObj,
+            refObj,
+            "25",     // diffusion steps
+            "1.0",    // length adjust
+            "0.7",    // inference cfg rate
+            "true",   // f0 condition / auto adjust
+            "true",   // auto_f0_adjust
+            "0"       // pitch shift
+        )
+        val count = if (paramCount in 2..10) paramCount else 6
+        while (baseArgs.size < count) baseArgs.add("null")
+        val finalArgs = baseArgs.take(count).joinToString(", ")
+        return """{"data": [$finalArgs]}"""
+    }
+
+    private fun jsonEscape(value: String): String =
+        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+}

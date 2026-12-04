@@ -1,0 +1,325 @@
+package com.dadeyar.studio.ui.screens.commercial
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.CharacterPreset
+import com.dadeyar.studio.data.EnvironmentPreset
+import com.dadeyar.studio.data.ProductAsset
+import com.dadeyar.studio.data.StudioProject
+import com.dadeyar.studio.ui.screens.tools.LocalThumbnailImage
+import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WizardStep1Brief(
+    project: StudioProject,
+    onUpdate: (StudioProject) -> Unit
+) {
+    val durations = listOf(16, 24, 32, 48, 56)
+
+    ToolSectionCard {
+        Text("گام ۱: مشخصات سفارش، ابعاد و استراتژی صدا", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(
+            value = project.name,
+            onValueChange = { onUpdate(project.copy(name = it)) },
+            label = { Text("نام پروژه / محصول") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = project.clientName,
+            onValueChange = { onUpdate(project.copy(clientName = it)) },
+            label = { Text("نام مشتری / فروشگاه") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = project.briefGoalFa,
+            onValueChange = { onUpdate(project.copy(briefGoalFa = it)) },
+            label = { Text("توضیح کوتاه، مزیت محصول و پیام تبلیغ") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Text("نسبت تصویر خروجی:", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AspectRatio.entries.forEach { ratio ->
+                FilterChip(
+                    selected = project.aspectRatio == ratio,
+                    onClick = { onUpdate(project.copy(aspectRatio = ratio)) },
+                    label = { Text(ratio.labelFa) }
+                )
+            }
+        }
+
+        Text("مدت هدف ویدئو (تقسیم به شات‌های ۸ ثانیه‌ای):", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            durations.forEach { sec ->
+                FilterChip(
+                    selected = project.targetDurationSec == sec,
+                    onClick = { onUpdate(project.copy(targetDurationSec = sec)) },
+                    label = { Text("$sec ثانیه (${sec / 8} شات)") }
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("صحبت کاراکتر رو به دوربین (با حفظ لب‌خوانی)", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (project.voiceModeIsFlowLipSync) {
+                        "کاراکتر در Google Flow صحبت می‌کند؛ در گام ۷ می‌توانید صدایش را با حفظ لب‌خوانی به صدای کلون‌شده تبدیل کنید."
+                    } else {
+                        "کاراکتر بی‌صدا بازی می‌کند و صدای گوینده جداگانه روی ویدئو قرار می‌گیرد."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = project.voiceModeIsFlowLipSync,
+                onCheckedChange = { onUpdate(project.copy(voiceModeIsFlowLipSync = it)) }
+            )
+        }
+    }
+}
+
+@Composable
+fun WizardStep2Character(
+    project: StudioProject,
+    characters: List<CharacterPreset>,
+    onUpdate: (StudioProject) -> Unit,
+    onOpenTools: () -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+
+    ToolSectionCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("گام ۲: انتخاب کاراکتر ثابت تبلیغ", style = MaterialTheme.typography.titleLarge)
+            OutlinedButton(onClick = onOpenTools) {
+                Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("ساخت / استخراج کاراکتر")
+            }
+        }
+        Text(
+            "برای ثبات ۱۰۰٪ چهره در همه شات‌ها، یک کاراکتر را انتخاب و پرامپتش را در بخش Characters گوگل فلو بسازید.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        if (characters.isEmpty()) {
+            Text(
+                "هنوز کاراکتری در کتابخانه ندارید. از دکمه‌ی بالا یک کاراکتر بسازید یا با کاراکتر پیش‌فرض ادامه دهید.",
+                color = Color(0xFFFBBF24)
+            )
+        } else {
+            characters.forEach { ch ->
+                val selected = project.characterId == ch.id
+                ToolSectionCard(
+                    accent = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF334155)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (ch.portraitImagePath.isNotBlank()) {
+                            LocalThumbnailImage(ch.portraitImagePath, ch.name, modifier = Modifier.size(60.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${ch.name} (${ch.gender.titleFa})", style = MaterialTheme.typography.titleMedium)
+                            Text(ch.appearanceSummaryFa, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = {
+                            clipboard.setText(AnnotatedString(ch.flowPromptEn))
+                            onShowMessage("پرامپت کاراکتر کپی شد.")
+                        }) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "کپی پرامپت")
+                        }
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onUpdate(project.copy(characterId = if (selected) null else ch.id)) },
+                            label = { Text(if (selected) "انتخاب‌شده" else "انتخاب") },
+                            leadingIcon = if (selected) {
+                                { Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WizardStep3Product(
+    project: StudioProject,
+    products: List<ProductAsset>,
+    onUpdate: (StudioProject) -> Unit,
+    onOpenTools: () -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+
+    ToolSectionCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("گام ۳: انتخاب یا ارتقای تصویر محصول", style = MaterialTheme.typography.titleLarge)
+            OutlinedButton(onClick = onOpenTools) {
+                Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("افزودن / ارتقای محصول")
+            }
+        }
+        Text(
+            "تصویر استودیویی محصول هم به‌عنوان مرجع در Google Flow استفاده می‌شود و هم در شات پایانی (Packshot) نمایش داده می‌شود تا لیبل محصول ۱۰۰٪ دقیق بماند.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        if (products.isEmpty()) {
+            Text("هنوز محصولی در کتابخانه ذخیره نشده است. از دکمه‌ی بالا ۱ تا ۳ عکس محصول وارد کنید.", color = Color(0xFFFBBF24))
+        } else {
+            products.forEach { prod ->
+                val selected = project.productId == prod.id
+                val thumb = prod.enhancedPhotoPath.ifBlank { prod.rawPhotoPaths.firstOrNull().orEmpty() }
+                ToolSectionCard(
+                    accent = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF334155)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (thumb.isNotBlank()) {
+                            LocalThumbnailImage(thumb, prod.name, modifier = Modifier.size(60.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(prod.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${prod.rawPhotoPaths.size} زاویه عکس",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (prod.flowStudioPromptEn.isNotBlank()) {
+                            IconButton(onClick = {
+                                clipboard.setText(AnnotatedString(prod.flowStudioPromptEn))
+                                onShowMessage("پرامپت استودیویی محصول کپی شد.")
+                            }) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "کپی پرامپت")
+                            }
+                        }
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onUpdate(project.copy(productId = if (selected) null else prod.id)) },
+                            label = { Text(if (selected) "انتخاب‌شده" else "انتخاب") }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WizardStep4Environment(
+    project: StudioProject,
+    environments: List<EnvironmentPreset>,
+    onUpdate: (StudioProject) -> Unit,
+    onOpenTools: () -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+
+    ToolSectionCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("گام ۴: محیط و پس‌زمینه تبلیغ", style = MaterialTheme.typography.titleLarge)
+            OutlinedButton(onClick = onOpenTools) {
+                Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("افزودن / الگو از ویدئو")
+            }
+        }
+        Text(
+            "اگر محیطی انتخاب نکنید، به‌صورت پیش‌فرض از فضای لوکس مدرن با میز گردو و نور ملایم صبحگاهی استفاده می‌شود.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        environments.forEach { env ->
+            val selected = project.environmentId == env.id
+            ToolSectionCard(
+                accent = if (selected) MaterialTheme.colorScheme.primary else Color(0xFF334155)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (env.mediaPath.isNotBlank() && !env.isVideoBackground) {
+                        LocalThumbnailImage(env.mediaPath, env.name, modifier = Modifier.size(60.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${env.name} • ${env.sourceTag}", style = MaterialTheme.typography.titleMedium)
+                        Text(env.descriptionFa, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = {
+                        clipboard.setText(AnnotatedString(env.flowPromptEn))
+                        onShowMessage("پرامپت محیط کپی شد.")
+                    }) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "کپی")
+                    }
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onUpdate(project.copy(environmentId = if (selected) null else env.id)) },
+                        label = { Text(if (selected) "انتخاب‌شده" else "انتخاب") }
+                    )
+                }
+            }
+        }
+    }
+}

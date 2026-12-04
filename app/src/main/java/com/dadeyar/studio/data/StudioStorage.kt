@@ -12,7 +12,8 @@ data class StudioLibrarySnapshot(
     val projects: List<StudioProject> = emptyList(),
     val characters: List<CharacterPreset> = emptyList(),
     val environments: List<EnvironmentPreset> = emptyList(),
-    val products: List<ProductAsset> = emptyList()
+    val products: List<ProductAsset> = emptyList(),
+    val voiceProfiles: List<SavedVoiceProfile> = emptyList()
 )
 
 class StudioStorage(private val context: Context) {
@@ -105,6 +106,22 @@ class StudioStorage(private val context: Context) {
         val snap = loadSnapshot()
         val next = snap.products.filterNot { it.id == productId }
         saveSnapshot(snap.copy(products = next))
+        return next
+    }
+
+    fun getVoiceProfiles(): List<SavedVoiceProfile> = loadSnapshot().voiceProfiles
+
+    fun upsertVoiceProfile(profile: SavedVoiceProfile): List<SavedVoiceProfile> {
+        val snap = loadSnapshot()
+        val next = listOf(profile) + snap.voiceProfiles.filterNot { it.id == profile.id }
+        saveSnapshot(snap.copy(voiceProfiles = next))
+        return next
+    }
+
+    fun deleteVoiceProfile(profileId: String): List<SavedVoiceProfile> {
+        val snap = loadSnapshot()
+        val next = snap.voiceProfiles.filterNot { it.id == profileId }
+        saveSnapshot(snap.copy(voiceProfiles = next))
         return next
     }
 

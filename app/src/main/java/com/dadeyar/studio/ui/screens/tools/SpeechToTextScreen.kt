@@ -15,11 +15,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -267,7 +267,7 @@ fun SpeechToTextScreen(
                             scope.launch { snackbar.showSnackbar("متن و صدا به پروژه اضافه شد ✅") }
                         }
                     ) {
-                        Icon(Icons.Rounded.Send, contentDescription = null, tint = Color.Black)
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = Color.Black)
                         Spacer(Modifier.width(6.dp))
                         Text("افزودن به پروژه انتخاب‌شده", color = Color.Black)
                     }

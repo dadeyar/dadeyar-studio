@@ -12,7 +12,7 @@
 | `[2]` | سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator` | تکمیل‌شده (فاز ۱) |
 | `[3]` | هسته `Dadeyar Studio`، مدل‌های داده، تنظیمات API و موتورهای صوتی | تکمیل‌شده (فاز ۱) |
 | `[4]` | استودیوهای مستقل (STT، کلون صدا HF، Auto-Dub، کاراکتر، محیط ML Kit، محصول) | تکمیل‌شده (فاز ۲) |
-| `[5]` | استودیوی تبلیغاتی گام‌به‌گام (Guided Wizard + Media3 Transformer) | برنامه‌ریزی‌شده (فاز ۳) |
+| `[5]` | استودیوی تبلیغاتی گام‌به‌گام (Guided Wizard + Auto Seed-VC + Media3 Transformer) | تکمیل‌شده (فاز ۳) |
 | `[6]` | استودیوی موشن‌گرافیک (۵۶ قالب + تقویم شمسی + انتشار اینستاگرام) | برنامه‌ریزی‌شده (فاز ۴) |
 | `[7]` | قوانین طلایی Google Flow و محدودیت‌های شناخته‌شده | فعال |
 | `[8]` | راهنمای بیلد، اجرای تست‌ها و بروزرسانی `graphify` | فعال |
@@ -95,10 +95,18 @@
 
 ---
 
-## [5] استودیوی تبلیغاتی گام‌به‌گام (فاز ۳ — برنامه‌ریزی‌شده)
-- ویزارد ۸ مرحله‌ای هدایتگر (`Next / Prev`) با کارت‌های کپی پرامپت Flow و تشخیص خودکار دانلود کلیپ‌ها
-- موتور سناریو و اعراب‌گذاری هوشمند منطبق با قوانین بخش `[7]`
-- موتور مونتاژ و رندر سخت‌افزاری **AndroidX Media3 Transformer** برای فرمت‌های `9:16` و `16:9` به همراه زیرنویس مینیمال انتخابی و `Intro/CTA/Brand Outro`
+## [5] استودیوی تبلیغاتی گام‌به‌گام (فاز ۳ — تکمیل‌شده)
+
+### [5.1] تبدیل صدای لب‌خوانی با کشف خودکار سرور (`Seed-VC` + `OmniVoice WSOLA`)
+- `network/HuggingFaceSpaceResolver.kt`: بررسی زنده `/gradio_api/info` روی آدرس فعلی، آدرس‌های پشتیبان و جستجوی زنده از `https://huggingface.co/api/spaces?search=seed-vc` برای یافتن خودکار Space روشن (`RUNNING`) و جایگزینی خودکار آدرس در `AppSettings` بدون نیاز به دخالت کاربر.
+- `network/SeedVcService.kt`: تبدیل صدای کاراکتر ویدئوی Flow به صدای کلون‌شده انتخابی با حفظ ۱۰۰٪ زمان‌بندی، مکث‌ها و لب‌خوانی.
+- `engine/TimeSyncAudioEngine.kt` و `engine/LipSyncVoiceReplacer.kt`: در صورت در دسترس نبودن Seed-VC، جایگزین خودکار از طریق `OmniVoice` + تشخیص بازه‌ی گفتار (VAD) و کشش زمانی بدون تغییر تُن صدا (`WSOLA`) انجام می‌شود تا افکت‌های محیطی قبل و بعد از گفتار نیز دست‌نخورده بمانند.
+
+### [5.2] سناریونویسی، کارت‌های Flow و ادغام سخت‌افزاری (`Media3 Transformer`)
+- `network/CommercialScenarioEngine.kt`: سناریونویس چندسکانسی (`۲ تا ۸ شات ۸ثانیه‌ای`) منطبق با قوانین بخش `[7]` (تعداد کلمه ۶–۸ یا ۱۲–۱۵، اعراب کامل و قانون `یِک + اسمِ + صفت`) + کنترل کیفیت فریم‌ها با AI (`inspectFlowClipQuality`).
+- `engine/FlowDownloadsHelper.kt`: لیست‌کردن فوری آخرین ویدئوهای دانلودشده در `Downloads` برای اتصال سریع به شات‌ها.
+- `engine/BgmSynthesizer.kt`, `engine/CardBitmapRenderer.kt`, `engine/CommercialVideoMerger.kt`: رندر کارت‌های `Intro`، `Packshot/CTA` (با عکس واقعی محصول)، `Brand Outro`، زیرنویس مینیمال اختیاری در ناحیه امن پایین تصویر، میکس موسیقی پس‌زمینه با `Auto-Ducking` (`۱۶٪` هنگام گفتار) و ادغام سخت‌افزاری تصویر با **AndroidX Media3 Transformer (`1.4.1`)** برای هر دو ابعاد `9:16` و `16:9`.
+- `ui/screens/commercial/` (`CommercialWizardScreen.kt`, `CommercialWizardSteps1to4.kt`, `CommercialWizardSteps5to8.kt`): ویزارد ۸ مرحله‌ای کامل متصل به `MainShellScreen.kt`.
 
 ---
 
@@ -134,11 +142,16 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
   `cd C:\Users\Ehsan\Desktop\video-generator; .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon`
 
 ### [8.3] بروزرسانی گراف دانش (`graphify`)
-گراف دانش پروژه در پوشه‌ی `graphify-out/` در هر تغییر کد بروزرسانی می‌شود؛ وضعیت فعلی پس از فاز ۲: **۶۰۰ گره، ۱۸۹۲ یال و ۲۱ اجتماع در ۴۴ فایل** (گزارش در `graphify-out/GRAPH_REPORT.md`، نمای تعاملی در `graphify-out/graph.html` و داده‌ی خام در `graphify-out/graph.json`).
+گراف دانش پروژه در پوشه‌ی `graphify-out/` در هر تغییر کد بروزرسانی می‌شود؛ وضعیت فعلی پس از فاز ۳: **۷۵۸ گره، ۲۵۶۲ یال و ۳۸ اجتماع در ۵۷ فایل** (گزارش در `graphify-out/GRAPH_REPORT.md`، نمای تعاملی در `graphify-out/graph.html` و داده‌ی خام در `graphify-out/graph.json`).
 
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v0.3.0-phase3 (2026-12-04):**
+  - پیاده‌سازی کامل **ویزارد ۸ مرحله‌ای تبلیغات** (`CommercialWizardScreen`) شامل مدیریت چندسکانسی، اشتراک‌گذاری سناریو برای تایید مشتری، کنترل کیفیت AI، انتخاب سریع دانلودهای Flow و کارت‌های `Intro / Packshot CTA / Brand Outro`.
+  - پیاده‌سازی سیستم **کشف خودکار سرور HuggingFace (`HuggingFaceSpaceResolver`) + `SeedVcService` + `TimeSyncAudioEngine (WSOLA)`** جهت تبدیل صدای کاراکتر Flow به صدای کلون‌شده با حفظ لب‌خوانی و مقایسه A/B.
+  - پیاده‌سازی موتور ادغام سخت‌افزاری **AndroidX Media3 Transformer (`1.4.1`)** با پشتیبانی `9:16` و `16:9`، زیرنویس مینیمال و موسیقی پس‌زمینه با `Auto-Ducking`.
+  - تست و بیلد **`DadeyarStudio.apk`** (`146,938,320` بایت، **۱۴/۱۴ تست واحد پاس‌شده** در ۳ سوئیت تست) و بروزرسانی `graphify`.
 - **v0.2.0-phase2 (2026-12-04):**
   - انتقال موتور پیش‌فرض کلون صدا به **`https://k2-fsa-omnivoice.hf.space`** (اجرای مستقیم از تبلت بدون سرور).
   - پیاده‌سازی کامل ۶ استودیوی مستقل فاز ۲: تبدیل صدا به متن (`STT`)، کلون صدا (متن و صدا-به-صدا)، دوبله‌ی ویدئو (`Auto-Dub` با `Auto-Ducking` و Mux سخت‌افزاری)، استودیوی کاراکتر + الگو از ویدئو، استودیوی محیط + جداسازی سوژه با `ML Kit`، و استودیوی ارتقای سینمایی محصول.

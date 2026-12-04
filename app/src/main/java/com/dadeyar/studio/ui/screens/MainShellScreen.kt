@@ -27,6 +27,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,7 +42,11 @@ import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.R
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.CharacterPreset
+import com.dadeyar.studio.data.EnvironmentPreset
+import com.dadeyar.studio.data.ProductAsset
 import com.dadeyar.studio.data.ProjectType
+import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.network.AiProviderService
@@ -49,6 +54,7 @@ import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.OmniVoiceSpaceService
 import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.security.LicenseStatus
+import com.dadeyar.studio.ui.screens.commercial.CommercialWizardScreen
 
 enum class StudioDestination(val labelFa: String, val icon: ImageVector) {
     HOME("خانه", Icons.Rounded.Home),
@@ -74,7 +80,15 @@ fun MainShellScreen(
     var characters by remember { mutableStateOf(storage.getCharacters()) }
     var environments by remember { mutableStateOf(storage.getEnvironments()) }
     var products by remember { mutableStateOf(storage.getProducts()) }
+    var voiceProfiles by remember { mutableStateOf(storage.getVoiceProfiles()) }
     var activeProjectId by remember { mutableStateOf(projects.firstOrNull()?.id) }
+
+    LaunchedEffect(destination) {
+        characters = storage.getCharacters()
+        environments = storage.getEnvironments()
+        products = storage.getProducts()
+        voiceProfiles = storage.getVoiceProfiles()
+    }
 
     val activeProject = projects.firstOrNull { it.id == activeProjectId } ?: projects.firstOrNull()
 
@@ -151,6 +165,7 @@ fun MainShellScreen(
                         characters = characters,
                         environments = environments,
                         products = products,
+                        voiceProfiles = voiceProfiles,
                         aiService = aiService,
                         voiceStudioService = voiceStudioService,
                         omniVoiceService = omniVoiceService,
@@ -169,6 +184,7 @@ fun MainShellScreen(
                         onCharactersChanged = { characters = it },
                         onEnvironmentsChanged = { environments = it },
                         onProductsChanged = { products = it },
+                        onVoiceProfilesChanged = { voiceProfiles = it },
                         onSaveSettings = { next ->
                             storage.saveSettings(next)
                             settings = next
@@ -206,6 +222,7 @@ fun MainShellScreen(
                         characters = characters,
                         environments = environments,
                         products = products,
+                        voiceProfiles = voiceProfiles,
                         aiService = aiService,
                         voiceStudioService = voiceStudioService,
                         omniVoiceService = omniVoiceService,
@@ -224,6 +241,7 @@ fun MainShellScreen(
                         onCharactersChanged = { characters = it },
                         onEnvironmentsChanged = { environments = it },
                         onProductsChanged = { products = it },
+                        onVoiceProfilesChanged = { voiceProfiles = it },
                         onSaveSettings = { next ->
                             storage.saveSettings(next)
                             settings = next
@@ -245,9 +263,10 @@ private fun DestinationContent(
     licenseStatus: LicenseStatus,
     projects: List<StudioProject>,
     activeProject: StudioProject?,
-    characters: List<com.dadeyar.studio.data.CharacterPreset>,
-    environments: List<com.dadeyar.studio.data.EnvironmentPreset>,
-    products: List<com.dadeyar.studio.data.ProductAsset>,
+    characters: List<CharacterPreset>,
+    environments: List<EnvironmentPreset>,
+    products: List<ProductAsset>,
+    voiceProfiles: List<SavedVoiceProfile>,
     aiService: AiProviderService,
     voiceStudioService: VoiceStudioService,
     omniVoiceService: OmniVoiceSpaceService,
@@ -256,9 +275,10 @@ private fun DestinationContent(
     onOpenProject: (StudioProject) -> Unit,
     onDeleteProject: (String) -> Unit,
     onProjectsChanged: (List<StudioProject>) -> Unit,
-    onCharactersChanged: (List<com.dadeyar.studio.data.CharacterPreset>) -> Unit,
-    onEnvironmentsChanged: (List<com.dadeyar.studio.data.EnvironmentPreset>) -> Unit,
-    onProductsChanged: (List<com.dadeyar.studio.data.ProductAsset>) -> Unit,
+    onCharactersChanged: (List<CharacterPreset>) -> Unit,
+    onEnvironmentsChanged: (List<EnvironmentPreset>) -> Unit,
+    onProductsChanged: (List<ProductAsset>) -> Unit,
+    onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit,
     onSaveSettings: (AppSettings) -> Unit,
     onNavigate: (StudioDestination) -> Unit
 ) {
@@ -273,7 +293,26 @@ private fun DestinationContent(
             onGoSettings = { onNavigate(StudioDestination.SETTINGS) },
             onGoTools = { onNavigate(StudioDestination.TOOLS) }
         )
-        StudioDestination.COMMERCIAL -> CommercialAdWizardPreviewScreen(activeProject = activeProject)
+        StudioDestination.COMMERCIAL -> CommercialWizardScreen(
+            storage = storage,
+            settings = settings,
+            project = activeProject,
+            characters = characters,
+            environments = environments,
+            products = products,
+            voiceProfiles = voiceProfiles,
+            aiService = aiService,
+            omniVoiceService = omniVoiceService,
+            onProjectUpdated = { updated ->
+                onProjectsChanged(storage.upsertProject(updated))
+            },
+            onCreateDefaultProject = {
+                onCreateProject("تبلیغ جدید", "", ProjectType.COMMERCIAL_AD, settings.defaultAspectRatio)
+            },
+            onVoiceProfilesChanged = onVoiceProfilesChanged,
+            onSettingsAutoUpdated = onSaveSettings,
+            onGoTools = { onNavigate(StudioDestination.TOOLS) }
+        )
         StudioDestination.MOTION -> MotionGraphicsPreviewScreen(activeProject = activeProject)
         StudioDestination.TOOLS -> ToolsHubScreen(
             storage = storage,

@@ -294,15 +294,29 @@ fun SettingsScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        OutlinedTextField(
+                            value = draft.seedVcSpaceUrl,
+                            onValueChange = {
+                                draft = draft.copy(seedVcSpaceUrl = it)
+                                savedToast = false
+                            },
+                            label = { Text("آدرس Seed-VC (در صورت خاموش شدن به‌صورت خودکار جایگزین می‌شود)") },
+                            placeholder = { Text("https://plachta-seed-vc.hf.space") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AssistChip(
                             onClick = {
-                                draft = draft.copy(omniVoiceSpaceUrl = "https://k2-fsa-omnivoice.hf.space")
+                                draft = draft.copy(
+                                    omniVoiceSpaceUrl = "https://k2-fsa-omnivoice.hf.space",
+                                    seedVcSpaceUrl = "https://plachta-seed-vc.hf.space"
+                                )
                                 savedToast = false
                             },
-                            label = { Text("بازنشانی به سرور رسمی k2-fsa") }
+                            label = { Text("بازنشانی به سرورهای پیش‌فرض") }
                         )
                     }
 
