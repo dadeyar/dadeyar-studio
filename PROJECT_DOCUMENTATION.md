@@ -88,6 +88,7 @@
 - `engine/VoiceRecorder.kt`: ضبط مستقیم میکروفون (`44.1kHz mono PCM WAV` با نمایش سطح صدا) و پخش پیش‌نمایش صوت (`PreviewAudioPlayer`).
 - `engine/VideoAnalyzer.kt`: استخراج ۴ فریم کلیدی از ویدئو با تامبنیل JPEG، اندازه‌گیری مدت ویدئو، برش نمونه صدای گوینده (`trimWavFile`) برای Auto-Dub و تبدیل به WAV کم‌حجم `16kHz` برای آپلود سریع به AI.
 - `engine/ProductImageEnhancer.kt`: ارتقای آفلاین تصویر محصول (نور، کنتراست، گرما، اشباع و وینیت)، ذخیره در گالری (`Pictures/DadeyarStudio`) و تولید پرامپت استودیویی چندزاویه‌ای Google Flow (`buildFlowProductStudioPrompt`).
+- `engine/ImageUpscaleAndReframeEngine.kt` و `ui/screens/tools/ImageUpscaleStudioScreen.kt`: موتور و استودیوی مستقل + پنجره یکپارچه (`ImageUpscaleReframeDialog`) برای افزایش وضوح (`2×` و `4×` تا `4K` با شارپنس چندمرحله‌ای + کاهش نویز ملایم)، اصلاح چرخش EXIF و تطبیق بدون کشیدگی به ابعاد استاندارد `9:16` (`1080×1920`)، `16:9` (`1920×1080`)، `1:1` (`1080×1080`) و `4:5` (`1080×1350`) با ۴ حالت کادربندی (`پس‌زمینه محو سینمایی`، `برش هوشمند`، `کادر استودیویی تیره` و `کادر سفید فروشگاهی`)، متصل به `ToolsHubScreen`، سکانس‌های `MotionStudioScreen` و گام‌های ۳ و ۴ ویزارد تبلیغات (`WizardStep3Product` / `WizardStep4Environment`).
 - `engine/SubjectCompositor.kt`: جداسازی آفلاین سوژه انسانی با **Google ML Kit Selfie Segmentation** (`com.google.mlkit:segmentation-selfie:16.0.0-beta6`) و ترکیب روی عکس محیط با کنترل موقعیت X/Y، مقیاس و چرخش پرسپکتیو (`android.graphics.Camera`).
 - `engine/DubTrackAssembler.kt` و `engine/VideoAudioMuxer.kt`: زمان‌بندی بدون تداخل قطعات دوبله، میکس `Auto-Ducking` (کاهش صدای محیط اصلی به `۱۴٪` هنگام گفتار)، انکود سخت‌افزاری AAC و ترکیب بدون انکود مجدد ویدئو (`MediaExtractor` + `MediaMuxer`) با ذخیره در گالری (`Movies/DadeyarStudio`).
 - `network/StudioAiWorkflows.kt`: اعراب‌گذاری فارسی با قانون `یِک + اسمِ + صفت`، تبدیل صدا به متن، ترجمه زمان‌بندی‌شده برای دوبله، تحلیل چندفریمی کاراکتر و محیط از ویدئوی نمونه و تولید پرامپت پرتره/بدن.
@@ -148,11 +149,14 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
   `cd C:\Users\Ehsan\Desktop\video-generator; .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon`
 
 ### [8.3] بروزرسانی گراف دانش (`graphify`)
-گراف دانش پروژه در پوشه‌ی `graphify-out/` در هر تغییر کد بروزرسانی می‌شود؛ وضعیت نهایی پس از فاز ۴: **۱۲۵۹ گره، ۴۴۹۲ یال و ۵۵ اجتماع در ۷۸ فایل** (گزارش در `graphify-out/GRAPH_REPORT.md`، نمای تعاملی در `graphify-out/graph.html` و داده‌ی خام در `graphify-out/graph.json`).
+گراف دانش پروژه در پوشه‌ی `graphify-out/` در هر تغییر کد بروزرسانی می‌شود؛ وضعیت نهایی فعلی: **۱۳۱۲ گره، ۴۷۳۲ یال و ۵۷ اجتماع در ۸۱ فایل** (گزارش در `graphify-out/GRAPH_REPORT.md`، نمای تعاملی در `graphify-out/graph.html` و داده‌ی خام در `graphify-out/graph.json`).
 
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v1.0.1 — ابزار ارتقای تصویر و استانداردسازی ابعاد (2026-12-04):**
+  - افزودن ماژول مستقل و یکپارچه `ImageUpscaleAndReframeEngine.kt` + `ImageUpscaleStudioScreen.kt` (قابل استفاده هم در بخش «ابزارها» و هم مستقیماً روی تصاویر محصول/محیط تبلیغات و مدیای سکانس‌های موشن‌گرافیک).
+  - پاس کامل **۲۴/۲۴ تست واحد** در ۵ سوئیت (شامل `ImageUpscaleEngineTests` با ۳ تست)، بیلد **`DadeyarStudio.apk`** (`109,212,789` بایت) و بروزرسانی `graphify`.
 - **v1.0.0 — فاز ۴ (2026-12-04):**
   - انتقال کامل **موتور موشن‌گرافیک (`MotionStudio v2.1`)** شامل ۵۶ قالب در ۸ دسته‌بندی، پیش‌نمایش زنده ۶۰ فریم، ویرایشگر کامل مدیا و صدا (Gemini TTS / HuggingFace OmniVoice / VoiceStudio / میکروفون)، تقویم شمسی جلالی و زمان‌بندی انتشار اینستاگرام (`WorkManager` + `Graph API`).
   - افزودن **۱۲ تم رنگ و الگوی پس‌زمینه کاملاً متنوع** (`MotionBackgroundPattern` و بهبود خوانایی تم‌های روشن/بروتالیست/لوکس).

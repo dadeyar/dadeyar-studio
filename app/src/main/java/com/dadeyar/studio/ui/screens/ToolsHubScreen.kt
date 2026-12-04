@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.FaceRetouchingNatural
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -47,6 +48,7 @@ import com.dadeyar.studio.data.EnvironmentPreset
 import com.dadeyar.studio.data.ProductAsset
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
+import com.dadeyar.studio.engine.ImageTargetPreset
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.OmniVoiceSpaceService
@@ -55,11 +57,13 @@ import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.ui.screens.tools.AutoDubScreen
 import com.dadeyar.studio.ui.screens.tools.CharacterStudioScreen
 import com.dadeyar.studio.ui.screens.tools.EnvironmentStudioScreen
+import com.dadeyar.studio.ui.screens.tools.ImageUpscaleStudioScreen
 import com.dadeyar.studio.ui.screens.tools.ProductStudioScreen
 import com.dadeyar.studio.ui.screens.tools.SpeechToTextScreen
 import com.dadeyar.studio.ui.screens.tools.VoiceCloneScreen
 
 enum class ToolRoute {
+    IMAGE_UPSCALE,
     AUTO_DUB,
     VOICE_CLONE,
     STT,
@@ -99,6 +103,16 @@ fun ToolsHubScreen(
     val workflows = remember(aiService) { StudioAiWorkflows(aiService) }
 
     when (activeRoute) {
+        ToolRoute.IMAGE_UPSCALE -> {
+            ImageUpscaleStudioScreen(
+                storage = storage,
+                defaultPreset = ImageTargetPreset.fromAspectRatio(settings.defaultAspectRatio),
+                onProductsChanged = onProductsChanged,
+                onEnvironmentsChanged = onEnvironmentsChanged,
+                onBack = { activeRoute = null }
+            )
+            return
+        }
         ToolRoute.STT -> {
             SpeechToTextScreen(
                 settings = settings,
@@ -171,6 +185,14 @@ fun ToolsHubScreen(
     }
 
     val modules = listOf(
+        ToolModuleSpec(
+            route = ToolRoute.IMAGE_UPSCALE,
+            title = "ارتقای کیفیت، آپ‌اسکیل و ابعاد استاندارد تصویر",
+            description = "افزایش وضوح و شارپنس (۲× تا ۴K) + تنظیم دقیق ابعاد ۹:۱۶، ۱۶:۹، ۱:۱ و ۴:۵ بدون کشیدگی برای ویدئو و موشن‌گرافیک.",
+            statusBadge = "ابزار جدید ✨",
+            icon = Icons.Rounded.AspectRatio,
+            accent = Color(0xFF06B6D4)
+        ),
         ToolModuleSpec(
             route = ToolRoute.AUTO_DUB,
             title = "دوبله‌ی خودکار ویدئو (Auto-Dub)",

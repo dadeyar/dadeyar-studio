@@ -67,6 +67,8 @@ fun CommercialWizardScreen(
     omniVoiceService: OmniVoiceSpaceService,
     onProjectUpdated: (StudioProject) -> Unit,
     onCreateDefaultProject: () -> Unit,
+    onProductsChanged: (List<ProductAsset>) -> Unit = {},
+    onEnvironmentsChanged: (List<EnvironmentPreset>) -> Unit = {},
     onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit,
     onSettingsAutoUpdated: (AppSettings) -> Unit,
     onGoTools: () -> Unit
@@ -229,6 +231,8 @@ fun CommercialWizardScreen(
                         2 -> WizardStep3Product(
                             project = project,
                             products = products,
+                            storage = storage,
+                            onProductsChanged = onProductsChanged,
                             onUpdate = persistUpdate,
                             onOpenTools = onGoTools,
                             onShowMessage = showMsg
@@ -236,6 +240,8 @@ fun CommercialWizardScreen(
                         3 -> WizardStep4Environment(
                             project = project,
                             environments = environments,
+                            storage = storage,
+                            onEnvironmentsChanged = onEnvironmentsChanged,
                             onUpdate = persistUpdate,
                             onOpenTools = onGoTools,
                             onShowMessage = showMsg

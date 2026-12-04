@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -99,6 +100,7 @@ import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.data.VoiceConfig
 import com.dadeyar.studio.engine.AudioDecoder
+import com.dadeyar.studio.engine.ImageTargetPreset
 import com.dadeyar.studio.engine.PreviewAudioPlayer
 import com.dadeyar.studio.engine.ProductImageEnhancer
 import com.dadeyar.studio.engine.VoiceRecorder
@@ -126,6 +128,7 @@ import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.OmniVoiceSpaceService
 import com.dadeyar.studio.network.VoiceStudioService
+import com.dadeyar.studio.ui.screens.tools.ImageUpscaleReframeDialog
 import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -923,6 +926,7 @@ private fun MotionScenesAndTemplatesTab(
     val scene = project.scenes.getOrNull(safeIdx)
 
     var showTemplatePicker by remember { mutableStateOf(false) }
+    var showOverlayUpscaleDialog by remember { mutableStateOf(false) }
     var synthesizingVoice by remember { mutableStateOf(false) }
     var isRecordingMic by remember { mutableStateOf(false) }
     var playingSceneAudio by remember { mutableStateOf(false) }
@@ -1243,11 +1247,16 @@ private fun MotionScenesAndTemplatesTab(
     // Per-scene Media Overlay Card
     ToolSectionCard {
         Text("تصویر اختصاصی روی این سکانس (Overlay)", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { overlayImagePicker.launch(arrayOf("image/*")) }) {
                 Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(if (scene.mediaOverlay?.fileName != null) "تغییر تصویر" else "افزودن تصویر به سکانس")
+            }
+            OutlinedButton(onClick = { showOverlayUpscaleDialog = true }) {
+                Icon(Icons.Rounded.AspectRatio, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("ارتقای کیفیت و تنظیم ابعاد")
             }
             if (scene.mediaOverlay != null) {
                 OutlinedButton(onClick = {
@@ -1306,6 +1315,28 @@ private fun MotionScenesAndTemplatesTab(
                 val list = project.scenes.toMutableList()
                 list[safeIdx] = TemplatePreviewCatalog.applyTemplate(scene, chosenTpl, replaceTitles)
                 onUpdateProject(project.copy(scenes = list))
+            }
+        )
+    }
+
+    if (showOverlayUpscaleDialog) {
+        val curFile = scene.mediaOverlay?.fileName?.let { motionStorage.overlayFile(it) }?.takeIf { it.exists() }
+        ImageUpscaleReframeDialog(
+            titleFa = "ارتقای کیفیت و تنظیم ابعاد تصویر سکانس",
+            initialImageFile = curFile,
+            initialPreset = ImageTargetPreset.fromAspectRatio(project.aspectRatio),
+            workDir = motionStorage.overlayFile("tmp_dir").parentFile ?: context.cacheDir,
+            onDismiss = { showOverlayUpscaleDialog = false },
+            onApplied = { res ->
+                showOverlayUpscaleDialog = false
+                val destName = "ov_up_${scene.id}_${System.currentTimeMillis()}.jpg"
+                val destFile = motionStorage.overlayFile(destName)
+                res.outFile.copyTo(destFile, overwrite = true)
+                val curOv = scene.mediaOverlay ?: SceneMediaOverlay()
+                val list = project.scenes.toMutableList()
+                list[safeIdx] = scene.copy(mediaOverlay = curOv.copy(fileName = destName, isVideo = false))
+                onUpdateProject(project.copy(scenes = list))
+                onShowMessage("تصویر (${res.outWidth}×${res.outHeight}) ارتقا و در سکانس قرار گرفت ✅")
             }
         )
     }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.Card
@@ -30,10 +31,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AspectRatio
@@ -42,8 +48,12 @@ import com.dadeyar.studio.data.CommercialAdTemplates
 import com.dadeyar.studio.data.EnvironmentPreset
 import com.dadeyar.studio.data.ProductAsset
 import com.dadeyar.studio.data.StudioProject
+import com.dadeyar.studio.data.StudioStorage
+import com.dadeyar.studio.engine.ImageTargetPreset
+import com.dadeyar.studio.ui.screens.tools.ImageUpscaleReframeDialog
 import com.dadeyar.studio.ui.screens.tools.LocalThumbnailImage
 import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
+import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -238,11 +248,15 @@ fun WizardStep2Character(
 fun WizardStep3Product(
     project: StudioProject,
     products: List<ProductAsset>,
+    storage: StudioStorage,
+    onProductsChanged: (List<ProductAsset>) -> Unit,
     onUpdate: (StudioProject) -> Unit,
     onOpenTools: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    var editingProd by remember { mutableStateOf<ProductAsset?>(null) }
 
     ToolSectionCard {
         Row(
@@ -296,6 +310,9 @@ fun WizardStep3Product(
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = "کپی پرامپت")
                             }
                         }
+                        IconButton(onClick = { editingProd = prod }) {
+                            Icon(Icons.Rounded.AspectRatio, contentDescription = "آپ‌اسکیل و تنظیم ابعاد")
+                        }
                         FilterChip(
                             selected = selected,
                             onClick = { onUpdate(project.copy(productId = if (selected) null else prod.id)) },
@@ -306,17 +323,40 @@ fun WizardStep3Product(
             }
         }
     }
+
+    if (editingProd != null) {
+        val targetProd = editingProd!!
+        val srcPath = targetProd.enhancedPhotoPath.ifBlank { targetProd.rawPhotoPaths.firstOrNull().orEmpty() }
+        val srcFile = srcPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+        ImageUpscaleReframeDialog(
+            titleFa = "آپ‌اسکیل و ابعاد استاندارد عکس محصول",
+            initialImageFile = srcFile,
+            initialPreset = ImageTargetPreset.fromAspectRatio(project.aspectRatio),
+            workDir = storage.mediaDir("products"),
+            onDismiss = { editingProd = null },
+            onApplied = { res ->
+                editingProd = null
+                val updated = targetProd.copy(enhancedPhotoPath = res.outFile.absolutePath)
+                onProductsChanged(storage.upsertProduct(updated))
+                onUpdate(project.copy(productId = updated.id))
+                onShowMessage("تصویر محصول (${res.outWidth}×${res.outHeight}) بروزرسانی شد ✅")
+            }
+        )
+    }
 }
 
 @Composable
 fun WizardStep4Environment(
     project: StudioProject,
     environments: List<EnvironmentPreset>,
+    storage: StudioStorage,
+    onEnvironmentsChanged: (List<EnvironmentPreset>) -> Unit,
     onUpdate: (StudioProject) -> Unit,
     onOpenTools: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    var editingEnv by remember { mutableStateOf<EnvironmentPreset?>(null) }
 
     ToolSectionCard {
         Row(
@@ -360,6 +400,11 @@ fun WizardStep4Environment(
                     }) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = "کپی")
                     }
+                    if (!env.isVideoBackground) {
+                        IconButton(onClick = { editingEnv = env }) {
+                            Icon(Icons.Rounded.AspectRatio, contentDescription = "آپ‌اسکیل و تنظیم ابعاد")
+                        }
+                    }
                     FilterChip(
                         selected = selected,
                         onClick = { onUpdate(project.copy(environmentId = if (selected) null else env.id)) },
@@ -368,5 +413,27 @@ fun WizardStep4Environment(
                 }
             }
         }
+    }
+
+    if (editingEnv != null) {
+        val targetEnv = editingEnv!!
+        val srcFile = targetEnv.mediaPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
+        ImageUpscaleReframeDialog(
+            titleFa = "آپ‌اسکیل و ابعاد استاندارد عکس محیط",
+            initialImageFile = srcFile,
+            initialPreset = ImageTargetPreset.fromAspectRatio(project.aspectRatio),
+            workDir = storage.mediaDir("environments"),
+            onDismiss = { editingEnv = null },
+            onApplied = { res ->
+                editingEnv = null
+                val updated = targetEnv.copy(
+                    mediaPath = res.outFile.absolutePath,
+                    descriptionFa = "${targetEnv.descriptionFa.ifBlank { targetEnv.name }} (${res.outWidth}×${res.outHeight})"
+                )
+                onEnvironmentsChanged(storage.upsertEnvironment(updated))
+                onUpdate(project.copy(environmentId = updated.id))
+                onShowMessage("تصویر محیط (${res.outWidth}×${res.outHeight}) استانداردسازی شد ✅")
+            }
+        )
     }
 }

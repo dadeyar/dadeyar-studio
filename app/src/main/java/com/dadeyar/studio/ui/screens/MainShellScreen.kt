@@ -329,6 +329,8 @@ private fun DestinationContent(
             onCreateDefaultProject = {
                 onCreateProject("تبلیغ جدید", "", ProjectType.COMMERCIAL_AD, settings.defaultAspectRatio)
             },
+            onProductsChanged = onProductsChanged,
+            onEnvironmentsChanged = onEnvironmentsChanged,
             onVoiceProfilesChanged = onVoiceProfilesChanged,
             onSettingsAutoUpdated = onSaveSettings,
             onGoTools = { onNavigate(StudioDestination.TOOLS) }
