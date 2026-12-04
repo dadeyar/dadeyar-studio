@@ -1,5 +1,7 @@
 package com.dadeyar.studio.ui.screens.commercial
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -7,12 +9,18 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +38,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.CharacterPreset
+import com.dadeyar.studio.data.CommercialAdTemplates
 import com.dadeyar.studio.data.EnvironmentPreset
 import com.dadeyar.studio.data.ProductAsset
 import com.dadeyar.studio.data.StudioProject
@@ -40,9 +49,47 @@ import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
 @Composable
 fun WizardStep1Brief(
     project: StudioProject,
-    onUpdate: (StudioProject) -> Unit
+    onUpdate: (StudioProject) -> Unit,
+    onShowMessage: (String) -> Unit = {}
 ) {
     val durations = listOf(16, 24, 32, 48, 56)
+
+    ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) {
+        Text("قالب‌های آماده ویدئوی تبلیغاتی (شروع با یک لمس)", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "با انتخاب هر قالب، مدت‌زمان، شات‌های ۸ ثانیه‌ای اعراب‌گذاری‌شده، افکت تغییر سکانس و CTA به‌صورت آماده پر می‌شود.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(CommercialAdTemplates.ALL, key = { it.id }) { tpl ->
+                val isSelected = project.templateId == tpl.id
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.background
+                    ),
+                    modifier = Modifier
+                        .width(240.dp)
+                        .border(
+                            width = if (isSelected) 2.dp else 1.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .clickable {
+                            onUpdate(tpl.applyToProject(project))
+                            onShowMessage("قالب «${tpl.titleFa}» (${tpl.starterScenes.size} شات) روی پروژه اعمال شد ✅")
+                        }
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${tpl.emoji}  ${tpl.titleFa}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Text(tpl.categoryFa, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(tpl.summaryFa, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                    }
+                }
+            }
+        }
+    }
 
     ToolSectionCard {
         Text("گام ۱: مشخصات سفارش، ابعاد و استراتژی صدا", style = MaterialTheme.typography.titleLarge)

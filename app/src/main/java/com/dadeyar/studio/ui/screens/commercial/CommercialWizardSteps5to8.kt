@@ -71,6 +71,7 @@ import com.dadeyar.studio.data.ProjectStage
 import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.SceneAudioChoice
 import com.dadeyar.studio.data.SceneItem
+import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.engine.AudioDecoder
@@ -740,6 +741,7 @@ fun WizardStep7AudioAndLipSync(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun WizardStep8OutroAndMerge(
@@ -808,6 +810,22 @@ fun WizardStep8OutroAndMerge(
             label = { Text("آدرس پیج / وبسایت برند") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
+        )
+
+        Text("افکت سینمایی تغییر سکانس (Transition):", style = MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SceneTransitionStyle.entries.forEach { st ->
+                FilterChip(
+                    selected = project.transitionStyle == st,
+                    onClick = { onUpdate(project.copy(transitionStyle = st)) },
+                    label = { Text(st.titleFa) }
+                )
+            }
+        }
+        Text(
+            project.transitionStyle.descFa,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         val readyClips = project.scenes.count { it.renderedClipPath.isNotBlank() && File(it.renderedClipPath).exists() }

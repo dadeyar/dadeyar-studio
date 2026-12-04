@@ -12,8 +12,8 @@
 | `[2]` | سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator` | تکمیل‌شده (فاز ۱) |
 | `[3]` | هسته `Dadeyar Studio`، مدل‌های داده، تنظیمات API و موتورهای صوتی | تکمیل‌شده (فاز ۱) |
 | `[4]` | استودیوهای مستقل (STT، کلون صدا HF، Auto-Dub، کاراکتر، محیط ML Kit، محصول) | تکمیل‌شده (فاز ۲) |
-| `[5]` | استودیوی تبلیغاتی گام‌به‌گام (Guided Wizard + Auto Seed-VC + Media3 Transformer) | تکمیل‌شده (فاز ۳) |
-| `[6]` | استودیوی موشن‌گرافیک (۵۶ قالب + تقویم شمسی + انتشار اینستاگرام) | برنامه‌ریزی‌شده (فاز ۴) |
+| `[5]` | استودیوی تبلیغاتی گام‌به‌گام (Guided Wizard + قالب‌های آماده + ترنزیشن سینمایی + Auto Seed-VC + Media3) | تکمیل‌شده (فاز ۳ و ۴) |
+| `[6]` | استودیوی موشن‌گرافیک (۵۶ قالب + ۱۲ تم متنوع + ترنزیشن + تقویم شمسی + اینستاگرام) | تکمیل‌شده (فاز ۴) |
 | `[7]` | قوانین طلایی Google Flow و محدودیت‌های شناخته‌شده | فعال |
 | `[8]` | راهنمای بیلد، اجرای تست‌ها و بروزرسانی `graphify` | فعال |
 | `[9]` | تاریخچه تغییرات (`Changelog`) | فعال |
@@ -106,12 +106,18 @@
 - `network/CommercialScenarioEngine.kt`: سناریونویس چندسکانسی (`۲ تا ۸ شات ۸ثانیه‌ای`) منطبق با قوانین بخش `[7]` (تعداد کلمه ۶–۸ یا ۱۲–۱۵، اعراب کامل و قانون `یِک + اسمِ + صفت`) + کنترل کیفیت فریم‌ها با AI (`inspectFlowClipQuality`).
 - `engine/FlowDownloadsHelper.kt`: لیست‌کردن فوری آخرین ویدئوهای دانلودشده در `Downloads` برای اتصال سریع به شات‌ها.
 - `engine/BgmSynthesizer.kt`, `engine/CardBitmapRenderer.kt`, `engine/CommercialVideoMerger.kt`: رندر کارت‌های `Intro`، `Packshot/CTA` (با عکس واقعی محصول)، `Brand Outro`، زیرنویس مینیمال اختیاری در ناحیه امن پایین تصویر، میکس موسیقی پس‌زمینه با `Auto-Ducking` (`۱۶٪` هنگام گفتار) و ادغام سخت‌افزاری تصویر با **AndroidX Media3 Transformer (`1.4.1`)** برای هر دو ابعاد `9:16` و `16:9`.
+- `engine/CinematicTransitionEffects.kt` و `CommercialVideoMerger.kt`: پشتیبانی از **۸ افکت سینمایی تغییر سکانس (`SceneTransitionStyle`: CUT / CROSS_FADE / DIP_TO_BLACK / FLASH_WHITE / WHIP_PAN_LEFT / ZOOM_PUSH / LIGHT_LEAK / CURTAIN_WIPE)** در Media3 Transformer همراه با رمپ نرم ۳۵ میلی‌ثانیه‌ای صوت و انتخاب در `WizardStep8OutroAndMerge` + پیش‌فرض قابل تنظیم در `SettingsScreen`.
+- `data/CommercialAdTemplates.kt`: افزودن **۸ قالب آماده ویدئوهای تبلیغاتی** (عطر و ادکلن لوکس، کافه و رستوران، کلینیک زیبایی، پوشاک و استایل، گجت و تکنولوژی، املاک و دکوراسیون `16:9`، فروش ویژه فوری، معرفی خدمات حرفه‌ای `16:9`) با رعایت کامل قانون کلمه و اعراب Flow، قابل انتخاب با یک لمس در `HomeScreen` و `WizardStep1Brief`.
 - `ui/screens/commercial/` (`CommercialWizardScreen.kt`, `CommercialWizardSteps1to4.kt`, `CommercialWizardSteps5to8.kt`): ویزارد ۸ مرحله‌ای کامل متصل به `MainShellScreen.kt`.
 
 ---
 
-## [6] استودیوی موشن‌گرافیک (فاز ۴ — برنامه‌ریزی‌شده)
-- انتقال ۵۶ قالب انیمیشن، `MotionCanvasRenderer`، `VideoExporter`، تقویم شمسی جلالی و `InstagramPublisher` از `MotionStudio`
+## [6] استودیوی موشن‌گرافیک (فاز ۴ — تکمیل‌شده)
+- `motion/model/MotionModels.kt`: مدل کامل **۵۶ قالب در ۸ دسته‌بندی (`TemplateCategory`)** + **۱۲ تم بصری کاملاً متمایز (`ColorTheme`) با ۱۰ الگوی پس‌زمینه (`MotionBackgroundPattern`)** (از کرم ادیتوریال روشن و سفید مینیمال و پاستل رز و آسمانی تا مشکی طلایی آرت‌دکو، نئون سایبری، زمردی شنی، تراکوتا، بروتالیست لیمویی، سینمایی زرشکی، قهوه کارامل و بنفش مرجانی) + پشتیبانی `SceneTransitionStyle` و ابعاد `9:16` و `16:9`.
+- `motion/engine/templates/`: `TemplateDrawPrimitives.kt` (رندر کارت‌ها و دکمه‌های خوانا با تشخیص کنتراست خودکار تم‌های روشن/تیره/بروتالیست/لوکس)، `BrandingTechTemplates.kt`, `EduDataTemplates.kt`, `TypoCompareTemplates.kt`, `SocialCtaTemplates.kt` و `TemplatePreviewCatalog.kt`.
+- `motion/engine/`: `MotionCanvasRenderer.kt` (رندر زنده ۶۰ فریم با ۱۰ الگوی پس‌زمینه و ۸ ترنزیشن سینمایی در هر دو فرمت `9:16` و `16:9`), `MediaOverlayRenderer.kt`, `ProjectSceneAssembler.kt` (سکانس‌ها ← دعوت به کامنت ← برند آوترو), `MotionAudioMixer.kt`, `RawVideoFrameProvider.kt` و `MotionVideoExporter.kt` (رندر سخت‌افزاری H.264 + AAC با لغو آنی).
+- `motion/network/` و `motion/worker/` و `motion/util/`: `MotionAiGenerator.kt` (سناریو و انتخاب خودکار قالب و تم با `gemini-4-hydrogen` / OpenAI), `JalaliCalendar.kt`, `InstagramPublisher.kt` (Graph API + ارسال مستقیم با کپی کپشن) و `InstagramScheduleWorker.kt` (`WorkManager`).
+- `ui/screens/motion/`: `MotionStudioScreen.kt`, `MotionTemplatePickerDialog.kt`, `MotionScheduleSection.kt` و `JalaliDateTimePickerDialog.kt`، متصل‌شده در `MainShellScreen.kt` (جایگزین اسکلت موقت پیشین).
 
 ---
 
@@ -142,11 +148,17 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
   `cd C:\Users\Ehsan\Desktop\video-generator; .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon`
 
 ### [8.3] بروزرسانی گراف دانش (`graphify`)
-گراف دانش پروژه در پوشه‌ی `graphify-out/` در هر تغییر کد بروزرسانی می‌شود؛ وضعیت فعلی پس از فاز ۳: **۷۵۸ گره، ۲۵۶۲ یال و ۳۸ اجتماع در ۵۷ فایل** (گزارش در `graphify-out/GRAPH_REPORT.md`، نمای تعاملی در `graphify-out/graph.html` و داده‌ی خام در `graphify-out/graph.json`).
+گراف دانش پروژه در پوشه‌ی `graphify-out/` در هر تغییر کد بروزرسانی می‌شود؛ وضعیت نهایی پس از فاز ۴: **۱۲۵۹ گره، ۴۴۹۲ یال و ۵۵ اجتماع در ۷۸ فایل** (گزارش در `graphify-out/GRAPH_REPORT.md`، نمای تعاملی در `graphify-out/graph.html` و داده‌ی خام در `graphify-out/graph.json`).
 
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v1.0.0 — فاز ۴ (2026-12-04):**
+  - انتقال کامل **موتور موشن‌گرافیک (`MotionStudio v2.1`)** شامل ۵۶ قالب در ۸ دسته‌بندی، پیش‌نمایش زنده ۶۰ فریم، ویرایشگر کامل مدیا و صدا (Gemini TTS / HuggingFace OmniVoice / VoiceStudio / میکروفون)، تقویم شمسی جلالی و زمان‌بندی انتشار اینستاگرام (`WorkManager` + `Graph API`).
+  - افزودن **۱۲ تم رنگ و الگوی پس‌زمینه کاملاً متنوع** (`MotionBackgroundPattern` و بهبود خوانایی تم‌های روشن/بروتالیست/لوکس).
+  - پیاده‌سازی **۸ افکت سینمایی تغییر سکانس (`SceneTransitionStyle`)** در هر دو خط تولید (در تبلیغات با `Media3 MatrixTransformation` + `BitmapOverlay` و رمپ صوتی ۳۵ میلی‌ثانیه‌ای، و در موشن‌گرافیک در رندر زنده و خروجی MP4).
+  - افزودن **۸ قالب آماده ویدئوی تبلیغاتی (`CommercialAdTemplates`)** منطبق با قوانین Google Flow در صفحه خانه و گام ۱ ویزارد تبلیغات.
+  - بهینه‌سازی ABI در `app/build.gradle.kts` (`arm64-v8a`, `armeabi-v7a`) و حذف فایل‌های کش `.kotlin/` از ایندکس گیت؛ خروجی نهایی **`DadeyarStudio.apk`** (`108,098,229` بایت) و پاس کامل **۲۱/۲۱ تست واحد** در ۴ سوئیت (`DadeyarStudioCoreTests`, `Phase2EnginesTests`, `Phase3CommercialTests`, `Phase4MotionAndTemplatesTests`) و بروزرسانی `graphify`.
 - **v0.3.0-phase3 (2026-12-04):**
   - پیاده‌سازی کامل **ویزارد ۸ مرحله‌ای تبلیغات** (`CommercialWizardScreen`) شامل مدیریت چندسکانسی، اشتراک‌گذاری سناریو برای تایید مشتری، کنترل کیفیت AI، انتخاب سریع دانلودهای Flow و کارت‌های `Intro / Packshot CTA / Brand Outro`.
   - پیاده‌سازی سیستم **کشف خودکار سرور HuggingFace (`HuggingFaceSpaceResolver`) + `SeedVcService` + `TimeSyncAudioEngine (WSOLA)`** جهت تبدیل صدای کاراکتر Flow به صدای کلون‌شده با حفظ لب‌خوانی و مقایسه A/B.

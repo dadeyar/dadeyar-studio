@@ -1,0 +1,1312 @@
+package com.dadeyar.studio.ui.screens.motion
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import com.dadeyar.studio.data.AppSettings
+import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.SavedVoiceProfile
+import com.dadeyar.studio.data.SceneTransitionStyle
+import com.dadeyar.studio.data.VoiceConfig
+import com.dadeyar.studio.engine.AudioDecoder
+import com.dadeyar.studio.engine.PreviewAudioPlayer
+import com.dadeyar.studio.engine.ProductImageEnhancer
+import com.dadeyar.studio.engine.VoiceRecorder
+import com.dadeyar.studio.motion.engine.MotionCanvasRenderer
+import com.dadeyar.studio.motion.engine.MotionVideoExporter
+import com.dadeyar.studio.motion.engine.ProjectSceneAssembler
+import com.dadeyar.studio.motion.engine.templates.TemplatePreviewCatalog
+import com.dadeyar.studio.motion.model.BrandOutroConfig
+import com.dadeyar.studio.motion.model.ColorTheme
+import com.dadeyar.studio.motion.model.MediaEnterAnim
+import com.dadeyar.studio.motion.model.MediaExitAnim
+import com.dadeyar.studio.motion.model.MediaPlacement
+import com.dadeyar.studio.motion.model.MediaVisualStyle
+import com.dadeyar.studio.motion.model.MotionBgmStyle
+import com.dadeyar.studio.motion.model.MotionProject
+import com.dadeyar.studio.motion.model.MotionSceneCardItem
+import com.dadeyar.studio.motion.model.MotionSceneItem
+import com.dadeyar.studio.motion.model.MotionTimeline
+import com.dadeyar.studio.motion.model.MotionVoiceSource
+import com.dadeyar.studio.motion.model.SampleMotionProjects
+import com.dadeyar.studio.motion.model.SceneMediaOverlay
+import com.dadeyar.studio.motion.network.MotionAiGenerator
+import com.dadeyar.studio.motion.storage.MotionStorage
+import com.dadeyar.studio.network.AiProviderService
+import com.dadeyar.studio.network.GeminiTtsService
+import com.dadeyar.studio.network.OmniVoiceSpaceService
+import com.dadeyar.studio.network.VoiceStudioService
+import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.UUID
+
+@Composable
+fun MotionStudioScreen(
+    settings: AppSettings,
+    aiService: AiProviderService,
+    voiceStudioService: VoiceStudioService,
+    omniVoiceService: OmniVoiceSpaceService,
+    geminiTtsService: GeminiTtsService,
+    voiceProfiles: List<SavedVoiceProfile>
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+
+    val motionStorage = remember(context) { MotionStorage(context) }
+    val aiGenerator = remember(aiService) { MotionAiGenerator(aiService) }
+    val renderer = remember(context) { MotionCanvasRenderer(context) }
+    val exporter = remember(context) { MotionVideoExporter(context) }
+    val recorder = remember { VoiceRecorder() }
+    val audioPlayer = remember { PreviewAudioPlayer() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            recorder.stopRecording()
+            audioPlayer.stop()
+        }
+    }
+
+    var projects by remember { mutableStateOf(motionStorage.loadProjects()) }
+    var activeProjectId by remember { mutableStateOf(projects.first().id) }
+    var scheduledPosts by remember { mutableStateOf(motionStorage.loadScheduledPosts()) }
+    val activeProject = projects.firstOrNull { it.id == activeProjectId } ?: projects.first()
+
+    var selectedSceneIdx by remember(activeProject.id) { mutableIntStateOf(0) }
+    var editorTab by remember { mutableIntStateOf(0) }
+
+    // Playback state
+    var isPlaying by remember { mutableStateOf(true) }
+    var playTimeSec by remember { mutableFloatStateOf(0f) }
+
+    // Export state with instant Job cancel support
+    var exportJob by remember { mutableStateOf<Job?>(null) }
+    var exportProgress by remember { mutableFloatStateOf(0f) }
+    var exportMsg by remember { mutableStateOf<String?>(null) }
+    var lastExportedFile by remember { mutableStateOf<File?>(null) }
+
+    val brandOutro = remember(settings) {
+        BrandOutroConfig(
+            enabled = true,
+            brandTitle = settings.defaultBrandName.ifBlank { "dadeyar solutions co" },
+            pageHandle = settings.defaultBrandHandle.ifBlank { "@dadeyar.solutions" },
+            customImagePath = settings.defaultBrandLogoPath
+        )
+    }
+    val brandLogoBitmap = remember(brandOutro) { motionStorage.loadBrandLogoBitmap(brandOutro) }
+    val renderScenes = remember(activeProject, brandOutro) {
+        ProjectSceneAssembler.assembleRenderScenes(activeProject, brandOutro)
+    }
+    val timeline = remember(renderScenes) { MotionTimeline.build(renderScenes) }
+
+    val overlayImageCache = remember(activeProject.id, activeProject.scenes) {
+        val map = mutableMapOf<String, Bitmap>()
+        motionStorage.collectSceneOverlayImageFiles(activeProject).forEach { (name, file) ->
+            runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.let { map[name] = it }
+        }
+        map
+    }
+
+    LaunchedEffect(isPlaying, timeline.totalDurationSec) {
+        if (!isPlaying) return@LaunchedEffect
+        var prevNanos = 0L
+        while (isPlaying) {
+            withFrameNanos { nanos ->
+                if (prevNanos != 0L) {
+                    val dt = (nanos - prevNanos) / 1_000_000_000f
+                    playTimeSec += dt.coerceIn(0f, 0.1f)
+                    if (playTimeSec >= timeline.totalDurationSec) playTimeSec = 0f
+                }
+                prevNanos = nanos
+            }
+        }
+    }
+
+    val persistProject: (MotionProject) -> Unit = { updated ->
+        projects = motionStorage.upsertProject(updated)
+    }
+
+    val showMsg: (String) -> Unit = { m -> scope.launch { snackbar.showSnackbar(m) } }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) }
+    ) { padding ->
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
+            val isWide = maxWidth >= 820.dp
+            if (isWide) {
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    MotionPreviewColumn(
+                        project = activeProject,
+                        timeline = timeline,
+                        renderer = renderer,
+                        brandLogoBitmap = brandLogoBitmap,
+                        overlayImageCache = overlayImageCache,
+                        playTimeSec = playTimeSec,
+                        isPlaying = isPlaying,
+                        isExporting = exportJob != null,
+                        exportProgress = exportProgress,
+                        exportMsg = exportMsg,
+                        lastExportedFile = lastExportedFile,
+                        onTogglePlay = { isPlaying = !isPlaying },
+                        onRestart = { playTimeSec = 0f; isPlaying = true },
+                        onSeek = { playTimeSec = it },
+                        onToggleRatio = { nextRatio -> persistProject(activeProject.copy(aspectRatio = nextRatio)) },
+                        onStartExport = {
+                            exportJob?.cancel()
+                            exportJob = scope.launch {
+                                exportProgress = 0.04f
+                                exportMsg = "آماده‌سازی رندر..."
+                                val audioMap = activeProject.scenes.associate {
+                                    it.id to motionStorage.sceneAudioFile(activeProject.id, it.id)
+                                }.toMutableMap()
+                                audioMap[ProjectSceneAssembler.CTA_SCENE_ID] =
+                                    motionStorage.sceneAudioFile(activeProject.id, ProjectSceneAssembler.CTA_SCENE_ID)
+                                audioMap[ProjectSceneAssembler.BRAND_OUTRO_SCENE_ID] =
+                                    motionStorage.brandOutroAudioFile()
+
+                                val outCopy = File(
+                                    motionStorage.scheduledExportFile("manual_${System.currentTimeMillis()}").parentFile,
+                                    "DadeyarMotion_${System.currentTimeMillis()}.mp4"
+                                )
+                                val res = exporter.exportToGallery(
+                                    project = activeProject,
+                                    sceneAudioFiles = audioMap,
+                                    rawVideoFiles = motionStorage.collectRawVideoFiles(activeProject),
+                                    sceneOverlayImageFiles = motionStorage.collectSceneOverlayImageFiles(activeProject),
+                                    brandOutro = brandOutro,
+                                    brandLogoBitmap = brandLogoBitmap,
+                                    alsoSaveLocalCopy = outCopy,
+                                    onProgress = { p, msg ->
+                                        exportProgress = p
+                                        exportMsg = msg
+                                    }
+                                )
+                                exportJob = null
+                                res.onSuccess {
+                                    lastExportedFile = outCopy
+                                    showMsg("ویدئو در گالری (Movies/DadeyarStudio) ذخیره شد ✅")
+                                }.onFailure { err ->
+                                    showMsg(err.localizedMessage ?: "خطا در رندر ویدئو")
+                                }
+                            }
+                        },
+                        onCancelExport = {
+                            exportJob?.cancel()
+                            exportJob = null
+                            exportMsg = null
+                            showMsg("رندر متوقف شد.")
+                        },
+                        onShareExported = { f ->
+                            runCatching {
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "video/mp4"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری موشن‌گرافیک"))
+                            }.onFailure { showMsg("خطا در اشتراک‌گذاری") }
+                        },
+                        modifier = Modifier.width(340.dp).fillMaxHeight()
+                    )
+
+                    MotionEditorColumn(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        editorTab = editorTab,
+                        onSelectTab = { editorTab = it },
+                        projects = projects,
+                        activeProject = activeProject,
+                        selectedSceneIdx = selectedSceneIdx,
+                        onSelectScene = { selectedSceneIdx = it },
+                        onSelectProject = {
+                            activeProjectId = it.id
+                            selectedSceneIdx = 0
+                            playTimeSec = 0f
+                        },
+                        onCreateBlankProject = {
+                            val fresh = SampleMotionProjects.createEmptyManualProject("پروژه موشن ${projects.size + 1}")
+                            projects = motionStorage.upsertProject(fresh)
+                            activeProjectId = fresh.id
+                            selectedSceneIdx = 0
+                            showMsg("پروژه جدید ساخته شد ✅")
+                        },
+                        onDeleteProject = { id ->
+                            projects = motionStorage.deleteProject(id)
+                            activeProjectId = projects.first().id
+                            selectedSceneIdx = 0
+                        },
+                        onUpdateProject = persistProject,
+                        settings = settings,
+                        motionStorage = motionStorage,
+                        aiGenerator = aiGenerator,
+                        geminiTtsService = geminiTtsService,
+                        omniVoiceService = omniVoiceService,
+                        voiceStudioService = voiceStudioService,
+                        voiceProfiles = voiceProfiles,
+                        recorder = recorder,
+                        audioPlayer = audioPlayer,
+                        scheduledPosts = scheduledPosts,
+                        onSchedulesChanged = { scheduledPosts = it },
+                        onShowMessage = showMsg
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    MotionPreviewColumn(
+                        project = activeProject,
+                        timeline = timeline,
+                        renderer = renderer,
+                        brandLogoBitmap = brandLogoBitmap,
+                        overlayImageCache = overlayImageCache,
+                        playTimeSec = playTimeSec,
+                        isPlaying = isPlaying,
+                        isExporting = exportJob != null,
+                        exportProgress = exportProgress,
+                        exportMsg = exportMsg,
+                        lastExportedFile = lastExportedFile,
+                        onTogglePlay = { isPlaying = !isPlaying },
+                        onRestart = { playTimeSec = 0f; isPlaying = true },
+                        onSeek = { playTimeSec = it },
+                        onToggleRatio = { nextRatio -> persistProject(activeProject.copy(aspectRatio = nextRatio)) },
+                        onStartExport = {
+                            exportJob?.cancel()
+                            exportJob = scope.launch {
+                                exportProgress = 0.04f
+                                exportMsg = "آماده‌سازی رندر..."
+                                val audioMap = activeProject.scenes.associate {
+                                    it.id to motionStorage.sceneAudioFile(activeProject.id, it.id)
+                                }.toMutableMap()
+                                audioMap[ProjectSceneAssembler.CTA_SCENE_ID] =
+                                    motionStorage.sceneAudioFile(activeProject.id, ProjectSceneAssembler.CTA_SCENE_ID)
+                                audioMap[ProjectSceneAssembler.BRAND_OUTRO_SCENE_ID] =
+                                    motionStorage.brandOutroAudioFile()
+
+                                val outCopy = File(
+                                    motionStorage.scheduledExportFile("manual_${System.currentTimeMillis()}").parentFile,
+                                    "DadeyarMotion_${System.currentTimeMillis()}.mp4"
+                                )
+                                val res = exporter.exportToGallery(
+                                    project = activeProject,
+                                    sceneAudioFiles = audioMap,
+                                    rawVideoFiles = motionStorage.collectRawVideoFiles(activeProject),
+                                    sceneOverlayImageFiles = motionStorage.collectSceneOverlayImageFiles(activeProject),
+                                    brandOutro = brandOutro,
+                                    brandLogoBitmap = brandLogoBitmap,
+                                    alsoSaveLocalCopy = outCopy,
+                                    onProgress = { p, msg ->
+                                        exportProgress = p
+                                        exportMsg = msg
+                                    }
+                                )
+                                exportJob = null
+                                res.onSuccess {
+                                    lastExportedFile = outCopy
+                                    showMsg("ویدئو در گالری ذخیره شد ✅")
+                                }.onFailure { err ->
+                                    showMsg(err.localizedMessage ?: "خطا در رندر ویدئو")
+                                }
+                            }
+                        },
+                        onCancelExport = {
+                            exportJob?.cancel()
+                            exportJob = null
+                            exportMsg = null
+                        },
+                        onShareExported = { f ->
+                            runCatching {
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "video/mp4"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری موشن‌گرافیک"))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    MotionEditorColumn(
+                        modifier = Modifier.fillMaxWidth().height(640.dp),
+                        editorTab = editorTab,
+                        onSelectTab = { editorTab = it },
+                        projects = projects,
+                        activeProject = activeProject,
+                        selectedSceneIdx = selectedSceneIdx,
+                        onSelectScene = { selectedSceneIdx = it },
+                        onSelectProject = {
+                            activeProjectId = it.id
+                            selectedSceneIdx = 0
+                            playTimeSec = 0f
+                        },
+                        onCreateBlankProject = {
+                            val fresh = SampleMotionProjects.createEmptyManualProject("پروژه موشن ${projects.size + 1}")
+                            projects = motionStorage.upsertProject(fresh)
+                            activeProjectId = fresh.id
+                            selectedSceneIdx = 0
+                        },
+                        onDeleteProject = { id ->
+                            projects = motionStorage.deleteProject(id)
+                            activeProjectId = projects.first().id
+                            selectedSceneIdx = 0
+                        },
+                        onUpdateProject = persistProject,
+                        settings = settings,
+                        motionStorage = motionStorage,
+                        aiGenerator = aiGenerator,
+                        geminiTtsService = geminiTtsService,
+                        omniVoiceService = omniVoiceService,
+                        voiceStudioService = voiceStudioService,
+                        voiceProfiles = voiceProfiles,
+                        recorder = recorder,
+                        audioPlayer = audioPlayer,
+                        scheduledPosts = scheduledPosts,
+                        onSchedulesChanged = { scheduledPosts = it },
+                        onShowMessage = showMsg
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MotionPreviewColumn(
+    project: MotionProject,
+    timeline: MotionTimeline,
+    renderer: MotionCanvasRenderer,
+    brandLogoBitmap: Bitmap?,
+    overlayImageCache: Map<String, Bitmap>,
+    playTimeSec: Float,
+    isPlaying: Boolean,
+    isExporting: Boolean,
+    exportProgress: Float,
+    exportMsg: String?,
+    lastExportedFile: File?,
+    onTogglePlay: () -> Unit,
+    onRestart: () -> Unit,
+    onSeek: (Float) -> Unit,
+    onToggleRatio: (AspectRatio) -> Unit,
+    onStartExport: () -> Unit,
+    onCancelExport: () -> Unit,
+    onShareExported: (File) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeEntry = timeline.entryAt(playTimeSec)
+    val overlayBmp = activeEntry?.scene?.mediaOverlay?.fileName?.let { overlayImageCache[it] }
+    val previewAspect = if (project.aspectRatio == AspectRatio.PORTRAIT_9_16) 9f / 16f else 16f / 9f
+
+    ToolSectionCard(modifier = modifier, accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("پیش‌نمایش زنده ۶۰ فریم", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(
+                    selected = project.aspectRatio == AspectRatio.PORTRAIT_9_16,
+                    onClick = { onToggleRatio(AspectRatio.PORTRAIT_9_16) },
+                    label = { Text("۹:۱۶") }
+                )
+                FilterChip(
+                    selected = project.aspectRatio == AspectRatio.LANDSCAPE_16_9,
+                    onClick = { onToggleRatio(AspectRatio.LANDSCAPE_16_9) },
+                    label = { Text("۱۶:۹") }
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(previewAspect)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color.Black)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawIntoCanvas { canvas ->
+                    renderer.renderFrame(
+                        canvas = canvas.nativeCanvas,
+                        width = size.width.toInt().coerceAtLeast(1),
+                        height = size.height.toInt().coerceAtLeast(1),
+                        project = project,
+                        timeline = timeline,
+                        timeSec = playTimeSec,
+                        brandLogoBitmap = brandLogoBitmap,
+                        sceneOverlayBitmap = overlayBmp
+                    )
+                }
+            }
+        }
+
+        Slider(
+            value = playTimeSec.coerceIn(0f, timeline.totalDurationSec.coerceAtLeast(1f)),
+            onValueChange = onSeek,
+            valueRange = 0f..timeline.totalDurationSec.coerceAtLeast(1f),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                IconButton(onClick = onTogglePlay) {
+                    Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "پخش/توقف")
+                }
+                IconButton(onClick = onRestart) {
+                    Icon(Icons.Rounded.Replay, contentDescription = "از ابتدا")
+                }
+            }
+            Text(
+                "${"%.1f".format(playTimeSec)}s / ${"%.1f".format(timeline.totalDurationSec)}s",
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
+
+        if (isExporting) {
+            LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth())
+            Text(exportMsg ?: "در حال رندر...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            OutlinedButton(onClick = onCancelExport, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Cancel, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("لغو فوری رندر")
+            }
+        } else {
+            Button(onClick = onStartExport, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.MovieCreation, contentDescription = null, tint = Color.Black)
+                Spacer(Modifier.width(6.dp))
+                Text("خروجی نهایی MP4 (${project.aspectRatio.width}×${project.aspectRatio.height})", color = Color.Black)
+            }
+        }
+
+        if (lastExportedFile != null && lastExportedFile.exists()) {
+            OutlinedButton(onClick = { onShareExported(lastExportedFile) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Share, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("اشتراک‌گذاری خروجی اخیر")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MotionEditorColumn(
+    modifier: Modifier,
+    editorTab: Int,
+    onSelectTab: (Int) -> Unit,
+    projects: List<MotionProject>,
+    activeProject: MotionProject,
+    selectedSceneIdx: Int,
+    onSelectScene: (Int) -> Unit,
+    onSelectProject: (MotionProject) -> Unit,
+    onCreateBlankProject: () -> Unit,
+    onDeleteProject: (String) -> Unit,
+    onUpdateProject: (MotionProject) -> Unit,
+    settings: AppSettings,
+    motionStorage: MotionStorage,
+    aiGenerator: MotionAiGenerator,
+    geminiTtsService: GeminiTtsService,
+    omniVoiceService: OmniVoiceSpaceService,
+    voiceStudioService: VoiceStudioService,
+    voiceProfiles: List<SavedVoiceProfile>,
+    recorder: VoiceRecorder,
+    audioPlayer: PreviewAudioPlayer,
+    scheduledPosts: List<ScheduledPostItemAlias>,
+    onSchedulesChanged: (List<ScheduledPostItemAlias>) -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val tabTitles = listOf("پروژه و AI", "۱۲ تم و ترنزیشن", "سکانس و ۵۶ قالب", "CTA و زمان‌بندی")
+
+    Column(modifier = modifier) {
+        TabRow(selectedTabIndex = editorTab, containerColor = MaterialTheme.colorScheme.surface) {
+            tabTitles.forEachIndexed { idx, t ->
+                Tab(
+                    selected = editorTab == idx,
+                    onClick = { onSelectTab(idx) },
+                    text = { Text(t, maxLines = 1) }
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            when (editorTab) {
+                0 -> MotionProjectAndAiTab(
+                    projects = projects,
+                    activeProject = activeProject,
+                    settings = settings,
+                    aiGenerator = aiGenerator,
+                    onSelectProject = onSelectProject,
+                    onCreateBlankProject = onCreateBlankProject,
+                    onDeleteProject = onDeleteProject,
+                    onUpdateProject = onUpdateProject,
+                    onShowMessage = onShowMessage
+                )
+                1 -> MotionThemesAndTransitionsTab(
+                    project = activeProject,
+                    onUpdateProject = onUpdateProject
+                )
+                2 -> MotionScenesAndTemplatesTab(
+                    project = activeProject,
+                    selectedSceneIdx = selectedSceneIdx,
+                    settings = settings,
+                    motionStorage = motionStorage,
+                    geminiTtsService = geminiTtsService,
+                    omniVoiceService = omniVoiceService,
+                    voiceStudioService = voiceStudioService,
+                    voiceProfiles = voiceProfiles,
+                    recorder = recorder,
+                    audioPlayer = audioPlayer,
+                    onSelectScene = onSelectScene,
+                    onUpdateProject = onUpdateProject,
+                    onShowMessage = onShowMessage
+                )
+                3 -> MotionCtaAndScheduleTab(
+                    project = activeProject,
+                    settings = settings,
+                    motionStorage = motionStorage,
+                    scheduledPosts = scheduledPosts,
+                    onUpdateProject = onUpdateProject,
+                    onSchedulesChanged = onSchedulesChanged,
+                    onShowMessage = onShowMessage
+                )
+            }
+        }
+    }
+}
+
+private typealias ScheduledPostItemAlias = com.dadeyar.studio.motion.model.ScheduledPost
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MotionProjectAndAiTab(
+    projects: List<MotionProject>,
+    activeProject: MotionProject,
+    settings: AppSettings,
+    aiGenerator: MotionAiGenerator,
+    onSelectProject: (MotionProject) -> Unit,
+    onCreateBlankProject: () -> Unit,
+    onDeleteProject: (String) -> Unit,
+    onUpdateProject: (MotionProject) -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var topicInput by remember(activeProject.id) { mutableStateOf(activeProject.topic) }
+    var generatingAi by remember { mutableStateOf(false) }
+
+    ToolSectionCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("پروژه‌های موشن‌گرافیک", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onCreateBlankProject) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("پروژه جدید")
+                }
+                if (projects.size > 1) {
+                    IconButton(onClick = { onDeleteProject(activeProject.id) }) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف پروژه", tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(projects, key = { it.id }) { p ->
+                FilterChip(
+                    selected = p.id == activeProject.id,
+                    onClick = { onSelectProject(p) },
+                    label = { Text(p.title) }
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = activeProject.title,
+            onValueChange = { onUpdateProject(activeProject.copy(title = it)) },
+            label = { Text("عنوان پروژه") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
+        Text("ساخت خودکار سناریو، قالب و زیرنویس با هوش مصنوعی", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = topicInput,
+            onValueChange = { topicInput = it },
+            label = { Text("موضوع ویدئو (مثلاً: معرفی ۳ ترفند هوش مصنوعی برای افزایش فروش)") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Button(
+            enabled = !generatingAi,
+            onClick = {
+                scope.launch {
+                    generatingAi = true
+                    val res = aiGenerator.generateMotionScript(settings, activeProject, topicInput)
+                    generatingAi = false
+                    res.onSuccess { updated ->
+                        onUpdateProject(updated)
+                        onShowMessage("سناریوی کامل با ${updated.scenes.size} سکانس و تم پیشنهادی ساخته شد ✅")
+                    }.onFailure { err ->
+                        onShowMessage(err.localizedMessage ?: "خطا در تولید سناریو")
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (generatingAi) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                Spacer(Modifier.width(8.dp))
+                Text("در حال نوشتن سناریو و انتخاب قالب‌ها...", color = Color.Black)
+            } else {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.Black)
+                Spacer(Modifier.width(6.dp))
+                Text("تولید خودکار موشن‌گرافیک با ${settings.aiModelName}", color = Color.Black)
+            }
+        }
+    }
+
+    ToolSectionCard {
+        Text("تنظیمات نمایش، هدر و موسیقی پس‌زمینه", style = MaterialTheme.typography.titleMedium)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("نمایش زیرنویس متحرک فارسی")
+            Switch(checked = activeProject.showCaptions, onCheckedChange = { onUpdateProject(activeProject.copy(showCaptions = it)) })
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("نمایش بج بالای صفحه")
+            Switch(checked = activeProject.showHeaderPill, onCheckedChange = { onUpdateProject(activeProject.copy(showHeaderPill = it)) })
+        }
+        if (activeProject.showHeaderPill) {
+            OutlinedTextField(
+                value = activeProject.headerLabel,
+                onValueChange = { onUpdateProject(activeProject.copy(headerLabel = it)) },
+                label = { Text("متن بج بالا") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Text("سبک موسیقی پس‌زمینه:", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MotionBgmStyle.entries.forEach { b ->
+                FilterChip(
+                    selected = activeProject.bgmStyle == b,
+                    onClick = { onUpdateProject(activeProject.copy(bgmStyle = b)) },
+                    label = { Text(b.titleFa) }
+                )
+            }
+        }
+        Text("حجم صدای موسیقی (${(activeProject.bgmVolume * 100).toInt()}٪):")
+        Slider(
+            value = activeProject.bgmVolume,
+            onValueChange = { onUpdateProject(activeProject.copy(bgmVolume = it)) },
+            valueRange = 0f..0.6f
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MotionThemesAndTransitionsTab(
+    project: MotionProject,
+    onUpdateProject: (MotionProject) -> Unit
+) {
+    ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text("۱۲ تم متنوع و متمایز (روشن، لوکس، ارگانیک، بروتالیست، سینمایی)", style = MaterialTheme.typography.titleMedium)
+        }
+        Text(
+            "هر تم دارای پالت رنگی مستقل و الگوی پس‌زمینه اختصاصی است تا خروجی‌ها کاملاً متفاوت و متناسب با برند باشند.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ColorTheme.entries.forEach { t ->
+                val selected = project.theme == t
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                    modifier = Modifier
+                        .width(195.dp)
+                        .border(
+                            width = if (selected) 2.5.dp else 1.dp,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onUpdateProject(project.copy(theme = t)) }
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(t.bgTop), Color(t.bgMid), Color(t.bgBottom))
+                                )
+                            )
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(Color(t.accentPrimary)))
+                                Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(Color(t.accentSecondary)))
+                            }
+                            if (selected) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(t.accentPrimary), modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Text(t.titleFa, style = MaterialTheme.typography.labelLarge, color = Color(t.textPrimary), maxLines = 1)
+                        Text("${t.styleBadgeFa} • ${t.pattern.titleFa}", style = MaterialTheme.typography.bodySmall, color = Color(t.textSecondary), maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+
+    ToolSectionCard {
+        Text("افکت سینمایی تغییر سکانس (Scene Transition)", style = MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SceneTransitionStyle.entries.forEach { st ->
+                FilterChip(
+                    selected = project.transitionStyle == st,
+                    onClick = { onUpdateProject(project.copy(transitionStyle = st)) },
+                    label = { Text(st.titleFa) }
+                )
+            }
+        }
+        Text(project.transitionStyle.descFa, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MotionScenesAndTemplatesTab(
+    project: MotionProject,
+    selectedSceneIdx: Int,
+    settings: AppSettings,
+    motionStorage: MotionStorage,
+    geminiTtsService: GeminiTtsService,
+    omniVoiceService: OmniVoiceSpaceService,
+    voiceStudioService: VoiceStudioService,
+    voiceProfiles: List<SavedVoiceProfile>,
+    recorder: VoiceRecorder,
+    audioPlayer: PreviewAudioPlayer,
+    onSelectScene: (Int) -> Unit,
+    onUpdateProject: (MotionProject) -> Unit,
+    onShowMessage: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val safeIdx = selectedSceneIdx.coerceIn(0, (project.scenes.size - 1).coerceAtLeast(0))
+    val scene = project.scenes.getOrNull(safeIdx)
+
+    var showTemplatePicker by remember { mutableStateOf(false) }
+    var synthesizingVoice by remember { mutableStateOf(false) }
+    var isRecordingMic by remember { mutableStateOf(false) }
+    var playingSceneAudio by remember { mutableStateOf(false) }
+    var selectedCloneProfileId by remember { mutableStateOf(voiceProfiles.firstOrNull()?.id.orEmpty()) }
+
+    val overlayImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null || scene == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val fileName = "ov_${scene.id}_${System.currentTimeMillis()}.jpg"
+            val dest = motionStorage.overlayFile(fileName)
+            ProductImageEnhancer.copyUriToFile(context, uri, dest).onSuccess {
+                val updatedList = project.scenes.toMutableList()
+                val curOv = scene.mediaOverlay ?: SceneMediaOverlay()
+                updatedList[safeIdx] = scene.copy(mediaOverlay = curOv.copy(fileName = fileName, isVideo = false))
+                onUpdateProject(project.copy(scenes = updatedList))
+                onShowMessage("تصویر به سکانس اضافه شد ✅")
+            }.onFailure { onShowMessage("خطا در بارگذاری تصویر") }
+        }
+    }
+
+    val audioFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null || scene == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val outWav = motionStorage.sceneAudioFile(project.id, scene.id)
+            AudioDecoder.decodeUriToMono44100Wav(context, uri, outWav).onSuccess { dur ->
+                val list = project.scenes.toMutableList()
+                list[safeIdx] = scene.copy(audioFileName = outWav.name, durationSec = dur.coerceIn(2.5f, 20f))
+                onUpdateProject(project.copy(scenes = list))
+                onShowMessage("فایل صوتی برای سکانس تنظیم شد ✅")
+            }.onFailure { onShowMessage("خطا در تبدیل فایل صوتی") }
+        }
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted || scene == null) {
+            onShowMessage("مجوز میکروفون لازم است.")
+            return@rememberLauncherForActivityResult
+        }
+        val outWav = motionStorage.sceneAudioFile(project.id, scene.id)
+        isRecordingMic = true
+        recorder.startRecording(
+            outFile = outWav,
+            onAmplitude = {},
+            onError = { err ->
+                isRecordingMic = false
+                onShowMessage(err)
+            }
+        )
+    }
+
+    ToolSectionCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("سکانس‌های پروژه (${project.scenes.size})", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = {
+                    val sample = TemplatePreviewCatalog.sampleSceneFor(com.dadeyar.studio.motion.model.SceneTemplate.FEATURE_GRID)
+                        .copy(id = UUID.randomUUID().toString(), orderIndex = project.scenes.size, durationSec = 5.5f)
+                    val nextList = project.scenes + sample
+                    onUpdateProject(project.copy(scenes = nextList))
+                    onSelectScene(nextList.lastIndex)
+                }) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("افزودن سکانس")
+                }
+                if (project.scenes.size > 1 && scene != null) {
+                    IconButton(onClick = {
+                        val nextList = project.scenes.toMutableList().also { it.removeAt(safeIdx) }
+                        onUpdateProject(project.copy(scenes = nextList))
+                        onSelectScene((safeIdx - 1).coerceAtLeast(0))
+                    }) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف سکانس", tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(project.scenes) { idx, sc ->
+                FilterChip(
+                    selected = idx == safeIdx,
+                    onClick = { onSelectScene(idx) },
+                    label = { Text("سکانس ${idx + 1}: ${sc.template.titleFa}") }
+                )
+            }
+        }
+    }
+
+    if (scene == null) return
+
+    ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("قالب فعال: ${scene.template.titleFa}", style = MaterialTheme.typography.titleMedium)
+                Text(scene.template.descFa, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Button(onClick = { showTemplatePicker = true }) {
+                Icon(Icons.Rounded.ViewCarousel, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("تغییر از ۵۶ قالب", color = Color.Black)
+            }
+        }
+
+        val updateScene: (MotionSceneItem) -> Unit = { updatedScene ->
+            val list = project.scenes.toMutableList()
+            list[safeIdx] = updatedScene
+            onUpdateProject(project.copy(scenes = list))
+        }
+
+        OutlinedTextField(
+            value = scene.headline,
+            onValueChange = { updateScene(scene.copy(headline = it)) },
+            label = { Text("تیتر اصلی سکانس") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = scene.subheadline,
+            onValueChange = { updateScene(scene.copy(subheadline = it)) },
+            label = { Text("زیرعنوان / عدد شاخص") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = scene.narrationText,
+            onValueChange = { updateScene(scene.copy(narrationText = it)) },
+            label = { Text("متن نریشن / گویندگی فارسی") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = scene.captions.joinToString("\n"),
+            onValueChange = { raw ->
+                updateScene(scene.copy(captions = raw.lines().filter { it.isNotBlank() }))
+            },
+            label = { Text("خطوط زیرنویس (هر خط در یک سطر)") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text("مدت‌زمان سکانس: ${"%.1f".format(scene.durationSec)} ثانیه")
+        Slider(
+            value = scene.durationSec.coerceIn(2f, 20f),
+            onValueChange = { updateScene(scene.copy(durationSec = it)) },
+            valueRange = 2f..20f
+        )
+
+        if (scene.cards.isNotEmpty()) {
+            Text("آیتم‌ها / کارت‌های قالب (${scene.cards.size}):", style = MaterialTheme.typography.labelLarge)
+            scene.cards.forEachIndexed { cIdx, cItem ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = cItem.title,
+                        onValueChange = { txt ->
+                            val nextCards = scene.cards.toMutableList()
+                            nextCards[cIdx] = cItem.copy(title = txt)
+                            updateScene(scene.copy(cards = nextCards))
+                        },
+                        label = { Text("عنوان ${cIdx + 1}") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = cItem.subtitle,
+                        onValueChange = { txt ->
+                            val nextCards = scene.cards.toMutableList()
+                            nextCards[cIdx] = cItem.copy(subtitle = txt)
+                            updateScene(scene.copy(cards = nextCards))
+                        },
+                        label = { Text("توضیح") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+
+    // Voice Generation Card for Scene
+    ToolSectionCard {
+        Text("صداگذاری این سکانس", style = MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MotionVoiceSource.entries.forEach { vs ->
+                FilterChip(
+                    selected = project.voiceSource == vs,
+                    onClick = { onUpdateProject(project.copy(voiceSource = vs)) },
+                    label = { Text(vs.titleFa) }
+                )
+            }
+        }
+
+        if (project.voiceSource == MotionVoiceSource.OMNIVOICE_FREE_CLONE && voiceProfiles.isNotEmpty()) {
+            Text("انتخاب صدای کلون‌شده از مخزن:", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                voiceProfiles.forEach { vp ->
+                    FilterChip(
+                        selected = selectedCloneProfileId == vp.id,
+                        onClick = { selectedCloneProfileId = vp.id },
+                        label = { Text(vp.name) }
+                    )
+                }
+            }
+        }
+
+        val sceneWav = motionStorage.sceneAudioFile(project.id, scene.id)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (project.voiceSource == MotionVoiceSource.MANUAL_MIC) {
+                Button(onClick = {
+                    if (isRecordingMic) {
+                        recorder.stopRecording()
+                        isRecordingMic = false
+                        val list = project.scenes.toMutableList()
+                        list[safeIdx] = scene.copy(audioFileName = sceneWav.name)
+                        onUpdateProject(project.copy(scenes = list))
+                        onShowMessage("ضبط صدا ذخیره شد ✅")
+                    } else {
+                        val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                        if (hasPerm) {
+                            isRecordingMic = true
+                            recorder.startRecording(sceneWav, {}, { err -> isRecordingMic = false; onShowMessage(err) })
+                        } else {
+                            micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                }) {
+                    Icon(if (isRecordingMic) Icons.Rounded.Stop else Icons.Rounded.Mic, contentDescription = null, tint = Color.Black)
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (isRecordingMic) "توقف ضبط" else "ضبط با میکروفون", color = Color.Black)
+                }
+                OutlinedButton(onClick = { audioFilePicker.launch(arrayOf("audio/*")) }) {
+                    Text("انتخاب فایل صوتی")
+                }
+            } else {
+                Button(
+                    enabled = !synthesizingVoice && scene.narrationText.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            synthesizingVoice = true
+                            val result: Result<Float> = when (project.voiceSource) {
+                                MotionVoiceSource.GEMINI_TTS -> geminiTtsService.synthesizeSpeech(
+                                    apiKey = settings.aiApiKey,
+                                    text = scene.narrationText,
+                                    voiceConfig = VoiceConfig(),
+                                    outWavFile = sceneWav
+                                )
+                                MotionVoiceSource.OMNIVOICE_FREE_CLONE -> {
+                                    val prof = voiceProfiles.firstOrNull { it.id == selectedCloneProfileId }
+                                    if (prof == null || !File(prof.refAudioPath).exists()) {
+                                        Result.failure(IllegalArgumentException("ابتدا در ابزار «کلون صدا» یک نمونه صدا ذخیره کنید."))
+                                    } else {
+                                        omniVoiceService.cloneAndSynthesize(
+                                            spaceBaseUrl = settings.omniVoiceSpaceUrl,
+                                            targetText = scene.narrationText,
+                                            refAudioFile = File(prof.refAudioPath),
+                                            refText = prof.refText,
+                                            speed = 1.04f,
+                                            outWavFile = sceneWav
+                                        )
+                                    }
+                                }
+                                MotionVoiceSource.VOICESTUDIO_CLONE -> {
+                                    val voices = voiceStudioService.listVoices(settings.voiceStudioUrl, settings.voiceStudioApiKey).getOrNull().orEmpty()
+                                    val vid = voices.firstOrNull()?.id.orEmpty()
+                                    voiceStudioService.synthesize(
+                                        baseUrl = settings.voiceStudioUrl,
+                                        apiKey = settings.voiceStudioApiKey,
+                                        voiceId = vid,
+                                        text = scene.narrationText,
+                                        speed = 1.0f,
+                                        outWavFile = sceneWav
+                                    )
+                                }
+                                MotionVoiceSource.MANUAL_MIC -> Result.success(scene.durationSec)
+                            }
+                            synthesizingVoice = false
+                            result.onSuccess { dur ->
+                                val list = project.scenes.toMutableList()
+                                list[safeIdx] = scene.copy(audioFileName = sceneWav.name, durationSec = (dur + 0.4f).coerceIn(3f, 20f))
+                                onUpdateProject(project.copy(scenes = list))
+                                onShowMessage("صدای سکانس آماده شد (${"%.1f".format(dur)}s) ✅")
+                            }.onFailure { err ->
+                                onShowMessage(err.localizedMessage ?: "خطا در تولید صدا")
+                            }
+                        }
+                    }
+                ) {
+                    if (synthesizingVoice) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.Black)
+                    } else {
+                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.Black)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text("تولید صدای سکانس", color = Color.Black)
+                }
+            }
+
+            if (sceneWav.exists() && sceneWav.length() > 44) {
+                OutlinedButton(onClick = {
+                    if (playingSceneAudio) {
+                        audioPlayer.stop()
+                        playingSceneAudio = false
+                    } else {
+                        playingSceneAudio = true
+                        audioPlayer.play(sceneWav) { playingSceneAudio = false }
+                    }
+                }) {
+                    Icon(if (playingSceneAudio) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("پخش")
+                }
+            }
+        }
+    }
+
+    // Per-scene Media Overlay Card
+    ToolSectionCard {
+        Text("تصویر اختصاصی روی این سکانس (Overlay)", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { overlayImagePicker.launch(arrayOf("image/*")) }) {
+                Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (scene.mediaOverlay?.fileName != null) "تغییر تصویر" else "افزودن تصویر به سکانس")
+            }
+            if (scene.mediaOverlay != null) {
+                OutlinedButton(onClick = {
+                    val list = project.scenes.toMutableList()
+                    list[safeIdx] = scene.copy(mediaOverlay = null)
+                    onUpdateProject(project.copy(scenes = list))
+                }) {
+                    Text("حذف تصویر")
+                }
+            }
+        }
+
+        val ov = scene.mediaOverlay
+        if (ov != null) {
+            val updateOv: (SceneMediaOverlay) -> Unit = { nextOv ->
+                val list = project.scenes.toMutableList()
+                list[safeIdx] = scene.copy(mediaOverlay = nextOv)
+                onUpdateProject(project.copy(scenes = list))
+            }
+            Text("جایگاه نمایش:", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MediaPlacement.entries.forEach { pl ->
+                    FilterChip(selected = ov.placement == pl, onClick = { updateOv(ov.copy(placement = pl)) }, label = { Text(pl.titleFa) })
+                }
+            }
+            Text("سبک قاب تصویر:", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MediaVisualStyle.entries.forEach { st ->
+                    FilterChip(selected = ov.style == st, onClick = { updateOv(ov.copy(style = st)) }, label = { Text(st.titleFa) })
+                }
+            }
+            Text("انیمیشن ورود:", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MediaEnterAnim.entries.forEach { ea ->
+                    FilterChip(selected = ov.enterAnim == ea, onClick = { updateOv(ov.copy(enterAnim = ea)) }, label = { Text(ea.titleFa) })
+                }
+            }
+            Text("انیمیشن خروج:", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MediaExitAnim.entries.forEach { ex ->
+                    FilterChip(selected = ov.exitAnim == ex, onClick = { updateOv(ov.copy(exitAnim = ex)) }, label = { Text(ex.titleFa) })
+                }
+            }
+            Text("مقیاس تصویر (${(ov.scale * 100).toInt()}٪):")
+            Slider(value = ov.scale, onValueChange = { updateOv(ov.copy(scale = it)) }, valueRange = 0.45f..1.0f)
+        }
+    }
+
+    if (showTemplatePicker) {
+        MotionTemplatePickerDialog(
+            currentTemplate = scene.template,
+            theme = project.theme,
+            onDismiss = { showTemplatePicker = false },
+            onSelect = { chosenTpl, replaceTitles ->
+                showTemplatePicker = false
+                val list = project.scenes.toMutableList()
+                list[safeIdx] = TemplatePreviewCatalog.applyTemplate(scene, chosenTpl, replaceTitles)
+                onUpdateProject(project.copy(scenes = list))
+            }
+        )
+    }
+}

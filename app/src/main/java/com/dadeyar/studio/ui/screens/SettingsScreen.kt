@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AiProviderType
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.security.LicenseDuration
@@ -474,10 +475,75 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Text("افکت پیش‌فرض تغییر سکانس (Transition):", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SceneTransitionStyle.entries.forEach { tr ->
+                            FilterChip(
+                                selected = draft.defaultTransitionStyle == tr,
+                                onClick = {
+                                    draft = draft.copy(defaultTransitionStyle = tr)
+                                    savedToast = false
+                                },
+                                label = { Text(tr.titleFa) }
+                            )
+                        }
+                    }
                 }
             }
 
-            // 4. License Info Card
+            // 4. Instagram Graph API (Optional Auto-Publish)
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("۴. انتشار خودکار اینستاگرام (اختیاری - Graph API)", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "برای زمان‌بندی خودکار با اعلان نیازی به پر کردن این بخش نیست؛ در صورت داشتن دسترسی Graph API می‌توانید انتشار تمام‌خودکار ریلز را فعال کنید.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        OutlinedTextField(
+                            value = draft.instagramUserId,
+                            onValueChange = {
+                                draft = draft.copy(instagramUserId = it)
+                                savedToast = false
+                            },
+                            label = { Text("Instagram Business User ID (اختیاری)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = draft.instagramAccessToken,
+                            onValueChange = {
+                                draft = draft.copy(instagramAccessToken = it)
+                                savedToast = false
+                            },
+                            label = { Text("Instagram Access Token (اختیاری)") },
+                            singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = draft.videoUploadEndpoint,
+                            onValueChange = {
+                                draft = draft.copy(videoUploadEndpoint = it)
+                                savedToast = false
+                            },
+                            label = { Text("آدرس سرور واسط آپلود MP4 (پیش‌فرض: tmpfiles.org)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            // 5. License Info Card
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1E36)),

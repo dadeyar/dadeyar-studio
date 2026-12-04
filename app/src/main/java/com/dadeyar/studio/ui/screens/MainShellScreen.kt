@@ -43,6 +43,7 @@ import com.dadeyar.studio.R
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.CharacterPreset
+import com.dadeyar.studio.data.CommercialAdTemplate
 import com.dadeyar.studio.data.EnvironmentPreset
 import com.dadeyar.studio.data.ProductAsset
 import com.dadeyar.studio.data.ProjectType
@@ -55,6 +56,7 @@ import com.dadeyar.studio.network.OmniVoiceSpaceService
 import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.security.LicenseStatus
 import com.dadeyar.studio.ui.screens.commercial.CommercialWizardScreen
+import com.dadeyar.studio.ui.screens.motion.MotionStudioScreen
 
 enum class StudioDestination(val labelFa: String, val icon: ImageVector) {
     HOME("خانه", Icons.Rounded.Home),
@@ -99,6 +101,7 @@ fun MainShellScreen(
             projectType = type,
             aspectRatio = ratio,
             subtitlesEnabled = settings.defaultSubtitlesEnabled,
+            transitionStyle = settings.defaultTransitionStyle,
             outroBrandName = settings.defaultBrandName,
             outroBrandHandle = settings.defaultBrandHandle
         )
@@ -109,6 +112,19 @@ fun MainShellScreen(
         } else {
             StudioDestination.MOTION
         }
+    }
+
+    val onCreateFromTemplate: (CommercialAdTemplate) -> Unit = { tpl ->
+        val base = StudioProject(
+            name = "تبلیغ ${tpl.titleFa}",
+            subtitlesEnabled = settings.defaultSubtitlesEnabled,
+            outroBrandName = settings.defaultBrandName,
+            outroBrandHandle = settings.defaultBrandHandle
+        )
+        val created = tpl.applyToProject(base)
+        projects = storage.upsertProject(created)
+        activeProjectId = created.id
+        destination = StudioDestination.COMMERCIAL
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -171,6 +187,7 @@ fun MainShellScreen(
                         omniVoiceService = omniVoiceService,
                         geminiTtsService = geminiTtsService,
                         onCreateProject = onCreateProject,
+                        onCreateFromTemplate = onCreateFromTemplate,
                         onOpenProject = { proj ->
                             activeProjectId = proj.id
                             destination = if (proj.projectType == ProjectType.COMMERCIAL_AD) {
@@ -228,6 +245,7 @@ fun MainShellScreen(
                         omniVoiceService = omniVoiceService,
                         geminiTtsService = geminiTtsService,
                         onCreateProject = onCreateProject,
+                        onCreateFromTemplate = onCreateFromTemplate,
                         onOpenProject = { proj ->
                             activeProjectId = proj.id
                             destination = if (proj.projectType == ProjectType.COMMERCIAL_AD) {
@@ -272,6 +290,7 @@ private fun DestinationContent(
     omniVoiceService: OmniVoiceSpaceService,
     geminiTtsService: GeminiTtsService,
     onCreateProject: (String, String, ProjectType, AspectRatio) -> Unit,
+    onCreateFromTemplate: (CommercialAdTemplate) -> Unit,
     onOpenProject: (StudioProject) -> Unit,
     onDeleteProject: (String) -> Unit,
     onProjectsChanged: (List<StudioProject>) -> Unit,
@@ -288,6 +307,7 @@ private fun DestinationContent(
             licenseStatus = licenseStatus,
             projects = projects,
             onCreateProject = onCreateProject,
+            onCreateFromTemplate = onCreateFromTemplate,
             onOpenProject = onOpenProject,
             onDeleteProject = onDeleteProject,
             onGoSettings = { onNavigate(StudioDestination.SETTINGS) },
@@ -313,7 +333,14 @@ private fun DestinationContent(
             onSettingsAutoUpdated = onSaveSettings,
             onGoTools = { onNavigate(StudioDestination.TOOLS) }
         )
-        StudioDestination.MOTION -> MotionGraphicsPreviewScreen(activeProject = activeProject)
+        StudioDestination.MOTION -> MotionStudioScreen(
+            settings = settings,
+            aiService = aiService,
+            voiceStudioService = voiceStudioService,
+            omniVoiceService = omniVoiceService,
+            geminiTtsService = geminiTtsService,
+            voiceProfiles = voiceProfiles
+        )
         StudioDestination.TOOLS -> ToolsHubScreen(
             storage = storage,
             settings = settings,

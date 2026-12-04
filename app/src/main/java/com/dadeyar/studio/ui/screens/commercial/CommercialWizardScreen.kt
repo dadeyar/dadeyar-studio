@@ -218,7 +218,7 @@ fun CommercialWizardScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     when (stepIndex) {
-                        0 -> WizardStep1Brief(project = project, onUpdate = persistUpdate)
+                        0 -> WizardStep1Brief(project = project, onUpdate = persistUpdate, onShowMessage = showMsg)
                         1 -> WizardStep2Character(
                             project = project,
                             characters = characters,

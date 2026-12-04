@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -53,6 +54,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.CommercialAdTemplate
+import com.dadeyar.studio.data.CommercialAdTemplates
 import com.dadeyar.studio.data.ProjectType
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.security.LicenseDuration
@@ -68,6 +71,7 @@ fun HomeScreen(
     licenseStatus: LicenseStatus,
     projects: List<StudioProject>,
     onCreateProject: (name: String, clientName: String, type: ProjectType, ratio: AspectRatio) -> Unit,
+    onCreateFromTemplate: (CommercialAdTemplate) -> Unit = {},
     onOpenProject: (StudioProject) -> Unit,
     onDeleteProject: (String) -> Unit,
     onGoSettings: () -> Unit,
@@ -99,7 +103,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("خوش آمدید به داده‌یار استادیو", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "نسخه ۱.۰ (فاز ۱) • بهینه‌شده برای Xiaomi Pad 7",
+                        "نسخه ۱.۰ • استودیوی کامل تبلیغات و موشن‌گرافیک (Xiaomi Pad 7)",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -182,6 +186,29 @@ fun HomeScreen(
                     onClick = onGoTools,
                     modifier = Modifier.weight(1f, fill = false).width(340.dp)
                 )
+            }
+        }
+
+        item {
+            Text("شروع سریع با قالب‌های آماده تبلیغاتی", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(CommercialAdTemplates.ALL, key = { it.id }) { tpl ->
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .width(260.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+                            .clickable { onCreateFromTemplate(tpl) }
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("${tpl.emoji}  ${tpl.titleFa}", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                            Text(tpl.categoryFa, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            Text(tpl.summaryFa, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                        }
+                    }
+                }
             }
         }
 

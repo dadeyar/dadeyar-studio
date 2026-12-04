@@ -105,13 +105,14 @@ fun ToolStudioScaffold(
 
 @Composable
 fun ToolSectionCard(
+    modifier: Modifier = Modifier,
     accent: Color = Color(0xFF334155),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .border(1.dp, accent, RoundedCornerShape(20.dp))
     ) {

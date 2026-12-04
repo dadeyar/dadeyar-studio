@@ -20,6 +20,7 @@ import com.dadeyar.studio.data.BgmStyle
 import com.dadeyar.studio.data.ProductAsset
 import com.dadeyar.studio.data.SceneAudioChoice
 import com.dadeyar.studio.data.SceneItem
+import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.data.StudioProject
 import com.google.common.collect.ImmutableList
 import kotlinx.coroutines.CoroutineScope
@@ -57,8 +58,14 @@ object CommercialAudioAssembler {
             val segLen = (durSec * SAMPLE_RATE).roundToInt().coerceAtLeast(1)
             if (monoOpt != null && monoOpt.isNotEmpty()) {
                 val copyLen = min(segLen, min(monoOpt.size, totalSamples - cursor))
+                val ramp = min(1543, copyLen / 6) // ~35ms smooth fade-in/fade-out edge ramp
                 for (i in 0 until copyLen) {
-                    speechMix[cursor + i] = monoOpt[i].toFloat()
+                    val env = when {
+                        ramp > 0 && i < ramp -> i.toFloat() / ramp.toFloat()
+                        ramp > 0 && i >= copyLen - ramp -> (copyLen - 1 - i).toFloat().coerceAtLeast(0f) / ramp.toFloat()
+                        else -> 1f
+                    }
+                    speechMix[cursor + i] = monoOpt[i].toFloat() * env
                     speechActive[cursor + i] = true
                 }
             }
@@ -106,15 +113,24 @@ object CommercialVideoMerger {
 
         workDir.mkdirs()
         val ratio = project.aspectRatio
+        val transitionStyle = project.transitionStyle
+        val isPortrait = ratio.height >= ratio.width
         val editedItems = mutableListOf<EditedMediaItem>()
         val audioSegments = mutableListOf<Pair<Float, ShortArray?>>()
 
+        val hasIntro = project.introEnabled && project.introTextFa.isNotBlank()
+        val prodImgPath = product?.enhancedPhotoPath?.ifBlank { product.rawPhotoPaths.firstOrNull().orEmpty() }.orEmpty()
+        val hasCta = project.ctaMessageFa.isNotBlank() || project.ctaKeywordOrPhone.isNotBlank() || prodImgPath.isNotBlank()
+        val hasOutro = project.outroBrandName.isNotBlank() || project.outroBrandHandle.isNotBlank()
+        val totalSeqCount = (if (hasIntro) 1 else 0) + validScenes.size + (if (hasCta) 1 else 0) + (if (hasOutro) 1 else 0)
+        var seqIndex = 0
+
         try {
             withContext(Dispatchers.IO) {
-                onProgress(0.08f, "آماده‌سازی کارت‌های برند، زیرنویس و صداها...")
+                onProgress(0.08f, "آماده‌سازی کارت‌های برند، زیرنویس، ترنزیشن و صداها...")
 
                 // 1. Optional Intro Card
-                if (project.introEnabled && project.introTextFa.isNotBlank()) {
+                if (hasIntro) {
                     val introPng = CardBitmapRenderer.renderIntroCard(
                         context = context,
                         ratio = ratio,
@@ -122,7 +138,19 @@ object CommercialVideoMerger {
                         subtitleFa = project.clientName.ifBlank { project.name },
                         outPng = File(workDir, "intro_${System.currentTimeMillis()}.png")
                     )
-                    editedItems.add(buildImageMediaItem(introPng, durationSec = 2.5f, ratio.width, ratio.height))
+                    val curIdx = seqIndex++
+                    editedItems.add(
+                        buildImageMediaItem(
+                            pngFile = introPng,
+                            durationSec = 2.5f,
+                            width = ratio.width,
+                            height = ratio.height,
+                            transitionStyle = transitionStyle,
+                            isPortrait = isPortrait,
+                            hasIntroTransition = curIdx > 0,
+                            hasOutroTransition = curIdx < totalSeqCount - 1
+                        )
+                    )
                     audioSegments.add(2.5f to null)
                 }
 
@@ -130,6 +158,11 @@ object CommercialVideoMerger {
                 for ((idx, scene) in validScenes.withIndex()) {
                     val clipFile = File(scene.renderedClipPath)
                     val clipDur = VideoAnalyzer.getVideoDurationSec(context, Uri.fromFile(clipFile)).coerceAtLeast(1f)
+                    val clipDurUs = (clipDur * 1_000_000L).toLong()
+                    val curIdx = seqIndex++
+                    val hasIntroT = curIdx > 0
+                    val hasOutroT = curIdx < totalSeqCount - 1
+
                     val effects = mutableListOf<Effect>(
                         Presentation.createForWidthAndHeight(
                             ratio.width,
@@ -138,6 +171,13 @@ object CommercialVideoMerger {
                         )
                     )
 
+                    if (transitionStyle == SceneTransitionStyle.ZOOM_PUSH ||
+                        transitionStyle == SceneTransitionStyle.WHIP_PAN_LEFT
+                    ) {
+                        effects.add(CinematicTransitionMatrix(transitionStyle, clipDurUs, hasIntroT, hasOutroT))
+                    }
+
+                    val overlays = mutableListOf<androidx.media3.effect.TextureOverlay>()
                     if (project.subtitlesEnabled && scene.dialogueFaDiacritized.isNotBlank()) {
                         val subBmp = CardBitmapRenderer.renderMinimalSubtitleOverlay(
                             context = context,
@@ -145,7 +185,13 @@ object CommercialVideoMerger {
                             height = ratio.height,
                             text = scene.dialogueFaDiacritized
                         )
-                        effects.add(OverlayEffect(ImmutableList.of(BitmapOverlay.createStaticBitmapOverlay(subBmp))))
+                        overlays.add(BitmapOverlay.createStaticBitmapOverlay(subBmp))
+                    }
+                    if (transitionStyle != SceneTransitionStyle.CUT && (hasIntroT || hasOutroT)) {
+                        overlays.add(CinematicTransitionOverlay(transitionStyle, clipDurUs, isPortrait, hasIntroT, hasOutroT))
+                    }
+                    if (overlays.isNotEmpty()) {
+                        effects.add(OverlayEffect(ImmutableList.copyOf(overlays)))
                     }
 
                     val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(clipFile)))
@@ -160,8 +206,7 @@ object CommercialVideoMerger {
                 }
 
                 // 3. Packshot + CTA Card (real studio product photo -> Rule #5)
-                val prodImgPath = product?.enhancedPhotoPath?.ifBlank { product.rawPhotoPaths.firstOrNull().orEmpty() }.orEmpty()
-                if (project.ctaMessageFa.isNotBlank() || project.ctaKeywordOrPhone.isNotBlank() || prodImgPath.isNotBlank()) {
+                if (hasCta) {
                     val ctaPng = CardBitmapRenderer.renderPackshotCtaCard(
                         context = context,
                         ratio = ratio,
@@ -170,12 +215,24 @@ object CommercialVideoMerger {
                         ctaContactFa = project.ctaKeywordOrPhone,
                         outPng = File(workDir, "cta_${System.currentTimeMillis()}.png")
                     )
-                    editedItems.add(buildImageMediaItem(ctaPng, durationSec = 3.5f, ratio.width, ratio.height))
+                    val curIdx = seqIndex++
+                    editedItems.add(
+                        buildImageMediaItem(
+                            pngFile = ctaPng,
+                            durationSec = 3.5f,
+                            width = ratio.width,
+                            height = ratio.height,
+                            transitionStyle = transitionStyle,
+                            isPortrait = isPortrait,
+                            hasIntroTransition = curIdx > 0,
+                            hasOutroTransition = curIdx < totalSeqCount - 1
+                        )
+                    )
                     audioSegments.add(3.5f to null)
                 }
 
                 // 4. Brand Outro Card
-                if (project.outroBrandName.isNotBlank() || project.outroBrandHandle.isNotBlank()) {
+                if (hasOutro) {
                     val outroPng = CardBitmapRenderer.renderBrandOutroCard(
                         context = context,
                         ratio = ratio,
@@ -184,7 +241,19 @@ object CommercialVideoMerger {
                         logoPath = project.outroLogoPath,
                         outPng = File(workDir, "outro_${System.currentTimeMillis()}.png")
                     )
-                    editedItems.add(buildImageMediaItem(outroPng, durationSec = 3.0f, ratio.width, ratio.height))
+                    val curIdx = seqIndex++
+                    editedItems.add(
+                        buildImageMediaItem(
+                            pngFile = outroPng,
+                            durationSec = 3.0f,
+                            width = ratio.width,
+                            height = ratio.height,
+                            transitionStyle = transitionStyle,
+                            isPortrait = isPortrait,
+                            hasIntroTransition = curIdx > 0,
+                            hasOutroTransition = curIdx < totalSeqCount - 1
+                        )
+                    )
                     audioSegments.add(3.0f to null)
                 }
             }
@@ -217,12 +286,38 @@ object CommercialVideoMerger {
         }
     }
 
-    private fun buildImageMediaItem(pngFile: File, durationSec: Float, width: Int, height: Int): EditedMediaItem {
-        val presentation = Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+    private fun buildImageMediaItem(
+        pngFile: File,
+        durationSec: Float,
+        width: Int,
+        height: Int,
+        transitionStyle: SceneTransitionStyle,
+        isPortrait: Boolean,
+        hasIntroTransition: Boolean,
+        hasOutroTransition: Boolean
+    ): EditedMediaItem {
+        val durUs = (durationSec * 1_000_000L).toLong()
+        val effects = mutableListOf<Effect>(
+            Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+        )
+        if (transitionStyle == SceneTransitionStyle.ZOOM_PUSH ||
+            transitionStyle == SceneTransitionStyle.WHIP_PAN_LEFT
+        ) {
+            effects.add(CinematicTransitionMatrix(transitionStyle, durUs, hasIntroTransition, hasOutroTransition))
+        }
+        if (transitionStyle != SceneTransitionStyle.CUT && (hasIntroTransition || hasOutroTransition)) {
+            effects.add(
+                OverlayEffect(
+                    ImmutableList.of(
+                        CinematicTransitionOverlay(transitionStyle, durUs, isPortrait, hasIntroTransition, hasOutroTransition)
+                    )
+                )
+            )
+        }
         return EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(pngFile)))
-            .setDurationUs((durationSec * 1_000_000L).toLong())
+            .setDurationUs(durUs)
             .setFrameRate(30)
-            .setEffects(Effects(emptyList(), listOf(presentation)))
+            .setEffects(Effects(emptyList(), effects))
             .build()
     }
 

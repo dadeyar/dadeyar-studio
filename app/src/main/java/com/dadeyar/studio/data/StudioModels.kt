@@ -131,6 +131,18 @@ enum class SceneAudioChoice(val titleFa: String) {
 }
 
 @Serializable
+enum class SceneTransitionStyle(val titleFa: String, val descFa: String) {
+    CUT("برش مستقیم سینمایی", "تغییر سریع و کوبنده بدون مکث"),
+    CROSS_FADE("محو نرم (Cross-Fade)", "محو تدریجی و لطیف بین سکانس‌ها"),
+    DIP_TO_BLACK("محو به سیاه سینمایی", "تیره‌شدن دراماتیک و ورود سکانس بعدی"),
+    FLASH_WHITE("فلاش نور سفید تبلیغاتی", "درخشش سریع و پرانرژی مناسب ریلز"),
+    WHIP_PAN_LEFT("حرکت سریع دوربین (Whip Pan)", "اسلاید پرشتاب افقی با حس حرکت دوربین"),
+    ZOOM_PUSH("زوم سینمایی (Push-In)", "بزرگ‌نمایی پرانرژی به سمت سکانس بعدی"),
+    LIGHT_LEAK("پرتو نور گرم (Light Leak)", "عبور پرتو نور طلایی-نارنجی سینمایی"),
+    CURTAIN_WIPE("پرده سینمایی (Wipe)", "باز شدن پرده‌ای کادر جدید")
+}
+
+@Serializable
 enum class BgmStyle(val titleFa: String) {
     NONE("بدون موزیک پس‌زمینه"),
     LUXURY_WARM("ملایم و لوکس تبلیغاتی"),
@@ -188,6 +200,8 @@ data class StudioProject(
     val stage: ProjectStage = ProjectStage.BRIEF,
     val subtitlesEnabled: Boolean = true,
     val bgmStyle: BgmStyle = BgmStyle.NONE,
+    val transitionStyle: SceneTransitionStyle = SceneTransitionStyle.CROSS_FADE,
+    val templateId: String = "",
     val voiceModeIsFlowLipSync: Boolean = true,
     val wizardStepIndex: Int = 0,
     val characterId: String? = null,
@@ -235,7 +249,11 @@ data class AppSettings(
     val seedVcSpaceUrl: String = "https://plachta-seed-vc.hf.space",
     val defaultAspectRatio: AspectRatio = AspectRatio.PORTRAIT_9_16,
     val defaultSubtitlesEnabled: Boolean = true,
+    val defaultTransitionStyle: SceneTransitionStyle = SceneTransitionStyle.CROSS_FADE,
     val defaultBrandName: String = "dadeyar solutions co",
     val defaultBrandHandle: String = "@dadeyar.solutions",
-    val defaultBrandLogoPath: String = ""
+    val defaultBrandLogoPath: String = "",
+    val instagramUserId: String = "",
+    val instagramAccessToken: String = "",
+    val videoUploadEndpoint: String = ""
 )
