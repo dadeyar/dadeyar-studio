@@ -1,7 +1,9 @@
 package com.dadeyar.studio
 
+import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.CharacterOutfitPresets
 import com.dadeyar.studio.data.CharacterPreset
+import com.dadeyar.studio.ui.screens.tools.StudioAboutInfo
 import com.dadeyar.studio.quality.BaleAndEmailReporter
 import com.dadeyar.studio.quality.QualityLogEntry
 import com.dadeyar.studio.quality.QualityReportCategory
@@ -151,5 +153,16 @@ class QualityAndCharacterUpgradeTests {
             TimeUnit.HOURS.toMillis(11),
             BaleAndEmailReporter.computeNextDigestDelayMs(tehranEpoch(21, 0))
         )
+    }
+
+    @Test
+    fun aboutInfoAndDefaultReportEmailMatchSpecification() {
+        assertEquals("ehanalvandi1984@gmail.com", StudioAboutInfo.SUPPORT_EMAIL)
+        assertEquals("ehanalvandi1984@gmail.com", AppSettings().reportEmail)
+        assertEquals("احسان الوندی", StudioAboutInfo.AUTHOR_NAME_FA)
+        assertEquals("@ehsanalvandi", StudioAboutInfo.TELEGRAM_HANDLE)
+        assertEquals("https://t.me/ehsanalvandi", StudioAboutInfo.TELEGRAM_URL)
+        assertEquals("www.ehsanalvandi.ir", StudioAboutInfo.WEBSITE_DISPLAY)
+        assertEquals("https://www.ehsanalvandi.ir", StudioAboutInfo.WEBSITE_URL)
     }
 }

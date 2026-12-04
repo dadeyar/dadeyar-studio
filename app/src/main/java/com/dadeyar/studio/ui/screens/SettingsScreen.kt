@@ -755,6 +755,9 @@ fun SettingsScreen(
                     }
                 }
             }
+
+            // 7. About App & Author
+            com.dadeyar.studio.ui.screens.tools.AboutAuthorSectionCard()
         }
     }
 }

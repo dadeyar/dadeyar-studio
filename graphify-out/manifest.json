@@ -1,8 +1,8 @@
 {
   "app/build.gradle.kts": {
-    "mtime": 1796414972.2046645,
-    "seen": 1796416008.954369,
-    "ast_hash": "aa49c46c34a6398fdd4af15e3b2ce1bb",
+    "mtime": 1796416281.9198472,
+    "seen": 1796416876.7604785,
+    "ast_hash": "8c10569d59a1f86085ef46ee84174c68",
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/data/CommercialAdTemplates.kt": {
@@ -12,15 +12,15 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/data/StudioModels.kt": {
-    "mtime": 1796414984.094462,
-    "seen": 1796416008.954369,
-    "ast_hash": "2d0c87915d5096e87f2949efadb3913b",
+    "mtime": 1796416281.9874828,
+    "seen": 1796416876.7604785,
+    "ast_hash": "8ed70bb97e9ed8e37ac3b63db5e03d95",
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/data/StudioStorage.kt": {
-    "mtime": 1796408355.2382658,
-    "seen": 1796416008.954369,
-    "ast_hash": "f4dc2b15036937db89ac582cf7061efa",
+    "mtime": 1796416282.071238,
+    "seen": 1796416876.7604785,
+    "ast_hash": "a371d3c9da74756e16a2197e06e13ee6",
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/engine/AudioDecoder.kt": {
@@ -360,9 +360,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/SettingsScreen.kt": {
-    "mtime": 1796415230.8427293,
-    "seen": 1796416008.954369,
-    "ast_hash": "9b2daf114988f968f42d5090351eca51",
+    "mtime": 1796416282.397308,
+    "seen": 1796416876.7604785,
+    "ast_hash": "f33f2bc806330c4ea8e0b5657ff15c87",
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/tools/AutoDubScreen.kt": {
@@ -414,9 +414,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/ToolsHubScreen.kt": {
-    "mtime": 1796415597.8954384,
-    "seen": 1796416008.954369,
-    "ast_hash": "4f7f6db5f8a60eb6784c4024fd802680",
+    "mtime": 1796416282.2944684,
+    "seen": 1796416876.7604785,
+    "ast_hash": "ec5b26f4e897824bb70320d17a0151e9",
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/ui/theme/Theme.kt": {
@@ -468,15 +468,15 @@
     "semantic_hash": ""
   },
   "memory.md": {
-    "mtime": 1796413421.9882452,
-    "seen": 1796416008.9553661,
-    "ast_hash": "439489e028a00b5e8158149d344a99f6",
+    "mtime": 1796416863.6680183,
+    "seen": 1796416876.7604785,
+    "ast_hash": "5c834371dca7a4861bda99b25ee506dc",
     "semantic_hash": ""
   },
   "PROJECT_DOCUMENTATION.md": {
-    "mtime": 1796413437.933894,
-    "seen": 1796416008.9553661,
-    "ast_hash": "01246830c49d9eb499d682b2ded05f73",
+    "mtime": 1796416863.5606785,
+    "seen": 1796416876.7604785,
+    "ast_hash": "6883dc159f873220c6402115c7ec7cd7",
     "semantic_hash": ""
   },
   "settings.gradle.kts": {
@@ -522,9 +522,9 @@
     "semantic_hash": ""
   },
   "app/src/test/java/com/dadeyar/studio/QualityAndCharacterUpgradeTests.kt": {
-    "mtime": 1796415362.9820018,
-    "seen": 1796416008.954369,
-    "ast_hash": "7843cbde6590c0434dbafeeb561d1f13",
+    "mtime": 1796416287.827868,
+    "seen": 1796416876.7604785,
+    "ast_hash": "87ef123d718729ecb46069ae65ebc164",
     "semantic_hash": ""
   },
   "gradlew": {
@@ -543,6 +543,12 @@
     "mtime": 1796165039.8670232,
     "seen": 1796416008.9553661,
     "ast_hash": "c2e7fdc27cf6515e2e7caaca959c437b",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/dadeyar/studio/ui/screens/tools/AboutStudioScreen.kt": {
+    "mtime": 1796416282.1988313,
+    "seen": 1796416876.7604785,
+    "ast_hash": "8d8226816ae13a5b73fb247f0563245f",
     "semantic_hash": ""
   }
 }

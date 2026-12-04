@@ -36,7 +36,18 @@ class StudioStorage(private val context: Context) {
         snapshotFile.writeText(json.encodeToString(snapshot), Charsets.UTF_8)
     }
 
-    fun getSettings(): AppSettings = loadSnapshot().settings
+    fun getSettings(): AppSettings {
+        val loaded = loadSnapshot().settings
+        return if (loaded.reportEmail.equals("ehsanalvandi@gmail.com", ignoreCase = true)) {
+            loaded.copy(
+                reportEmail = com.dadeyar.studio.BuildConfig.DEFAULT_REPORT_EMAIL.ifBlank {
+                    "ehanalvandi1984@gmail.com"
+                }
+            )
+        } else {
+            loaded
+        }
+    }
 
     fun saveSettings(settings: AppSettings) {
         val snap = loadSnapshot()

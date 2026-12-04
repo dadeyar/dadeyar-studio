@@ -311,7 +311,7 @@ data class AppSettings(
     val baleBotToken: String = com.dadeyar.studio.BuildConfig.DEFAULT_BALE_BOT_TOKEN,
     val baleChatId: String = com.dadeyar.studio.BuildConfig.DEFAULT_BALE_CHAT_ID,
     val baleInstantReportsEnabled: Boolean = true,
-    val reportEmail: String = com.dadeyar.studio.BuildConfig.DEFAULT_REPORT_EMAIL.ifBlank { "ehsanalvandi@gmail.com" },
+    val reportEmail: String = com.dadeyar.studio.BuildConfig.DEFAULT_REPORT_EMAIL.ifBlank { "ehanalvandi1984@gmail.com" },
     val emailDigestEnabled: Boolean = true,
     val smtpSenderEmail: String = "",
     val smtpAppPassword: String = ""

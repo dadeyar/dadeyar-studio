@@ -22,12 +22,12 @@ android {
         applicationId = "com.dadeyar.studio"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
 
         buildConfigField("String", "DEFAULT_BALE_BOT_TOKEN", "\"${propOrEmpty("BALE_BOT_TOKEN")}\"")
         buildConfigField("String", "DEFAULT_BALE_CHAT_ID", "\"${propOrEmpty("BALE_CHAT_ID")}\"")
-        buildConfigField("String", "DEFAULT_REPORT_EMAIL", "\"${propOrEmpty("REPORT_EMAIL", "ehsanalvandi@gmail.com")}\"")
+        buildConfigField("String", "DEFAULT_REPORT_EMAIL", "\"${propOrEmpty("REPORT_EMAIL", "ehanalvandi1984@gmail.com")}\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
