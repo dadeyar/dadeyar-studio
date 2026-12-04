@@ -1,5 +1,8 @@
 package com.dadeyar.studio.ui.screens
 
+import androidx.compose.material.icons.rounded.BugReport
+import com.dadeyar.studio.data.SavedVoiceProfile
+
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,7 +72,8 @@ enum class ToolRoute {
     STT,
     CHARACTERS,
     ENVIRONMENTS,
-    PRODUCTS
+    PRODUCTS,
+    QUALITY_CONTROL
 }
 
 private data class ToolModuleSpec(
@@ -86,10 +90,12 @@ private data class ToolModuleSpec(
 fun ToolsHubScreen(
     storage: StudioStorage,
     settings: AppSettings,
+    deviceId: String = "",
     projects: List<StudioProject>,
     characters: List<CharacterPreset>,
     environments: List<EnvironmentPreset>,
     products: List<ProductAsset>,
+    voiceProfiles: List<SavedVoiceProfile> = emptyList(),
     aiService: AiProviderService,
     voiceStudioService: VoiceStudioService,
     omniVoiceService: OmniVoiceSpaceService,
@@ -97,7 +103,8 @@ fun ToolsHubScreen(
     onProjectsChanged: (List<StudioProject>) -> Unit,
     onCharactersChanged: (List<CharacterPreset>) -> Unit,
     onEnvironmentsChanged: (List<EnvironmentPreset>) -> Unit,
-    onProductsChanged: (List<ProductAsset>) -> Unit
+    onProductsChanged: (List<ProductAsset>) -> Unit,
+    onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit = {}
 ) {
     var activeRoute by remember { mutableStateOf<ToolRoute?>(null) }
     val workflows = remember(aiService) { StudioAiWorkflows(aiService) }
@@ -124,15 +131,25 @@ fun ToolsHubScreen(
             )
             return
         }
+        ToolRoute.QUALITY_CONTROL -> {
+            com.dadeyar.studio.ui.screens.tools.QualityControlScreen(
+                settings = settings,
+                deviceId = deviceId,
+                onBack = { activeRoute = null }
+            )
+            return
+        }
         ToolRoute.VOICE_CLONE -> {
             VoiceCloneScreen(
                 settings = settings,
                 storage = storage,
                 projects = projects,
+                voiceProfiles = voiceProfiles,
                 workflows = workflows,
                 omniVoiceService = omniVoiceService,
                 voiceStudioService = voiceStudioService,
                 onProjectsChanged = onProjectsChanged,
+                onVoiceProfilesChanged = onVoiceProfilesChanged,
                 onBack = { activeRoute = null }
             )
             return
@@ -153,6 +170,7 @@ fun ToolsHubScreen(
                 settings = settings,
                 storage = storage,
                 characters = characters,
+                voiceProfiles = voiceProfiles,
                 workflows = workflows,
                 onCharactersChanged = onCharactersChanged,
                 onBack = { activeRoute = null }
@@ -240,6 +258,14 @@ fun ToolsHubScreen(
             statusBadge = "${products.size} محصول",
             icon = Icons.Rounded.AutoFixHigh,
             accent = Color(0xFF38BDF8)
+        ),
+        ToolModuleSpec(
+            route = ToolRoute.QUALITY_CONTROL,
+            title = "کنترل کیفیت و گزارش خطاها (QC)",
+            description = "ارسال لحظه‌ای خطاها و بازخورد به ربات بله + جمع‌بندی دسته‌بندی‌شده ایمیل (۸، ۱۴ و ۲۰).",
+            statusBadge = if (settings.baleInstantReportsEnabled) "بله فعال" else "آماده",
+            icon = Icons.Rounded.BugReport,
+            accent = Color(0xFFF97316)
         )
     )
 

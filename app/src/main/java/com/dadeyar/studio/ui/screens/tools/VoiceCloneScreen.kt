@@ -1,5 +1,9 @@
 package com.dadeyar.studio.ui.screens.tools
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.rounded.DeleteOutline
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -78,10 +82,12 @@ fun VoiceCloneScreen(
     settings: AppSettings,
     storage: StudioStorage,
     projects: List<StudioProject>,
+    voiceProfiles: List<SavedVoiceProfile> = emptyList(),
     workflows: StudioAiWorkflows,
     omniVoiceService: OmniVoiceSpaceService,
     voiceStudioService: VoiceStudioService,
     onProjectsChanged: (List<StudioProject>) -> Unit,
+    onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -192,12 +198,169 @@ fun VoiceCloneScreen(
         }
     }
 
+    var selectedVaultProfileId by remember { mutableStateOf("") }
+    var playingVaultProfileId by remember { mutableStateOf<String?>(null) }
+    val vaultMediaPlayer = remember { android.media.MediaPlayer() }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            runCatching { vaultMediaPlayer.stop() }
+            runCatching { vaultMediaPlayer.release() }
+        }
+    }
+
     ToolStudioScaffold(
         title = "استودیوی کلون صدا (Voice Clone)",
         subtitle = "اجرا روی تبلت با موتور HuggingFace OmniVoice (${settings.omniVoiceSpaceUrl})",
         snackbarHostState = snackbar,
         onBack = onBack
     ) {
+        // Section 0: Saved Voice Vault
+        ToolSectionCard(accent = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Text(
+                    "مخزن صداهای کلون‌شده (${voiceProfiles.size})",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                if (selectedVaultProfileId.isNotBlank()) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { selectedVaultProfileId = "" }
+                    ) { Text("لغو انتخاب") }
+                }
+            }
+            if (voiceProfiles.isEmpty()) {
+                Text(
+                    "هنوز صدایی در مخزن ذخیره نشده است. نمونه مرجع را در بخش ۱ ضبط یا از حافظه تبلت انتخاب کرده و ذخیره کنید.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    "با لمس هر صدای ذخیره‌شده، نمونه مرجع و متن آن فوراً برای تولید یا تبدیل صدای جدید بارگذاری می‌شود:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    voiceProfiles.forEach { profile ->
+                        val isSelected = selectedVaultProfileId == profile.id
+                        val isPlaying = playingVaultProfileId == profile.id
+                        val audioFile = File(profile.refAudioPath)
+                        val durSec = if (audioFile.exists()) WavUtils.getWavDurationSec(audioFile) else 0f
+                        androidx.compose.material3.Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = if (isSelected) androidx.compose.foundation.BorderStroke(
+                                1.5.dp,
+                                MaterialTheme.colorScheme.primary
+                            ) else null
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = if (isSelected) "✓ ${profile.name}" else profile.name,
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            if (audioFile.exists()) append("${"%.1f".format(durSec)} ثانیه")
+                                            else append("فایل صوتی یافت نشد")
+                                            if (profile.refText.isNotBlank()) {
+                                                append(" • ")
+                                                append(profile.refText.take(45))
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                ) {
+                                    androidx.compose.material3.IconButton(
+                                        onClick = {
+                                            if (isPlaying) {
+                                                runCatching { vaultMediaPlayer.stop() }
+                                                playingVaultProfileId = null
+                                            } else if (audioFile.exists()) {
+                                                runCatching {
+                                                    vaultMediaPlayer.reset()
+                                                    vaultMediaPlayer.setDataSource(audioFile.absolutePath)
+                                                    vaultMediaPlayer.setOnCompletionListener {
+                                                        playingVaultProfileId = null
+                                                    }
+                                                    vaultMediaPlayer.prepare()
+                                                    vaultMediaPlayer.start()
+                                                    playingVaultProfileId = profile.id
+                                                }.onFailure {
+                                                    playingVaultProfileId = null
+                                                    scope.launch { snackbar.showSnackbar("خطا در پخش فایل صوتی") }
+                                                }
+                                            } else {
+                                                scope.launch { snackbar.showSnackbar("فایل صوتی روی حافظه موجود نیست.") }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                            contentDescription = if (isPlaying) "توقف" else "پخش"
+                                        )
+                                    }
+                                    androidx.compose.material3.FilledTonalButton(
+                                        onClick = {
+                                            if (audioFile.exists()) {
+                                                selectedVaultProfileId = profile.id
+                                                refWavFile = audioFile
+                                                refTranscript = profile.refText
+                                                refLabel = "از مخزن: ${profile.name} (${"%.1f".format(durSec)} ثانیه)"
+                                                scope.launch { snackbar.showSnackbar("صدای «${profile.name}» به عنوان مرجع بارگذاری شد") }
+                                            } else {
+                                                scope.launch { snackbar.showSnackbar("فایل صوتی این پروفایل یافت نشد.") }
+                                            }
+                                        }
+                                    ) {
+                                        Text(if (isSelected) "بارگذاری‌شده" else "انتخاب")
+                                    }
+                                    androidx.compose.material3.IconButton(
+                                        onClick = {
+                                            if (isPlaying) {
+                                                runCatching { vaultMediaPlayer.stop() }
+                                                playingVaultProfileId = null
+                                            }
+                                            if (selectedVaultProfileId == profile.id) selectedVaultProfileId = ""
+                                            val updated = storage.deleteVoiceProfile(profile.id)
+                                            onVoiceProfilesChanged(updated)
+                                            scope.launch { snackbar.showSnackbar("«${profile.name}» از مخزن حذف شد") }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "حذف صدا",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Section 1: Reference Voice Sample
         ToolSectionCard {
             Text("۱. نمونه صدای مرجع برای کلون (۳ تا ۱۰ ثانیه)", style = MaterialTheme.typography.titleMedium)
@@ -244,15 +407,16 @@ fun VoiceCloneScreen(
                     )
                     OutlinedButton(onClick = {
                         val name = profileSaveName.trim().ifBlank { "صدای کلون ${System.currentTimeMillis() % 1000}" }
-                        storage.upsertVoiceProfile(
-                            SavedVoiceProfile(
-                                name = name,
-                                refAudioPath = refWavFile!!.absolutePath,
-                                refText = refTranscript.trim()
-                            )
+                        val savedProfile = SavedVoiceProfile(
+                            name = name,
+                            refAudioPath = refWavFile!!.absolutePath,
+                            refText = refTranscript.trim()
                         )
+                        val updated = storage.upsertVoiceProfile(savedProfile)
+                        onVoiceProfilesChanged(updated)
+                        selectedVaultProfileId = savedProfile.id
                         profileSaveName = ""
-                        scope.launch { snackbar.showSnackbar("صدا در مخزن برای ویزارد تبلیغات ذخیره شد ✅") }
+                        scope.launch { snackbar.showSnackbar("صدا در مخزن ذخیره شد ✅") }
                     }) {
                         Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))

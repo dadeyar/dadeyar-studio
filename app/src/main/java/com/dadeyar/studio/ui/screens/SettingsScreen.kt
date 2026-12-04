@@ -17,10 +17,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AssistChip
@@ -46,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -55,6 +58,8 @@ import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.VoiceStudioService
+import com.dadeyar.studio.quality.BaleAndEmailReporter
+import com.dadeyar.studio.quality.StudioQualityMonitor
 import com.dadeyar.studio.security.LicenseDuration
 import com.dadeyar.studio.security.LicenseStatus
 import kotlinx.coroutines.launch
@@ -70,10 +75,13 @@ fun SettingsScreen(
     onSaveSettings: (AppSettings) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     var draft by remember(settings) { mutableStateOf(settings) }
     var showApiKey by remember { mutableStateOf(false) }
     var showVoiceKey by remember { mutableStateOf(false) }
+    var showBaleToken by remember { mutableStateOf(false) }
+    var showSmtpPass by remember { mutableStateOf(false) }
 
     var testingAi by remember { mutableStateOf(false) }
     var aiTestMessage by remember { mutableStateOf<String?>(null) }
@@ -82,6 +90,9 @@ fun SettingsScreen(
     var testingVoice by remember { mutableStateOf(false) }
     var voiceTestMessage by remember { mutableStateOf<String?>(null) }
     var voiceTestOk by remember { mutableStateOf(false) }
+    var testingBale by remember { mutableStateOf(false) }
+    var baleStatusMsg by remember { mutableStateOf<String?>(null) }
+    var baleStatusOk by remember { mutableStateOf(false) }
     var savedToast by remember { mutableStateOf(false) }
 
     val quickModels = listOf(
@@ -543,7 +554,177 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. License Info Card
+            // 5. Quality Control, Bale Bot & 3x Daily Email Digest
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text("۵. کنترل کیفیت، ربات بله و گزارش ایمیل", style = MaterialTheme.typography.titleLarge)
+                    }
+                    Text(
+                        "خطاهای کرش، قطعی سرویس‌ها و گزارش کاربران در لحظه به ربات بله ارسال می‌شود و خلاصه دسته‌بندی‌شده روزی ۳ بار (ساعات ۸ صبح، ۱۴ و ۲۰ به وقت تهران) برای ایمیل شما آماده/ارسال می‌گردد.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("ارسال لحظه‌ای خطاها به ربات بله", style = MaterialTheme.typography.bodyLarge)
+                        Switch(
+                            checked = draft.baleInstantReportsEnabled,
+                            onCheckedChange = { draft = draft.copy(baleInstantReportsEnabled = it) }
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = draft.baleBotToken,
+                        onValueChange = { draft = draft.copy(baleBotToken = it) },
+                        label = { Text("توکن بازوی بله (Bale Bot Token)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = if (showBaleToken) androidx.compose.ui.text.input.VisualTransformation.None
+                        else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showBaleToken = !showBaleToken }) {
+                                Icon(
+                                    if (showBaleToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "نمایش توکن"
+                                )
+                            }
+                        }
+                    )
+
+                    OutlinedTextField(
+                        value = draft.baleChatId,
+                        onValueChange = { draft = draft.copy(baleChatId = it) },
+                        label = { Text("چت‌آیدی مقصد بله (Chat ID)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = !testingBale && draft.baleBotToken.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    testingBale = true
+                                    val found = BaleAndEmailReporter.discoverLatestBaleChatId(draft.baleBotToken)
+                                    testingBale = false
+                                    found.onSuccess { (id, label) ->
+                                        draft = draft.copy(baleChatId = id)
+                                        onSaveSettings(draft)
+                                        baleStatusOk = true
+                                        baleStatusMsg = "چت‌آیدی کشف و ذخیره شد: $id ($label) ✅"
+                                    }.onFailure { err ->
+                                        baleStatusOk = false
+                                        baleStatusMsg = err.localizedMessage ?: "خطا در کشف Chat ID"
+                                    }
+                                }
+                            }
+                        ) {
+                            Text("کشف خودکار Chat ID از آخرین پیام")
+                        }
+
+                        Button(
+                            enabled = !testingBale && draft.baleBotToken.isNotBlank() && draft.baleChatId.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    testingBale = true
+                                    onSaveSettings(draft)
+                                    val res = StudioQualityMonitor.sendTestBaleReport(context)
+                                    testingBale = false
+                                    baleStatusOk = res.isSuccess
+                                    baleStatusMsg = if (res.isSuccess) {
+                                        "پیام آزمایشی به بله ارسال شد ✅"
+                                    } else {
+                                        res.exceptionOrNull()?.localizedMessage ?: "خطا در ارسال به بله"
+                                    }
+                                }
+                            }
+                        ) {
+                            if (testingBale) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(6.dp))
+                            } else {
+                                Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text("تست ربات بله")
+                        }
+                    }
+
+                    baleStatusMsg?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (baleStatusOk) Color(0xFF34D399) else MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("ارسال جمع‌بندی ایمیل (۸ صبح، ۱۴ و ۲۰)", style = MaterialTheme.typography.bodyLarge)
+                        Switch(
+                            checked = draft.emailDigestEnabled,
+                            onCheckedChange = { draft = draft.copy(emailDigestEnabled = it) }
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = draft.reportEmail,
+                        onValueChange = { draft = draft.copy(reportEmail = it) },
+                        label = { Text("ایمیل مقصد گزارش‌های کنترل کیفیت") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    Text(
+                        "اختیاری — برای ارسال خودکار بی‌صدا (بدون نیاز به تایید دستی ایمیل) آدرس جیمیل فرستنده و App Password ۱۶ رقمی گوگل را وارد کنید:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    OutlinedTextField(
+                        value = draft.smtpSenderEmail,
+                        onValueChange = { draft = draft.copy(smtpSenderEmail = it) },
+                        label = { Text("ایمیل فرستنده SMTP Gmail (اختیاری)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    OutlinedTextField(
+                        value = draft.smtpAppPassword,
+                        onValueChange = { draft = draft.copy(smtpAppPassword = it) },
+                        label = { Text("App Password جیمیل (اختیاری)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = if (showSmtpPass) androidx.compose.ui.text.input.VisualTransformation.None
+                        else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showSmtpPass = !showSmtpPass }) {
+                                Icon(
+                                    if (showSmtpPass) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "نمایش رمز"
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+
+            // 6. License Info Card
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF0B1E36)),

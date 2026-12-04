@@ -346,10 +346,12 @@ private fun DestinationContent(
         StudioDestination.TOOLS -> ToolsHubScreen(
             storage = storage,
             settings = settings,
+            deviceId = deviceId,
             projects = projects,
             characters = characters,
             environments = environments,
             products = products,
+            voiceProfiles = voiceProfiles,
             aiService = aiService,
             voiceStudioService = voiceStudioService,
             omniVoiceService = omniVoiceService,
@@ -357,7 +359,8 @@ private fun DestinationContent(
             onProjectsChanged = onProjectsChanged,
             onCharactersChanged = onCharactersChanged,
             onEnvironmentsChanged = onEnvironmentsChanged,
-            onProductsChanged = onProductsChanged
+            onProductsChanged = onProductsChanged,
+            onVoiceProfilesChanged = onVoiceProfilesChanged
         )
         StudioDestination.SETTINGS -> SettingsScreen(
             settings = settings,

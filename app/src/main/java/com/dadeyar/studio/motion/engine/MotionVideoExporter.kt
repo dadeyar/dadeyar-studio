@@ -131,6 +131,12 @@ class MotionVideoExporter(private val context: Context) {
             throw ce
         } catch (e: Exception) {
             tempFile.delete()
+            com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                category = com.dadeyar.studio.quality.QualityReportCategory.MEDIA_RENDER,
+                component = "MotionVideoExporter",
+                title = "خطا در ساخت ویدئوی موشن‌گرافیک",
+                throwable = e
+            )
             Result.failure(RuntimeException("خطا در ساخت ویدئو: ${e.localizedMessage ?: "نامشخص"}", e))
         } finally {
             rawAudioTemp.delete()

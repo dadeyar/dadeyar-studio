@@ -1,9 +1,18 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun propOrEmpty(key: String, fallback: String = ""): String =
+    (localProps.getProperty(key) ?: fallback).replace("\"", "\\\"")
 
 android {
     namespace = "com.dadeyar.studio"
@@ -13,8 +22,12 @@ android {
         applicationId = "com.dadeyar.studio"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+
+        buildConfigField("String", "DEFAULT_BALE_BOT_TOKEN", "\"${propOrEmpty("BALE_BOT_TOKEN")}\"")
+        buildConfigField("String", "DEFAULT_BALE_CHAT_ID", "\"${propOrEmpty("BALE_CHAT_ID")}\"")
+        buildConfigField("String", "DEFAULT_REPORT_EMAIL", "\"${propOrEmpty("REPORT_EMAIL", "ehsanalvandi@gmail.com")}\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.CharacterOutfitPresets
 import com.dadeyar.studio.data.CharacterPreset
 import com.dadeyar.studio.data.EnvironmentPreset
 import com.dadeyar.studio.data.ProductAsset
@@ -37,11 +38,16 @@ class CommercialScenarioEngine(private val aiService: AiProviderService) {
         voiceModeIsFlowLipSync: Boolean,
         character: CharacterPreset?,
         environment: EnvironmentPreset?,
-        product: ProductAsset?
+        product: ProductAsset?,
+        outfitOverrideEn: String = "",
+        outfitOverrideFa: String = ""
     ): Result<List<SceneItem>> {
         val shotCount = (targetDurationSec / 8).coerceIn(2, 8)
-        val charSummary = character?.flowPromptEn?.ifBlank { character.appearanceSummaryFa }.orEmpty()
-            .ifBlank { "Iranian female presenter, about 28 years old, neat cream-beige blazer and soft beige silk headscarf" }
+        val charSummary = CharacterOutfitPresets.resolveCharacterPromptWithOutfit(
+            character = character,
+            overrideOutfitEn = outfitOverrideEn,
+            overrideOutfitFa = outfitOverrideFa
+        ).ifBlank { "Iranian female presenter, about 28 years old, neat cream-beige blazer and soft beige silk headscarf" }
         val envSummary = environment?.flowPromptEn?.ifBlank { environment.descriptionFa }.orEmpty()
             .ifBlank { "Modern bright luxury apartment, round dark walnut table, sheer white curtains, warm morning sunlight from the left" }
         val prodSummary = product?.name?.ifBlank { productName }.orEmpty().ifBlank { productName }

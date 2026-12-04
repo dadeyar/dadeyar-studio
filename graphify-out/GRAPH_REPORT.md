@@ -1,282 +1,273 @@
 # Graph Report - video-generator  (2026-12-04)
 
 ## Corpus Check
-- 84 files · ~80,066 words
+- 89 files · ~87,375 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 15 file(s) not represented in the graph (top: .xml 7, .ttf 3, .properties 2)
 
 ## Summary
-- 1312 nodes · 4732 edges · 57 communities (41 shown, 16 thin omitted)
-- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 84 edges (avg confidence: 0.89)
+- 1405 nodes · 5082 edges · 56 communities (38 shown, 18 thin omitted)
+- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 97 edges (avg confidence: 0.89)
 - Token cost: 0 input · 0 output
 
+## Graph Freshness
+- Built from commit: `25b440b5`
+- Run `git rev-parse HEAD` and compare to check if the graph is stale.
+- Run `graphify update .` after code changes (no API cost).
+
 ## Community Hubs (Navigation)
-- Community 0
-- Community 1
-- Community 2
-- Community 3
-- Community 4
-- Community 5
-- Community 6
-- Community 7
-- Community 8
-- Community 9
-- Community 10
-- Community 11
-- Community 12
-- Community 13
-- Community 14
-- Community 15
-- Community 16
-- Community 17
-- Community 18
-- Community 19
-- Community 20
-- Community 21
-- Community 22
-- Community 23
-- Community 24
-- Community 25
-- Community 27
-- Community 28
-- Community 29
-- Community 30
-- Community 31
-- Community 32
-- Community 33
-- Community 34
-- Community 35
-- Community 36
-- Community 37
-- Community 38
-- Community 39
-- Community 40
-- Community 41
-- Community 42
-- Community 43
-- Community 44
-- Community 45
-- Community 46
-- Community 47
-- Community 48
-- Community 49
-- Community 50
-- Community 51
-- Community 52
-- Community 53
+- CommercialWizardSteps5to8.kt
+- ColorTheme
+- file
+- DadeyarStudioCoreTests.kt
+- SceneTemplate
+- GeminiTtsService
+- ImageUpscaleAndReframeEngine.kt
+- ToolSectionCard
+- JalaliDate
+- StudioProject
+- StudioStorage
+- CinematicTransitionEffects.kt
+- AppSettings
+- AiProviderService
+- CardBitmapRenderer.kt
+- Phase4MotionAndTemplatesTests.kt
+- WavUtils
+- MotionScenesAndTemplatesTab
+- MotionStorage
+- BaleAndEmailReporter
+- CommercialVideoMerger.kt
+- SubjectCompositor.kt
+- .exportToGallery
+- HuggingFaceSpaceResolver
+- MotionBackgroundPattern
+- MediaOverlayRenderer.kt
+- MotionStudioScreen.kt
+- ScheduleStatus
+- .convertVoicePreservingTiming
+- [9] تاریخچه تغییرات (`Changelog`)
+- MotionEditorColumn
+- CommercialAdTemplate
+- OmniVoiceSpaceService
+- InstagramScheduleWorker.kt
+- HomeScreen.kt
+- ToolRoute
+- MotionModels.kt
+- HomeScreen
+- ActivationScreen.kt
+- ToolsHubScreen.kt
+- VideoAnalyzer.kt
+- SceneTransitionStyle
+- MotionProject
+- Phase4MotionAndTemplatesTests
+- StudioDestination
+- GeminiVoice
+- DubTargetLanguage
+- MotionTemplatePickerDialog
+- WizardStep8OutroAndMerge
+- .mixTimelineToStereo44100
+- DubVoiceMode
 
 ## God Nodes (most connected - your core abstractions)
 1. `ColorTheme` - 95 edges
 2. `MotionSceneItem` - 85 edges
 3. `SceneTemplate` - 72 edges
-4. `AppSettings` - 64 edges
-5. `StudioStorage` - 55 edges
+4. `AppSettings` - 66 edges
+5. `StudioStorage` - 62 edges
 6. `StudioProject` - 45 edges
 7. `MotionSceneCardItem` - 41 edges
 8. `MotionProject` - 40 edges
 9. `AiProviderService` - 38 edges
-10. `AspectRatio` - 33 edges
+10. `AspectRatio` - 35 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `[4.2] ماژول‌های جدید فاز ۲ (`engine/`, `network/`, `ui/screens/tools/`)` --references--> `PreviewAudioPlayer`  [INFERRED]
-  PROJECT_DOCUMENTATION.md → app/src/main/java/com/dadeyar/studio/engine/VoiceRecorder.kt
+- `[5.1] تبدیل صدای لب‌خوانی با کشف خودکار سرور (`Seed-VC` + `OmniVoice WSOLA`)` --references--> `AppSettings`  [INFERRED]
+  PROJECT_DOCUMENTATION.md → app/src/main/java/com/dadeyar/studio/data/StudioModels.kt
 - `[4.1] موتور کلون صدا بدون سرور روی تبلت (`HuggingFace OmniVoice`)` --references--> `OmniVoiceSpaceService`  [INFERRED]
   PROJECT_DOCUMENTATION.md → app/src/main/java/com/dadeyar/studio/network/OmniVoiceSpaceService.kt
-- `[9] تاریخچه تغییرات (`Changelog`)` --references--> `CommercialAdTemplates`  [INFERRED]
-  PROJECT_DOCUMENTATION.md → app/src/main/java/com/dadeyar/studio/data/CommercialAdTemplates.kt
-- `[3.1] ماژول‌های پیاده‌سازی‌شده در فاز ۱` --references--> `AiProviderType`  [INFERRED]
+- `[3.1] ماژول‌های پیاده‌سازی‌شده در فاز ۱` --references--> `VoiceSource`  [INFERRED]
   PROJECT_DOCUMENTATION.md → app/src/main/java/com/dadeyar/studio/data/StudioModels.kt
-- `[3.1] ماژول‌های پیاده‌سازی‌شده در فاز ۱` --references--> `ProjectType`  [INFERRED]
+- `[3.1] ماژول‌های پیاده‌سازی‌شده در فاز ۱` --references--> `VoiceStudioVoice`  [INFERRED]
   PROJECT_DOCUMENTATION.md → app/src/main/java/com/dadeyar/studio/data/StudioModels.kt
+- `۵. فازبندی پیاده‌سازی` --references--> `SceneTransitionStyle`  [INFERRED]
+  DESIGN_SPEC.md → app/src/main/java/com/dadeyar/studio/data/StudioModels.kt
 
 ## Import Cycles
 - None detected.
 
-## Communities (57 total, 16 thin omitted)
+## Communities (56 total, 18 thin omitted)
 
-### Community 1 - "Community 1"
-Cohesion: 0.10
+### Community 0 - "CommercialWizardSteps5to8.kt"
+Cohesion: 0.13
+Nodes (3): AudioDecoder, ProductImageEnhancer, VideoAudioMuxer
+
+### Community 1 - "ColorTheme"
+Cohesion: 0.09
 Nodes (22): MotionCanvasRenderer, Particle, BrandingTechTemplates, EduDataTemplates, SocialCtaTemplates, TemplateDrawPrimitives, TypoCompareTemplates, ColorTheme (+14 more)
 
-### Community 2 - "Community 2"
-Cohesion: 0.07
-Nodes (5): FlowDownloadsHelper, RecentDeviceVideo, VideoAnalyzer, KeyframesResult, RawVideoFrameProvider
-
-### Community 3 - "Community 3"
+### Community 3 - "DadeyarStudioCoreTests.kt"
 Cohesion: 0.06
-Nodes (26): LicenseCrypto, LicenseDuration, LIFETIME, ONE_MONTH, ONE_YEAR, THREE_MONTHS, VerificationResult, AlreadyUsed (+18 more)
+Nodes (27): MainActivity, LicenseCrypto, LicenseDuration, LIFETIME, ONE_MONTH, ONE_YEAR, THREE_MONTHS, VerificationResult (+19 more)
 
-### Community 4 - "Community 4"
+### Community 4 - "SceneTemplate"
 Cohesion: 0.04
 Nodes (57): SceneTemplate, API_PIPELINE_STEPS, APP_MOCKUP_HIGHLIGHT, BAR_CHART_RISING, BEFORE_AFTER_SPLIT, BIG_STAT_COUNTER, BOLD_CTA, BOLD_STATEMENT_STACK (+49 more)
 
-### Community 5 - "Community 5"
-Cohesion: 0.06
-Nodes (45): AiProviderType, GEMINI, OPENAI_COMPATIBLE, DubTargetLanguage, ARABIC, ENGLISH, PERSIAN, TURKISH (+37 more)
-
-### Community 6 - "Community 6"
-Cohesion: 0.09
-Nodes (17): ImageEnhanceConfig, ImageFitMode, BLUR_BACKDROP, CLEAN_WHITE_PAD, SMART_CROP, STUDIO_DARK_PAD, ImageProcessResult, ImageTargetPreset (+9 more)
-
-### Community 7 - "Community 7"
+### Community 5 - "GeminiTtsService"
 Cohesion: 0.10
-Nodes (15): ProductImageEnhancer, WizardStep1Brief(), WizardStep2Character(), WizardStep3Product(), WizardStep4Environment(), CharacterStudioScreen(), EnvironmentStudioScreen(), ImageUpscaleReframeDialog() (+7 more)
+Nodes (18): VoiceConfig, VoiceMood, EXCITED, FRIENDLY, LUXURY, OFFICIAL, VoiceSource, FLOW_NATIVE (+10 more)
 
-### Community 8 - "Community 8"
+### Community 6 - "ImageUpscaleAndReframeEngine.kt"
+Cohesion: 0.12
+Nodes (10): ImageEnhanceConfig, ImageFitMode, BLUR_BACKDROP, CLEAN_WHITE_PAD, SMART_CROP, STUDIO_DARK_PAD, ImageProcessResult, ImageUpscaleAndReframeEngine (+2 more)
+
+### Community 7 - "ToolSectionCard"
 Cohesion: 0.10
-Nodes (7): JalaliCalendar, JalaliDate, JalaliDateTime, JalaliDateTimePickerDialog(), TimeStepper(), MotionCtaAndScheduleTab(), Phase4MotionAndTemplatesTests
+Nodes (19): ImageTargetPreset, KEEP_RATIO_2X, KEEP_RATIO_4X, PORTRAIT_4_5, POST_1_1, REELS_9_16, YOUTUBE_16_9, WizardStep1Brief() (+11 more)
 
-### Community 9 - "Community 9"
-Cohesion: 0.17
-Nodes (16): AspectRatio, LANDSCAPE_16_9, PORTRAIT_9_16, CharacterPreset, EnvironmentPreset, ProductAsset, SceneItem, StudioProject (+8 more)
-
-### Community 10 - "Community 10"
-Cohesion: 0.17
-Nodes (5): SavedVoiceProfile, StudioStorage, WizardStep7AudioAndLipSync(), DestinationContent(), MainShellScreen()
-
-### Community 11 - "Community 11"
-Cohesion: 0.10
-Nodes (12): SceneTransitionStyle, CROSS_FADE, CURTAIN_WIPE, CUT, DIP_TO_BLACK, FLASH_WHITE, LIGHT_LEAK, WHIP_PAN_LEFT (+4 more)
-
-### Community 12 - "Community 12"
+### Community 8 - "JalaliDate"
 Cohesion: 0.15
-Nodes (8): DubSegment, VoiceGender, FEMALE, MALE, DubTrackAssembler, CharacterPromptBundle, StudioAiWorkflows, Phase2EnginesTests
+Nodes (5): JalaliCalendar, JalaliDate, JalaliDateTime, JalaliDateTimePickerDialog(), TimeStepper()
 
-### Community 13 - "Community 13"
-Cohesion: 0.18
-Nodes (5): AppSettings, AiProviderService, [5.1] تبدیل صدای لب‌خوانی با کشف خودکار سرور (`Seed-VC` + `OmniVoice WSOLA`), [5.2] سناریونویسی، کارت‌های Flow و ادغام سخت‌افزاری (`Media3 Transformer`), [5] استودیوی تبلیغاتی گام‌به‌گام (فاز ۳ — تکمیل‌شده)
+### Community 9 - "StudioProject"
+Cohesion: 0.10
+Nodes (31): AiProviderType, GEMINI, OPENAI_COMPATIBLE, AspectRatio, LANDSCAPE_16_9, PORTRAIT_9_16, CharacterOutfitPresets, CharacterPreset (+23 more)
 
-### Community 15 - "Community 15"
+### Community 10 - "StudioStorage"
+Cohesion: 0.16
+Nodes (8): SavedVoiceProfile, StudioLibrarySnapshot, StudioStorage, LipSyncVoiceReplacer, CommercialWizardScreen(), WizardStep7AudioAndLipSync(), DestinationContent(), MainShellScreen()
+
+### Community 12 - "AppSettings"
 Cohesion: 0.17
+Nodes (7): AppSettings, DubSegment, CharacterPromptBundle, StudioAiWorkflows, SpeechToTextScreen(), VoiceCloneScreen(), ToolsHubScreen()
+
+### Community 13 - "AiProviderService"
+Cohesion: 0.14
+Nodes (4): VoiceStudioVoice, AiProviderService, VoiceStudioService, SettingsScreen()
+
+### Community 15 - "Phase4MotionAndTemplatesTests.kt"
+Cohesion: 0.14
 Nodes (6): BgmStyle, LUXURY_WARM, MODERN_TECH, NONE, UPBEAT_COMMERCIAL, BgmSynthesizer
 
-### Community 16 - "Community 16"
-Cohesion: 0.20
-Nodes (3): WavUtils, WavData, AutoDubScreen()
-
-### Community 17 - "Community 17"
+### Community 16 - "WavUtils"
 Cohesion: 0.17
-Nodes (5): PreviewAudioPlayer, VoiceRecorder, TemplatePreviewCatalog, MotionScenesAndTemplatesTab(), MotionTemplatePickerDialog()
+Nodes (4): DubTrackAssembler, WavUtils, WavData, Phase2EnginesTests
 
-### Community 18 - "Community 18"
-Cohesion: 0.19
-Nodes (3): SampleMotionProjects, MotionStorage, InstagramScheduleWorker
+### Community 17 - "MotionScenesAndTemplatesTab"
+Cohesion: 0.18
+Nodes (6): PreviewAudioPlayer, VoiceRecorder, MotionScenesAndTemplatesTab(), [4.1] موتور کلون صدا بدون سرور روی تبلت (`HuggingFace OmniVoice`), [4.2] ماژول‌های جدید فاز ۲ (`engine/`, `network/`, `ui/screens/tools/`), [4] استودیوهای مستقل (فاز ۲ — تکمیل‌شده)
 
-### Community 19 - "Community 19"
-Cohesion: 0.26
-Nodes (4): VoiceStudioVoice, VoiceStudioService, SettingsScreen(), VoiceCloneScreen()
+### Community 18 - "MotionStorage"
+Cohesion: 0.14
+Nodes (4): InstagramPublisher, MotionStorage, InstagramScheduleWorker, MotionCtaAndScheduleTab()
 
-### Community 22 - "Community 22"
-Cohesion: 0.21
-Nodes (5): MotionVideoExporter, EncodedPacket, ExportResult, MotionTimeline, MotionTimelineEntry
+### Community 19 - "BaleAndEmailReporter"
+Cohesion: 0.07
+Nodes (18): BaleAndEmailReporter, QualityLogEntry, QualityReportCategory, APP_CRASH, MEDIA_RENDER, SERVICE_UNAVAILABLE, SETTINGS_OR_API, USER_FEEDBACK (+10 more)
 
-### Community 23 - "Community 23"
+### Community 20 - "CommercialVideoMerger.kt"
+Cohesion: 0.13
+Nodes (3): CommercialVideoMerger, Listener, ExportResult
+
+### Community 22 - ".exportToGallery"
+Cohesion: 0.22
+Nodes (4): MotionVideoExporter, EncodedPacket, MotionTimeline, MotionTimelineEntry
+
+### Community 23 - "HuggingFaceSpaceResolver"
 Cohesion: 0.19
 Nodes (6): HuggingFaceSpaceResolver, ResolvedSpace, 1. هویت پروژه و مسیرها, 2. قرارداد فنی کلیدی, 3. وضعیت فازها, Memory — Dadeyar Studio (`داده‌یار استادیو`)
 
-### Community 24 - "Community 24"
-Cohesion: 0.12
-Nodes (15): [0] فهرست هوشمند سرفصل‌ها و نقشه فایل‌ها, [1] معماری کلان، دستگاه هدف و پشته فنی, [2.2] ساختار ماژول‌های `Dadeyar Authenticator`, [2] سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator`, [3] هسته `Dadeyar Studio`، مدل‌های داده، تنظیمات API و موتورهای صوتی, [4.1] موتور کلون صدا بدون سرور روی تبلت (`HuggingFace OmniVoice`), [4.2] ماژول‌های جدید فاز ۲ (`engine/`, `network/`, `ui/screens/tools/`), [4] استودیوهای مستقل (فاز ۲ — تکمیل‌شده) (+7 more)
+### Community 24 - "MotionBackgroundPattern"
+Cohesion: 0.06
+Nodes (32): MotionBackgroundPattern, AQUA_DOTS, BRUTALIST_DIAGONAL, CINEMA_SPOTLIGHT, CYBER_GRID, EDITORIAL_FRAME, LUXURY_ART_DECO, MINIMAL_CLEAN (+24 more)
 
-### Community 25 - "Community 25"
-Cohesion: 0.23
-Nodes (3): MediaOverlayRenderer, OverlayTransform, SceneMediaOverlay
+### Community 25 - "MediaOverlayRenderer.kt"
+Cohesion: 0.15
+Nodes (9): MediaOverlayRenderer, OverlayTransform, MediaPlacement, BOTTOM_CARD, CENTER_CARD, FULL_BACKGROUND, TOP_CARD, TOP_LEFT_PIP (+1 more)
 
-### Community 27 - "Community 27"
-Cohesion: 0.19
-Nodes (12): CommentCtaConfig, InstagramPublishMode, AUTO_GRAPH_API, SMART_NOTIFY_REELS, ScheduledPost, ScheduleStatus, CANCELLED, FAILED (+4 more)
-
-### Community 28 - "Community 28"
-Cohesion: 0.20
-Nodes (3): SeedVcResult, SeedVcService, [9] تاریخچه تغییرات (`Changelog`)
-
-### Community 29 - "Community 29"
+### Community 27 - "ScheduleStatus"
 Cohesion: 0.29
-Nodes (3): CommercialAudioAssembler, TimeSyncAudioEngine, Phase3CommercialTests
+Nodes (7): ScheduleStatus, CANCELLED, FAILED, PUBLISHED, READY_FOR_TAP, RUNNING, SCHEDULED
 
-### Community 30 - "Community 30"
+### Community 29 - "[9] تاریخچه تغییرات (`Changelog`)"
+Cohesion: 0.36
+Nodes (3): TimeSyncAudioEngine, Phase3CommercialTests, [9] تاریخچه تغییرات (`Changelog`)
+
+### Community 30 - "MotionEditorColumn"
 Cohesion: 0.26
 Nodes (6): MotionAiGenerator, MotionEditorColumn(), MotionPreviewColumn(), MotionProjectAndAiTab(), MotionThemesAndTransitionsTab(), ScheduledPostItemAlias
 
-### Community 31 - "Community 31"
-Cohesion: 0.18
+### Community 31 - "CommercialAdTemplate"
+Cohesion: 0.20
 Nodes (8): CommercialAdTemplate, CommercialAdTemplates, سند جامع تحلیل و طراحی پروژه «داده‌یار استادیو» (`Dadeyar Studio`), ۱. چشم‌انداز و خط‌های تولید, ۲. قوانین طلایی به‌دست‌آمده از تست عملی Google Flow, ۳. پوشش کامل ویژگی‌های کلیدی (۱ تا ۱۶), ۴. پروتکل رمزنگاری فعال‌سازی (`Dadeyar Authenticator` ↔ `Dadeyar Studio`), ۵. فازبندی پیاده‌سازی
 
-### Community 32 - "Community 32"
-Cohesion: 0.27
-Nodes (3): LipSyncVoiceReplacer, VoiceReplacementResult, OmniVoiceSpaceService
+### Community 32 - "OmniVoiceSpaceService"
+Cohesion: 0.13
+Nodes (3): VoiceReplacementResult, OmniVoiceSpaceService, AutoDubScreen()
 
-### Community 34 - "Community 34"
-Cohesion: 0.18
-Nodes (11): MotionBackgroundPattern, AQUA_DOTS, BRUTALIST_DIAGONAL, CINEMA_SPOTLIGHT, CYBER_GRID, EDITORIAL_FRAME, LUXURY_ART_DECO, MINIMAL_CLEAN (+3 more)
-
-### Community 35 - "Community 35"
-Cohesion: 0.18
-Nodes (9): ToolModuleSpec, ToolRoute, AUTO_DUB, CHARACTERS, ENVIRONMENTS, IMAGE_UPSCALE, PRODUCTS, STT (+1 more)
-
-### Community 36 - "Community 36"
+### Community 35 - "ToolRoute"
 Cohesion: 0.22
-Nodes (9): MediaVisualStyle, CINEMATIC_VIGNETTE, CIRCLE_BADGE, CLEAN_ROUNDED, CYBER_TINT, GRAYSCALE, NEON_GLOW, POLAROID_GLASS (+1 more)
+Nodes (9): ToolRoute, AUTO_DUB, CHARACTERS, ENVIRONMENTS, IMAGE_UPSCALE, PRODUCTS, QUALITY_CONTROL, STT (+1 more)
 
-### Community 37 - "Community 37"
-Cohesion: 0.22
-Nodes (9): TemplateCategory, AI_TECH, BRANDING_INTRO, COMPARE_VERSUS, CTA_OUTRO, EDUCATION_LISTS, SOCIAL_PRODUCT, STATS_DATA (+1 more)
+### Community 36 - "MotionModels.kt"
+Cohesion: 0.06
+Nodes (39): CommentCtaConfig, InstagramPublishMode, AUTO_GRAPH_API, SMART_NOTIFY_REELS, MediaEnterAnim, BOUNCE_POP, FADE_IN, ROTATE_IN (+31 more)
 
-### Community 38 - "Community 38"
-Cohesion: 0.33
-Nodes (4): CreateProjectDialog(), HomeScreen(), ProjectRowCard(), QuickStartCard()
+### Community 38 - "HomeScreen"
+Cohesion: 0.70
+Nodes (3): CreateProjectDialog(), HomeScreen(), ProjectRowCard()
 
-### Community 40 - "Community 40"
-Cohesion: 0.25
-Nodes (8): MediaEnterAnim, BOUNCE_POP, FADE_IN, ROTATE_IN, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, ZOOM_IN
+### Community 41 - "VideoAnalyzer.kt"
+Cohesion: 0.20
+Nodes (3): VideoAnalyzer, KeyframesResult, RawVideoFrameProvider
 
-### Community 42 - "Community 42"
-Cohesion: 0.29
-Nodes (7): MediaPlacement, BOTTOM_CARD, CENTER_CARD, FULL_BACKGROUND, TOP_CARD, TOP_LEFT_PIP, TOP_RIGHT_PIP
+### Community 42 - "SceneTransitionStyle"
+Cohesion: 0.19
+Nodes (10): SceneTransitionStyle, CROSS_FADE, CURTAIN_WIPE, CUT, DIP_TO_BLACK, FLASH_WHITE, LIGHT_LEAK, WHIP_PAN_LEFT (+2 more)
 
-### Community 45 - "Community 45"
+### Community 43 - "MotionProject"
+Cohesion: 0.24
+Nodes (5): ProjectSceneAssembler, BrandOutroConfig, MotionProject, SampleMotionProjects, MotionStudioScreen()
+
+### Community 45 - "StudioDestination"
 Cohesion: 0.29
 Nodes (6): StudioDestination, COMMERCIAL, HOME, MOTION, SETTINGS, TOOLS
 
-### Community 46 - "Community 46"
-Cohesion: 0.53
-Nodes (3): ProjectSceneAssembler, BrandOutroConfig, MotionStudioScreen()
+### Community 46 - "GeminiVoice"
+Cohesion: 0.20
+Nodes (10): GeminiVoice, AOEDE, CHARON, DESPINA, KORE, ORION, PUCK, VoiceGender (+2 more)
 
-### Community 47 - "Community 47"
-Cohesion: 0.33
-Nodes (6): MediaExitAnim, FADE_OUT, NONE, SLIDE_DOWN, SLIDE_LEFT, ZOOM_OUT
-
-### Community 51 - "Community 51"
+### Community 47 - "DubTargetLanguage"
 Cohesion: 0.40
-Nodes (5): MotionBgmStyle, CALM_EDU, MODERN_TECH, NONE, UPBEAT_REELS
+Nodes (5): DubTargetLanguage, ARABIC, ENGLISH, PERSIAN, TURKISH
 
-### Community 52 - "Community 52"
+### Community 49 - "WizardStep8OutroAndMerge"
 Cohesion: 0.40
-Nodes (5): MotionVoiceSource, GEMINI_TTS, MANUAL_MIC, OMNIVOICE_FREE_CLONE, VOICESTUDIO_CLONE
+Nodes (4): WizardStep8OutroAndMerge(), [5.1] تبدیل صدای لب‌خوانی با کشف خودکار سرور (`Seed-VC` + `OmniVoice WSOLA`), [5.2] سناریونویسی، کارت‌های Flow و ادغام سخت‌افزاری (`Media3 Transformer`), [5] استودیوی تبلیغاتی گام‌به‌گام (فاز ۳ — تکمیل‌شده)
 
-### Community 53 - "Community 53"
+### Community 53 - "DubVoiceMode"
 Cohesion: 0.50
 Nodes (4): DubVoiceMode, CLONE_CUSTOM, CLONE_ORIGINAL, GEMINI_TTS
 
 ## Knowledge Gaps
-- **212 isolated node(s):** `GEMINI`, `OPENAI_COMPATIBLE`, `PORTRAIT_9_16`, `LANDSCAPE_16_9`, `COMMERCIAL_AD` (+207 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 375 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **16 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **222 isolated node(s):** `GEMINI`, `OPENAI_COMPATIBLE`, `PORTRAIT_9_16`, `LANDSCAPE_16_9`, `COMMERCIAL_AD` (+217 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 386 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **18 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `SceneTemplate` connect `Community 4` to `Community 0`, `Community 1`, `Community 2`, `Community 37`, `Community 46`, `Community 15`, `Community 17`, `Community 26`, `Community 27`?**
-  _High betweenness centrality (0.093) - this node is a cross-community bridge._
+- **Why does `AppSettings` connect `AppSettings` to `CommercialWizardSteps5to8.kt`, `file`, `DadeyarStudioCoreTests.kt`, `ToolSectionCard`, `StudioProject`, `StudioStorage`, `AiProviderService`, `WavUtils`, `MotionScenesAndTemplatesTab`, `MotionStorage`, `BaleAndEmailReporter`, `MotionStudioScreen.kt`, `MotionEditorColumn`, `OmniVoiceSpaceService`, `HomeScreen.kt`, `SettingsScreen.kt`, `HomeScreen`, `ActivationScreen.kt`, `ToolsHubScreen.kt`, `SceneTransitionStyle`, `MotionProject`, `WizardStep8OutroAndMerge`?**
+  _High betweenness centrality (0.091) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `AppSettings` (e.g. with `[3.1] ماژول‌های پیاده‌سازی‌شده در فاز ۱` and `[5.1] تبدیل صدای لب‌خوانی با کشف خودکار سرور (`Seed-VC` + `OmniVoice WSOLA`)`) actually correct?**
   _`AppSettings` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `GEMINI`, `OPENAI_COMPATIBLE`, `PORTRAIT_9_16` to the rest of the system?**
-  _212 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `Community 0` be split into smaller, more focused modules?**
-  _Cohesion score 0.050603015075376886 - nodes in this community are weakly interconnected._
-- **Why does `SceneTransitionStyle` connect `Community 11` to `Community 0`, `Community 1`, `Community 2`, `Community 5`, `Community 9`, `Community 43`, `Community 13`, `Community 15`, `Community 20`, `Community 24`, `Community 26`, `Community 27`, `Community 28`, `Community 31`?**
-  _High betweenness centrality (0.077) - this node is a cross-community bridge._
-- **Should `Community 1` be split into smaller, more focused modules?**
-  _Cohesion score 0.10459220628712154 - nodes in this community are weakly interconnected._
-- **Why does `AppSettings` connect `Community 13` to `Community 32`, `Community 0`, `Community 2`, `Community 3`, `Community 5`, `Community 38`, `Community 7`, `Community 8`, `Community 9`, `Community 10`, `Community 11`, `Community 12`, `Community 46`, `Community 16`, `Community 17`, `Community 19`, `Community 30`?**
-  _High betweenness centrality (0.076) - this node is a cross-community bridge._
+  _222 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Should `CommercialWizardSteps5to8.kt` be split into smaller, more focused modules?**
+  _Cohesion score 0.12800819252432155 - nodes in this community are weakly interconnected._
+- **Why does `ColorTheme` connect `ColorTheme` to `file`, `HomeScreen.kt`, `MotionModels.kt`, `MotionProject`, `Phase4MotionAndTemplatesTests.kt`, `MotionTemplatePickerDialog`, `MotionBackgroundPattern`, `MediaOverlayRenderer.kt`, `MotionStudioScreen.kt`?**
+  _High betweenness centrality (0.074) - this node is a cross-community bridge._
+- **Should `ColorTheme` be split into smaller, more focused modules?**
+  _Cohesion score 0.0912560721721027 - nodes in this community are weakly interconnected._
+- **Why does `SceneTransitionStyle` connect `SceneTransitionStyle` to `CommercialWizardSteps5to8.kt`, `ColorTheme`, `file`, `MotionModels.kt`, `SettingsScreen.kt`, `StudioProject`, `CinematicTransitionEffects.kt`, `AppSettings`, `MotionProject`, `Phase4MotionAndTemplatesTests.kt`, `WizardStep8OutroAndMerge`, `CommercialVideoMerger.kt`, `MotionBackgroundPattern`, `MotionStudioScreen.kt`, `[9] تاریخچه تغییرات (`Changelog`)`, `CommercialAdTemplate`?**
+  _High betweenness centrality (0.072) - this node is a cross-community bridge._

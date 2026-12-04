@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
         val omniVoiceService = OmniVoiceSpaceService()
         val geminiTtsService = GeminiTtsService()
         val deviceId = licenseManager.getDeviceId()
+        com.dadeyar.studio.quality.StudioQualityMonitor.init(applicationContext, deviceId)
 
         setContent {
             DadeyarStudioTheme {

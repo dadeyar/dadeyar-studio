@@ -272,6 +272,7 @@ fun CommercialWizardScreen(
                             settings = settings,
                             storage = storage,
                             project = project,
+                            selectedCharacter = selectedChar,
                             voiceProfiles = voiceProfiles,
                             lipSyncReplacer = lipSyncReplacer,
                             onVoiceProfilesChanged = onVoiceProfilesChanged,

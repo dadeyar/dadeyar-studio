@@ -280,8 +280,24 @@ object CommercialVideoMerger {
             masterWav.delete()
 
             muxRes.onSuccess { onProgress(1.0f, "تکمیل شد ✅") }
+                .onFailure { err ->
+                    com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                        category = com.dadeyar.studio.quality.QualityReportCategory.MEDIA_RENDER,
+                        component = "CommercialVideoMerger(Muxer)",
+                        title = "خطا در ترکیب صدا و تصویر ویدئوی تبلیغاتی",
+                        throwable = err
+                    )
+                }
             return muxRes
         } catch (e: Exception) {
+            if (e !is kotlinx.coroutines.CancellationException) {
+                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                    category = com.dadeyar.studio.quality.QualityReportCategory.MEDIA_RENDER,
+                    component = "CommercialVideoMerger",
+                    title = "خطا در ادغام و رندر سکانس‌های تبلیغاتی",
+                    throwable = e
+                )
+            }
             return Result.failure(RuntimeException("خطا در ادغام ویدئوی تبلیغاتی: ${e.localizedMessage ?: "نامشخص"}", e))
         }
     }

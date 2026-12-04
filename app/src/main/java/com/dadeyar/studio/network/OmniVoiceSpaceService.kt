@@ -120,6 +120,15 @@ class OmniVoiceSpaceService {
                 tempDl.delete()
             }
         } catch (e: Exception) {
+            if (e !is kotlinx.coroutines.CancellationException) {
+                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                    category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                    component = "OmniVoiceSpaceService",
+                    title = "عدم موفقیت سرویس کلون صدای OmniVoice",
+                    throwable = e,
+                    causeSummary = "آدرس سرویس در دسترس نیست یا صف HuggingFace شلوغ است: ${e.localizedMessage ?: "نامشخص"}"
+                )
+            }
             Result.failure(RuntimeException("خطای کلون رایگان OmniVoice: ${e.localizedMessage ?: "نامشخص"}", e))
         }
     }

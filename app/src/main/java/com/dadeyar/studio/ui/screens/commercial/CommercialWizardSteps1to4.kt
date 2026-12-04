@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.CharacterOutfitPresets
 import com.dadeyar.studio.data.CharacterPreset
 import com.dadeyar.studio.data.CommercialAdTemplates
 import com.dadeyar.studio.data.EnvironmentPreset
@@ -171,6 +172,7 @@ fun WizardStep1Brief(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WizardStep2Character(
     project: StudioProject,
@@ -180,6 +182,7 @@ fun WizardStep2Character(
     onShowMessage: (String) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    val selectedChar = characters.firstOrNull { it.id == project.characterId }
 
     ToolSectionCard {
         Row(
@@ -222,10 +225,21 @@ fun WizardStep2Character(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("${ch.name} (${ch.gender.titleFa})", style = MaterialTheme.typography.titleMedium)
                             Text(ch.appearanceSummaryFa, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (ch.defaultOutfitFa.isNotBlank()) {
+                                Text("پوشش پیش‌فرض: ${ch.defaultOutfitFa}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                            if (ch.linkedVoiceProfileId.isNotBlank()) {
+                                Text("دارای صدای کلون‌شده متصل 🎙️", style = MaterialTheme.typography.labelSmall, color = Color(0xFF34D399))
+                            }
                         }
                         IconButton(onClick = {
-                            clipboard.setText(AnnotatedString(ch.flowPromptEn))
-                            onShowMessage("پرامپت کاراکتر کپی شد.")
+                            val resolvedPrompt = CharacterOutfitPresets.resolveCharacterPromptWithOutfit(
+                                character = ch,
+                                overrideOutfitEn = if (selected) project.characterOutfitOverrideEn else "",
+                                overrideOutfitFa = if (selected) project.characterOutfitOverrideFa else ""
+                            )
+                            clipboard.setText(AnnotatedString(resolvedPrompt))
+                            onShowMessage("پرامپت ثابت کاراکتر با پوشش انتخابی کپی شد.")
                         }) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = "کپی پرامپت")
                         }
@@ -240,6 +254,56 @@ fun WizardStep2Character(
                     }
                 }
             }
+        }
+    }
+
+    if (selectedChar != null) {
+        ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
+            Text("تغییر پوشش و لباس کاراکتر (${selectedChar.name}) برای این ویدئو", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "چهره و ویژگی‌های اصلی کاراکتر ۱۰۰٪ ثابت می‌ماند و فقط لباس/پوشش متناسب با این کمپین تغییر می‌کند (در کلود، Flow و ابزارهای تصویر).",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = project.characterOutfitOverrideFa.isBlank() && project.characterOutfitOverrideEn.isBlank(),
+                    onClick = {
+                        onUpdate(project.copy(characterOutfitOverrideFa = "", characterOutfitOverrideEn = ""))
+                    },
+                    label = { Text("لباس پیش‌فرض کاراکتر") }
+                )
+                CharacterOutfitPresets.ALL.forEach { preset ->
+                    val active = project.characterOutfitOverrideEn == preset.promptEn
+                    FilterChip(
+                        selected = active,
+                        onClick = {
+                            onUpdate(
+                                project.copy(
+                                    characterOutfitOverrideFa = preset.titleFa,
+                                    characterOutfitOverrideEn = preset.promptEn
+                                )
+                            )
+                        },
+                        label = { Text(preset.titleFa) }
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = project.characterOutfitOverrideFa,
+                onValueChange = { onUpdate(project.copy(characterOutfitOverrideFa = it)) },
+                label = { Text("توضیح فارسی پوشش برای این ویدئو (دلخواه)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = project.characterOutfitOverrideEn,
+                onValueChange = { onUpdate(project.copy(characterOutfitOverrideEn = it)) },
+                label = { Text("پرامپت انگلیسی پوشش (تزریق خودکار در تمام شات‌ها)") },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

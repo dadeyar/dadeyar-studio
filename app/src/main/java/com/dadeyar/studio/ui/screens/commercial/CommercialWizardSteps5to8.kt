@@ -128,7 +128,9 @@ fun WizardStep5Scenario(
                             voiceModeIsFlowLipSync = project.voiceModeIsFlowLipSync,
                             character = character,
                             environment = environment,
-                            product = product
+                            product = product,
+                            outfitOverrideEn = project.characterOutfitOverrideEn,
+                            outfitOverrideFa = project.characterOutfitOverrideFa
                         )
                         isBusy = false
                         res.onSuccess { scenes ->
@@ -542,6 +544,7 @@ fun WizardStep7AudioAndLipSync(
     settings: AppSettings,
     storage: StudioStorage,
     project: StudioProject,
+    selectedCharacter: CharacterPreset? = null,
     voiceProfiles: List<SavedVoiceProfile>,
     lipSyncReplacer: LipSyncVoiceReplacer,
     onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit,
@@ -554,7 +557,10 @@ fun WizardStep7AudioAndLipSync(
     val player = remember { PreviewAudioPlayer() }
     DisposableEffect(Unit) { onDispose { player.stop() } }
 
-    var selectedProfileId by remember { mutableStateOf(voiceProfiles.firstOrNull()?.id) }
+    val linkedVoice = selectedCharacter?.linkedVoiceProfileId?.takeIf { id -> voiceProfiles.any { it.id == id } }
+    var selectedProfileId by remember(selectedCharacter?.id, voiceProfiles.size) {
+        mutableStateOf(linkedVoice ?: voiceProfiles.firstOrNull()?.id)
+    }
     var convertingSceneIdx by remember { mutableStateOf<Int?>(null) }
     var playingTag by remember { mutableStateOf<String?>(null) }
 

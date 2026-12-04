@@ -97,11 +97,61 @@ data class CharacterPreset(
     val gender: VoiceGender = VoiceGender.FEMALE,
     val appearanceSummaryFa: String = "",
     val flowPromptEn: String = "",
+    val lockedVisualDnaEn: String = "",
+    val defaultOutfitFa: String = "",
+    val defaultOutfitEn: String = "",
     val portraitImagePath: String = "",
+    val threeQuarterImagePath: String = "",
     val bodyImagePath: String = "",
+    val linkedVoiceProfileId: String = "",
     val assignedFlowVoice: String = "Despina",
     val sourceTag: String = "دستی" // دستی | پرسشنامه | الگو از ویدئو
 )
+
+data class OutfitPreset(
+    val id: String,
+    val titleFa: String,
+    val promptEn: String
+)
+
+object CharacterOutfitPresets {
+    val ALL: List<OutfitPreset> = listOf(
+        OutfitPreset("blazer_cream", "کت و شلوار کرم‌بژ رسمی", "wearing an elegant tailored cream-beige blazer over a silky ivory top with neat matching silk headscarf"),
+        OutfitPreset("luxury_manteau", "مانتوی مجلسی لوکس تیره", "wearing a structured minimalist black evening manteau with subtle satin lapel trim and graceful headscarf"),
+        OutfitPreset("casual_smart", "اسپرت روزمره تمیز", "wearing a crisp relaxed soft-denim overshirt over a clean white cotton tee with smart casual styling"),
+        OutfitPreset("clinic_coat", "روپوش سفید کلینیک زیبایی", "wearing a spotless tailored white aesthetic clinic medical coat over soft sage-green inner wear"),
+        OutfitPreset("cafe_warm", "استایل گرم کافه و باریستا", "wearing a warm olive linen apron over a terracotta knitted sweater in cozy artisanal style"),
+        OutfitPreset("suit_dark", "کت‌وشلوار رسمی کلاسیک", "wearing a sharp midnight-navy tailored business suit with crisp white collared shirt"),
+        OutfitPreset("fashion_editorial", "استایل فشن ترندی", "wearing an architectural camel trench coat with contemporary minimalist accessories"),
+        OutfitPreset("tech_hoodie", "تی‌شرت یا هودی مدرن تکنولوژی", "wearing a sleek matte charcoal smart-casual overshirt/hoodie in clean tech creator look")
+    )
+
+    fun resolveCharacterPromptWithOutfit(
+        character: CharacterPreset?,
+        overrideOutfitEn: String = "",
+        overrideOutfitFa: String = ""
+    ): String {
+        if (character == null) {
+            val extra = overrideOutfitEn.ifBlank { overrideOutfitFa }.trim()
+            return if (extra.isNotBlank()) "Iranian presenter ($extra)" else ""
+        }
+        val baseDna = character.lockedVisualDnaEn.ifBlank {
+            character.flowPromptEn.ifBlank { character.appearanceSummaryFa }
+        }.trim()
+        val chosenOutfit = overrideOutfitEn.trim()
+            .ifBlank { overrideOutfitFa.trim() }
+            .ifBlank { character.defaultOutfitEn.trim() }
+            .ifBlank { character.defaultOutfitFa.trim() }
+
+        return buildString {
+            append(baseDna)
+            if (chosenOutfit.isNotBlank()) {
+                append("\nLocked Facial Identity: Keep exact same face shape, skin tone, eye/nose/lip proportions, age, and distinctive features unchanged; Outfit for this video: ")
+                append(chosenOutfit)
+            }
+        }.trim()
+    }
+}
 
 @Serializable
 data class EnvironmentPreset(
@@ -205,6 +255,8 @@ data class StudioProject(
     val voiceModeIsFlowLipSync: Boolean = true,
     val wizardStepIndex: Int = 0,
     val characterId: String? = null,
+    val characterOutfitOverrideFa: String = "",
+    val characterOutfitOverrideEn: String = "",
     val environmentId: String? = null,
     val productId: String? = null,
     val scenes: List<SceneItem> = emptyList(),
@@ -255,5 +307,12 @@ data class AppSettings(
     val defaultBrandLogoPath: String = "",
     val instagramUserId: String = "",
     val instagramAccessToken: String = "",
-    val videoUploadEndpoint: String = ""
+    val videoUploadEndpoint: String = "",
+    val baleBotToken: String = com.dadeyar.studio.BuildConfig.DEFAULT_BALE_BOT_TOKEN,
+    val baleChatId: String = com.dadeyar.studio.BuildConfig.DEFAULT_BALE_CHAT_ID,
+    val baleInstantReportsEnabled: Boolean = true,
+    val reportEmail: String = com.dadeyar.studio.BuildConfig.DEFAULT_REPORT_EMAIL.ifBlank { "ehsanalvandi@gmail.com" },
+    val emailDigestEnabled: Boolean = true,
+    val smtpSenderEmail: String = "",
+    val smtpAppPassword: String = ""
 )

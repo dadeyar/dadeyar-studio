@@ -133,10 +133,29 @@ class AiProviderService {
                 if (resp.isSuccessful) {
                     Result.success(extractGeminiCandidateText(bodyStr))
                 } else {
-                    Result.failure(RuntimeException(friendlyHttpError(resp.code, bodyStr)))
+                    val friendly = friendlyHttpError(resp.code, bodyStr)
+                    com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                        category = if (resp.code in listOf(400, 401, 403)) {
+                            com.dadeyar.studio.quality.QualityReportCategory.SETTINGS_OR_API
+                        } else {
+                            com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE
+                        },
+                        component = "AiProviderService(Gemini:$model)",
+                        title = "خطای سرویس هوش مصنوعی Gemini (HTTP ${resp.code})",
+                        causeSummary = friendly
+                    )
+                    Result.failure(RuntimeException(friendly))
                 }
             }
         } catch (e: Exception) {
+            if (e !is kotlinx.coroutines.CancellationException) {
+                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                    category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                    component = "AiProviderService(Gemini:$model)",
+                    title = "اختلال اتصال به سرور Gemini",
+                    throwable = e
+                )
+            }
             Result.failure(RuntimeException("خطای ارتباط با سرور Gemini: ${e.localizedMessage ?: "نامشخص"}", e))
         }
     }
@@ -159,10 +178,29 @@ class AiProviderService {
                 if (resp.isSuccessful) {
                     Result.success(extractOpenAiMessageText(bodyStr))
                 } else {
-                    Result.failure(RuntimeException(friendlyHttpError(resp.code, bodyStr)))
+                    val friendly = friendlyHttpError(resp.code, bodyStr)
+                    com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                        category = if (resp.code in listOf(400, 401, 403)) {
+                            com.dadeyar.studio.quality.QualityReportCategory.SETTINGS_OR_API
+                        } else {
+                            com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE
+                        },
+                        component = "AiProviderService(OpenAI:$model)",
+                        title = "خطای سرویس هوش مصنوعی (${resp.code})",
+                        causeSummary = friendly
+                    )
+                    Result.failure(RuntimeException(friendly))
                 }
             }
         } catch (e: Exception) {
+            if (e !is kotlinx.coroutines.CancellationException) {
+                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                    category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                    component = "AiProviderService(OpenAI:$model)",
+                    title = "اختلال اتصال به سرویس هوش مصنوعی",
+                    throwable = e
+                )
+            }
             Result.failure(RuntimeException("خطای ارتباط با سرویس هوش مصنوعی: ${e.localizedMessage ?: "نامشخص"}", e))
         }
     }

@@ -61,7 +61,15 @@ class SeedVcService(
             ),
             preferredEndpoints = listOf("/predict", "/predict_v1", "/convert_voice", "/predict_1")
         )
-        val space = resolvedRes.getOrElse { return@withContext Result.failure(it) }
+        val space = resolvedRes.getOrElse { err ->
+            com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                component = "SeedVcService",
+                title = "یافت نشدن Space فعال برای Seed-VC",
+                throwable = err
+            )
+            return@withContext Result.failure(err)
+        }
 
         try {
             val srcPath = uploadAudio(space.baseUrl, sourceSpeechWav)
@@ -117,6 +125,14 @@ class SeedVcService(
                 tempDl.delete()
             }
         } catch (e: Exception) {
+            if (e !is kotlinx.coroutines.CancellationException) {
+                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                    category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                    component = "SeedVcService(${space.baseUrl})",
+                    title = "خطای تبدیل صدای همگام لب (Seed-VC)",
+                    throwable = e
+                )
+            }
             Result.failure(RuntimeException("عدم موفقیت Seed-VC (${space.baseUrl}): ${e.localizedMessage ?: "نامشخص"}", e))
         }
     }
