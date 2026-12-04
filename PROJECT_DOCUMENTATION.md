@@ -1,0 +1,138 @@
+# مستندات فنی جامع پروژه «داده‌یار استادیو» (`Dadeyar Studio`)
+
+> **هدف این فایل:** مرجع زنده، شماره‌گذاری‌شده و ماژولار برای ایجنت‌های برنامه‌نویسی و نگهداری سیستم. برای صرفه‌جویی در توکن، از فهرست شماره `[0]` بخش مرتبط را پیدا کرده و فقط همان محدوده را بخوانید.
+
+---
+
+## [0] فهرست هوشمند سرفصل‌ها و نقشه فایل‌ها
+
+| شناسه بخش | موضوع سرفصل | وضعیت |
+|---|---|---|
+| `[1]` | معماری کلان، دستگاه هدف (`Xiaomi Pad 7`) و پشته فنی | فعال (فاز ۱) |
+| `[2]` | سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator` | تکمیل‌شده (فاز ۱) |
+| `[3]` | هسته `Dadeyar Studio`، مدل‌های داده، تنظیمات API و موتورهای صوتی | تکمیل‌شده (فاز ۱) |
+| `[4]` | استودیوهای مستقل (STT، کلون صدا، Auto-Dub، کتابخانه‌ها، ML Kit) | برنامه‌ریزی‌شده (فاز ۲) |
+| `[5]` | استودیوی تبلیغاتی گام‌به‌گام (Guided Wizard + Media3 Transformer) | برنامه‌ریزی‌شده (فاز ۳) |
+| `[6]` | استودیوی موشن‌گرافیک (۵۶ قالب + تقویم شمسی + انتشار اینستاگرام) | برنامه‌ریزی‌شده (فاز ۴) |
+| `[7]` | قوانین طلایی Google Flow و محدودیت‌های شناخته‌شده | فعال |
+| `[8]` | راهنمای بیلد، اجرای تست‌ها و بروزرسانی `graphify` | فعال |
+| `[9]` | تاریخچه تغییرات (`Changelog`) | فعال |
+
+---
+
+## [1] معماری کلان، دستگاه هدف و پشته فنی
+
+- **مسیر پروژه اصلی:** `C:\Users\Ehsan\Desktop\video-generator` (`com.dadeyar.studio`)
+- **مسیر اپلیکیشن احراز هویت:** `C:\Users\Ehsan\Desktop\dadeyar-authenticator\android` (`com.dadeyar.authenticator`)
+- **دستگاه هدف پیش‌فرض:** تبلت **Xiaomi Pad 7** (`8 GB RAM / 256 GB`، `Snapdragon 7+ Gen 3`، Android 15)؛ رابط کاربری ریسپانسیو با پشتیبانی خودکار از تبلت‌ها (`NavigationRail` در عرض `>= 600dp`) و گوشی‌ها/حالت `Split-Screen` (`NavigationBar` در عرض `< 600dp`).
+- **پشته فنی:**
+  - Kotlin `2.0.21`، Jetpack Compose (`BOM 2024.10.01`)، Material 3، کاملاً RTL فارسی با فونت `Vazirmatn`
+  - Android Gradle Plugin `8.7.2`، `compileSdk = 35`، `targetSdk = 35`، `minSdk = 28`
+  - شبکه و سریال‌سازی: `OkHttp 4.12.0`، `kotlinx-serialization-json 1.7.3`، `coroutines 1.9.0`
+  - ابزارهای بیلد روی درایو `F:` (`F:\AndroidToolchain`) برای حفظ فضای درایو `C:`
+
+---
+
+## [2] سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator`
+
+### [2.1] پروتکل رمزنگاری مشترک (`LicenseCrypto`)
+فایل‌های هم‌الگوریتم در هر دو پروژه:
+- `C:\Users\Ehsan\Desktop\dadeyar-authenticator\android\app\src\main\java\com\dadeyar\authenticator\security\LicenseCrypto.kt`
+- `C:\Users\Ehsan\Desktop\video-generator\app\src\main\java\com\dadeyar\studio\security\LicenseCrypto.kt`
+
+**جزئیات فنی پروتکل:**
+- **پنجره زمانی (`WINDOW_SECONDS`):** `300L` ثانیه (۵ دقیقه).
+- **کدهای مدت اعتبار (`LicenseDuration`):**
+  - `1` ← `ONE_MONTH` (۳۰ روز)
+  - `2` ← `THREE_MONTHS` (۹۰ روز)
+  - `3` ← `ONE_YEAR` (۳۶۵ روز)
+  - `4` ← `LIFETIME` (دائمی)
+- **قالب کد یک‌بارمصرف:** `PN-XXXX-XXXX` (`P` = کد پلن `1..4`، `N` = شمارنده چرخشی `1..9` برای یکتاسازی هر کد، `XXXXXXXX` = ۸ رقم استخراج‌شده از `HMAC-SHA256(MASTER_SECRET, "$deviceId|$P|$N|$window")` با dynamic truncation استاندارد RFC 4226).
+- **تضمین یک‌بارمصرف و تک‌دستگاه بودن:**
+  - `deviceId` (۸ کاراکتر `XXXX-XXXX`) در ورودی HMAC قفل شده است؛ بنابراین کد فقط روی همان دستگاه معتبر است.
+  - در سمت `Dadeyar Studio` کلاس `LicenseManager` هش `SHA-256` هر کد مصرف‌شده را در `used_code_hashes` ذخیره می‌کند تا کد دوباره قابل استفاده نباشد، وضعیت فعال‌سازی را با `signLicenseState` امضا می‌کند، و آخرین زمان مشاهده‌شده (`last_seen_epoch_sec`) را برای جلوگیری از دستکاری ساعت دستگاه بررسی می‌کند.
+
+### [2.2] ساختار ماژول‌های `Dadeyar Authenticator`
+- `security/LicenseCrypto.kt`: تولید و اعتبارسنجی کد یک‌بارمصرف متصل به دستگاه و امضای وضعیت.
+- `data/AuthStorage.kt`: ذخیره امن پین ادمین (`SHA-256 + salt`)، نانس بعدی هر دستگاه، و تاریخچه کدهای صادرشده.
+- `ui/components/SplashScreenOverlay.kt`: اسپلش‌اسکرین انیمیشنی با لوگوی برند `splash_brand_logo.jpg`.
+- `ui/screens/PinLockScreen.kt`: تعریف اولیه و ورود با پین ادمین.
+- `ui/screens/AuthenticatorScreen.kt`: دو تب «تولید کد فعال‌سازی» (ورودی Device ID + دکمه چسباندن + انتخاب ۴ پلن + تایمر زنده ۵ دقیقه‌ای + کپی/اشتراک‌گذاری) و «تاریخچه کدها».
+
+---
+
+## [3] هسته `Dadeyar Studio`، مدل‌های داده، تنظیمات API و موتورهای صوتی
+
+### [3.1] ماژول‌های پیاده‌سازی‌شده در فاز ۱
+- `security/LicenseCrypto.kt` و `security/LicenseManager.kt`: مدیریت قفل لایسنس، بررسی انقضا، قفل ضدتکرار و ضدبازگردانی ساعت.
+- `data/StudioModels.kt`: مدل‌های آماده برای هر ۴ فاز (`AiProviderType`, `AppSettings`, `AspectRatio`, `ProjectType`, `ProjectStage`, `VoiceSource`, `CharacterPreset`, `EnvironmentPreset`, `ProductAsset`, `SceneItem`, `StudioProject`, `VoiceStudioVoice`).
+- `data/StudioStorage.kt`: ذخیره‌سازی JSON روی حافظه داخلی اپ (`filesDir/dadeyar_studio/`).
+- `network/AiProviderService.kt`: کلاینت منعطف هوش مصنوعی با پشتیبانی از **Google Gemini REST** (مدل پیش‌فرض `gemini-4-hydrogen` + تغییر آزاد مدل و Base URL) و **OpenAI-Compatible REST**، دارای متدهای `testConnection`, `generateText`, `generateMultimodal`.
+- `network/VoiceStudioService.kt`: کلاینت سرور محلی `VoiceStudio` (پورت `3900` — `/health`, `/v1/audio/voices`, `/v1/audio/speech`).
+- `network/OmniVoiceSpaceService.kt`: کلاینت پشتیبان کلون صدای رایگان روی HuggingFace Gradio.
+- `network/GeminiTtsService.kt`: کلاینت Gemini TTS با تگ‌های انگلیسی کروشه‌ای.
+- `engine/WavUtils.kt`: پردازش، خواندن، نوشتن و نرمال‌سازی فایل‌های WAV و PCM.
+- `ui/theme/Theme.kt`: تم تاریک استودیویی منطبق با برند `DY`، فونت وزیرمتن و `LayoutDirection.Rtl`.
+- `ui/components/SplashScreenOverlay.kt`: صفحه اسپلش برند در ابتدای ورود.
+- `ui/screens/ActivationScreen.kt`: صفحه قفل فعال‌سازی با نمایش `Device ID`، کپی/اشتراک‌گذاری و ورود کد `PN-XXXX-XXXX`.
+- `ui/screens/MainShellScreen.kt` + `HomeScreen.kt` + `SettingsScreen.kt` + `ToolsHubScreen.kt` + `StudioPlaceholderScreens.kt`: پوسته ریسپانسیو تبلت، مدیریت پروژه‌ها، و تنظیمات کامل و عملیاتی API هوش مصنوعی و VoiceStudio.
+
+---
+
+## [4] استودیوهای مستقل (فاز ۲ — برنامه‌ریزی‌شده)
+- استودیوی تبدیل صدا به متن (`SpeechToTextScreen` + `SpeechToTextEngine`)
+- استودیوی کلون صدا (`VoiceCloneScreen` با حالت متن-به-صدا و صدا-به-صدا)
+- استودیوی دوبله ویدئو (`AutoDubScreen` + `AutoDubPipeline`)
+- استودیوی کاراکتر (`CharacterStudioScreen`)، محیط (`EnvironmentStudioScreen`) و ارتقای محصول (`ProductStudioScreen` + `SubjectSegmenter` با ML Kit)
+- تحلیل ویدئوی نمونه برای استخراج الگوهای محیطی و کاراکتری
+
+---
+
+## [5] استودیوی تبلیغاتی گام‌به‌گام (فاز ۳ — برنامه‌ریزی‌شده)
+- ویزارد ۸ مرحله‌ای هدایتگر (`Next / Prev`) با کارت‌های کپی پرامپت Flow و تشخیص خودکار دانلود کلیپ‌ها
+- موتور سناریو و اعراب‌گذاری هوشمند منطبق با قوانین بخش `[7]`
+- موتور مونتاژ و رندر سخت‌افزاری **AndroidX Media3 Transformer** برای فرمت‌های `9:16` و `16:9` به همراه زیرنویس مینیمال انتخابی و `Intro/CTA/Brand Outro`
+
+---
+
+## [6] استودیوی موشن‌گرافیک (فاز ۴ — برنامه‌ریزی‌شده)
+- انتقال ۵۶ قالب انیمیشن، `MotionCanvasRenderer`، `VideoExporter`، تقویم شمسی جلالی و `InstagramPublisher` از `MotionStudio`
+
+---
+
+## [7] قوانین طلایی Google Flow و محدودیت‌های شناخته‌شده
+1. **ثبات شخصیت:** استفاده اجباری از ساختار `Characters` (`Portrait` + `Create body` + `Select a voice`).
+2. **طول دیالوگ شات ۸ ثانیه‌ای:** حداکثر `۱۲–۱۵` کلمه در شات تمام‌صحبت و `۶–۸` کلمه در شات همراه با اکشن.
+3. **قانون اعراب فارسی:** پرهیز از «اسم + ی نکره + صفت» (`انتخابی خاص`) و جایگزینی با `یِک + اسمِ + صفت` (`یِک اِنتِخابِ خاص`) همراه با اعراب کامل.
+4. **محدودیت نمای دور `16:9`:** جزئیات لیبل محصول در شات‌های دور ممکن است تغییر کند؛ شات پایانی (`Packshot`) از عکس استودیویی واقعی محصول ساخته می‌شود.
+5. **مصرف کردیت:** حدود ۲۴ کردیت به ازای هر شات ۸ ثانیه‌ای در `Omni 1.2 Flash`.
+6. **محدودیت ریسک خودکارسازی Flow:** ارسال پرامپت به Flow به‌صورت هدایتگر دستی (کپی/پیست در حالت Split-Screen) انجام می‌شود تا خطر مسدود شدن اکانت گوگل وجود نداشته باشد.
+
+---
+
+## [8] راهنمای بیلد، اجرای تست‌ها و بروزرسانی `graphify`
+
+### [8.1] متغیرهای محیطی بیلد (PowerShell)
+```powershell
+$env:JAVA_HOME = "F:\AndroidToolchain\jdk-17"
+$env:ANDROID_HOME = "F:\AndroidToolchain\sdk"
+$env:ANDROID_SDK_ROOT = "F:\AndroidToolchain\sdk"
+$env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
+```
+
+### [8.2] دستورات تست و بیلد
+- **Dadeyar Authenticator:**
+  `cd C:\Users\Ehsan\Desktop\dadeyar-authenticator\android; .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon`
+- **Dadeyar Studio:**
+  `cd C:\Users\Ehsan\Desktop\video-generator; .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon`
+
+### [8.3] بروزرسانی گراف دانش (`graphify`)
+گراف دانش پروژه با دستور `graphify` در پوشه‌ی `graphify-out/` تولید شده است (**۴۱۶ گره، ۱۰۰۲ یال و ۲۳ اجتماع بدون چرخه‌ی وابستگی** در گزارش `graphify-out/GRAPH_REPORT.md` به همراه فایل تعاملی `graphify-out/graph.html` و داده‌ی `graphify-out/graph.json`). پس از هر تغییر در کد یا مستندات، گراف به‌صورت افزایشی (`--update`) بروزرسانی می‌شود تا ایجنت‌ها با کمترین مصرف توکن ساختار کد را بخوانند.
+
+---
+
+## [9] تاریخچه تغییرات (`Changelog`)
+- **v0.1.0-phase1 (2026-12-04):**
+  - راه‌اندازی Git محلی با ریموت `https://github.com/dadeyar/dadeyar-studio.git` (بدون push تا اتمام محصول)، ایجاد `DESIGN_SPEC.md`، `PROJECT_DOCUMENTATION.md` و `memory.md`.
+  - ساخت کامل و تایید **`Dadeyar Authenticator`** (`C:\Users\Ehsan\Desktop\dadeyar-authenticator\android\DadeyarAuthenticator.apk` — `55,498,066` بایت، **۶/۶ تست واحد پاس‌شده** در `LicenseCryptoTest`).
+  - ساخت اسکلت هسته **`Dadeyar Studio`** (`C:\Users\Ehsan\Desktop\video-generator\DadeyarStudio.apk` — `58,132,446` بایت، **۵/۵ تست واحد پاس‌شده** در `DadeyarStudioCoreTests`) شامل قفل فعال‌سازی یک‌بارمصرف متصل به دستگاه، تنظیمات کامل API (`gemini-4-hydrogen` / دلخواه) و `VoiceStudio`، پوسته ریسپانسیو تبلت (`Xiaomi Pad 7`)، آیکون و اسپلش‌اسکرین برند، و تولید گراف `graphify`.

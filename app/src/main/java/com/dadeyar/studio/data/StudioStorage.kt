@@ -1,0 +1,91 @@
+package com.dadeyar.studio.data
+
+import android.content.Context
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+data class StudioLibrarySnapshot(
+    val settings: AppSettings = AppSettings(),
+    val projects: List<StudioProject> = emptyList(),
+    val characters: List<CharacterPreset> = emptyList(),
+    val environments: List<EnvironmentPreset> = emptyList(),
+    val products: List<ProductAsset> = emptyList()
+)
+
+class StudioStorage(private val context: Context) {
+
+    private val json = Json { ignoreUnknownKeys = true; prettyPrint = true; encodeDefaults = true }
+    private val rootDir: File by lazy { File(context.filesDir, "dadeyar_studio").apply { mkdirs() } }
+    private val snapshotFile: File by lazy { File(rootDir, "studio_data.json") }
+
+    @Synchronized
+    fun loadSnapshot(): StudioLibrarySnapshot {
+        if (!snapshotFile.exists()) return StudioLibrarySnapshot()
+        return runCatching {
+            json.decodeFromString<StudioLibrarySnapshot>(snapshotFile.readText(Charsets.UTF_8))
+        }.getOrDefault(StudioLibrarySnapshot())
+    }
+
+    @Synchronized
+    private fun saveSnapshot(snapshot: StudioLibrarySnapshot) {
+        rootDir.mkdirs()
+        snapshotFile.writeText(json.encodeToString(snapshot), Charsets.UTF_8)
+    }
+
+    fun getSettings(): AppSettings = loadSnapshot().settings
+
+    fun saveSettings(settings: AppSettings) {
+        val snap = loadSnapshot()
+        saveSnapshot(snap.copy(settings = settings))
+    }
+
+    fun getProjects(): List<StudioProject> = loadSnapshot().projects
+
+    fun upsertProject(project: StudioProject): List<StudioProject> {
+        val snap = loadSnapshot()
+        val updated = project.copy(updatedAtEpochSec = System.currentTimeMillis() / 1000L)
+        val filtered = snap.projects.filterNot { it.id == updated.id }
+        val next = listOf(updated) + filtered
+        saveSnapshot(snap.copy(projects = next))
+        return next
+    }
+
+    fun deleteProject(projectId: String): List<StudioProject> {
+        val snap = loadSnapshot()
+        val next = snap.projects.filterNot { it.id == projectId }
+        saveSnapshot(snap.copy(projects = next))
+        return next
+    }
+
+    fun getCharacters(): List<CharacterPreset> = loadSnapshot().characters
+
+    fun upsertCharacter(character: CharacterPreset): List<CharacterPreset> {
+        val snap = loadSnapshot()
+        val next = listOf(character) + snap.characters.filterNot { it.id == character.id }
+        saveSnapshot(snap.copy(characters = next))
+        return next
+    }
+
+    fun getEnvironments(): List<EnvironmentPreset> = loadSnapshot().environments
+
+    fun upsertEnvironment(env: EnvironmentPreset): List<EnvironmentPreset> {
+        val snap = loadSnapshot()
+        val next = listOf(env) + snap.environments.filterNot { it.id == env.id }
+        saveSnapshot(snap.copy(environments = next))
+        return next
+    }
+
+    fun getProducts(): List<ProductAsset> = loadSnapshot().products
+
+    fun upsertProduct(product: ProductAsset): List<ProductAsset> {
+        val snap = loadSnapshot()
+        val next = listOf(product) + snap.products.filterNot { it.id == product.id }
+        saveSnapshot(snap.copy(products = next))
+        return next
+    }
+
+    fun mediaDir(subFolder: String): File = File(rootDir, subFolder).apply { mkdirs() }
+}

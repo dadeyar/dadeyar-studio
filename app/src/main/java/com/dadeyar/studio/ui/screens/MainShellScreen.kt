@@ -1,0 +1,265 @@
+package com.dadeyar.studio.ui.screens
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.dadeyar.studio.R
+import com.dadeyar.studio.data.AppSettings
+import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.ProjectType
+import com.dadeyar.studio.data.StudioProject
+import com.dadeyar.studio.data.StudioStorage
+import com.dadeyar.studio.network.AiProviderService
+import com.dadeyar.studio.network.VoiceStudioService
+import com.dadeyar.studio.security.LicenseStatus
+
+enum class StudioDestination(val labelFa: String, val icon: ImageVector) {
+    HOME("خانه", Icons.Rounded.Home),
+    COMMERCIAL("تبلیغات", Icons.Rounded.MovieCreation),
+    MOTION("موشن‌گرافیک", Icons.Rounded.AutoAwesome),
+    TOOLS("ابزارها", Icons.Rounded.Build),
+    SETTINGS("تنظیمات", Icons.Rounded.Settings)
+}
+
+@Composable
+fun MainShellScreen(
+    storage: StudioStorage,
+    deviceId: String,
+    licenseStatus: LicenseStatus,
+    aiService: AiProviderService,
+    voiceStudioService: VoiceStudioService
+) {
+    var destination by remember { mutableStateOf(StudioDestination.HOME) }
+    var settings by remember { mutableStateOf(storage.getSettings()) }
+    var projects by remember { mutableStateOf(storage.getProjects()) }
+    var activeProjectId by remember { mutableStateOf(projects.firstOrNull()?.id) }
+
+    val snap = remember(projects, settings) { storage.loadSnapshot() }
+    val activeProject = projects.firstOrNull { it.id == activeProjectId } ?: projects.firstOrNull()
+
+    val onCreateProject: (String, String, ProjectType, AspectRatio) -> Unit = { name, client, type, ratio ->
+        val created = StudioProject(
+            name = name,
+            clientName = client,
+            projectType = type,
+            aspectRatio = ratio,
+            subtitlesEnabled = settings.defaultSubtitlesEnabled,
+            outroBrandName = settings.defaultBrandName,
+            outroBrandHandle = settings.defaultBrandHandle
+        )
+        projects = storage.upsertProject(created)
+        activeProjectId = created.id
+        destination = if (type == ProjectType.COMMERCIAL_AD) {
+            StudioDestination.COMMERCIAL
+        } else {
+            StudioDestination.MOTION
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isTabletWide = maxWidth >= 600.dp
+
+        if (isTabletWide) {
+            // Xiaomi Pad 7 / Tablet wide layout (NavigationRail)
+            Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                ) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        header = {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.splash_brand_logo),
+                                    contentDescription = "داده‌یار استادیو",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text("داده‌یار", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    ) {
+                        StudioDestination.entries.forEach { item ->
+                            NavigationRailItem(
+                                selected = destination == item,
+                                onClick = { destination = item },
+                                icon = { Icon(item.icon, contentDescription = item.labelFa) },
+                                label = { Text(item.labelFa) }
+                            )
+                        }
+                    }
+
+                    VerticalDivider(modifier = Modifier.fillMaxHeight(), color = MaterialTheme.colorScheme.outline)
+
+                    DestinationContent(
+                        destination = destination,
+                        settings = settings,
+                        deviceId = deviceId,
+                        licenseStatus = licenseStatus,
+                        projects = projects,
+                        activeProject = activeProject,
+                        characterCount = snap.characters.size,
+                        environmentCount = snap.environments.size,
+                        productCount = snap.products.size,
+                        aiService = aiService,
+                        voiceStudioService = voiceStudioService,
+                        onCreateProject = onCreateProject,
+                        onOpenProject = { proj ->
+                            activeProjectId = proj.id
+                            destination = if (proj.projectType == ProjectType.COMMERCIAL_AD) {
+                                StudioDestination.COMMERCIAL
+                            } else {
+                                StudioDestination.MOTION
+                            }
+                        },
+                        onDeleteProject = { id -> projects = storage.deleteProject(id) },
+                        onSaveSettings = { next ->
+                            storage.saveSettings(next)
+                            settings = next
+                        },
+                        onNavigate = { destination = it }
+                    )
+                }
+            }
+        } else {
+            // Compact / Phone / Split-Screen layout (Bottom NavigationBar)
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                bottomBar = {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        StudioDestination.entries.forEach { item ->
+                            NavigationBarItem(
+                                selected = destination == item,
+                                onClick = { destination = item },
+                                icon = { Icon(item.icon, contentDescription = item.labelFa) },
+                                label = { Text(item.labelFa, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+            ) { padding ->
+                Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+                    DestinationContent(
+                        destination = destination,
+                        settings = settings,
+                        deviceId = deviceId,
+                        licenseStatus = licenseStatus,
+                        projects = projects,
+                        activeProject = activeProject,
+                        characterCount = snap.characters.size,
+                        environmentCount = snap.environments.size,
+                        productCount = snap.products.size,
+                        aiService = aiService,
+                        voiceStudioService = voiceStudioService,
+                        onCreateProject = onCreateProject,
+                        onOpenProject = { proj ->
+                            activeProjectId = proj.id
+                            destination = if (proj.projectType == ProjectType.COMMERCIAL_AD) {
+                                StudioDestination.COMMERCIAL
+                            } else {
+                                StudioDestination.MOTION
+                            }
+                        },
+                        onDeleteProject = { id -> projects = storage.deleteProject(id) },
+                        onSaveSettings = { next ->
+                            storage.saveSettings(next)
+                            settings = next
+                        },
+                        onNavigate = { destination = it }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DestinationContent(
+    destination: StudioDestination,
+    settings: AppSettings,
+    deviceId: String,
+    licenseStatus: LicenseStatus,
+    projects: List<StudioProject>,
+    activeProject: StudioProject?,
+    characterCount: Int,
+    environmentCount: Int,
+    productCount: Int,
+    aiService: AiProviderService,
+    voiceStudioService: VoiceStudioService,
+    onCreateProject: (String, String, ProjectType, AspectRatio) -> Unit,
+    onOpenProject: (StudioProject) -> Unit,
+    onDeleteProject: (String) -> Unit,
+    onSaveSettings: (AppSettings) -> Unit,
+    onNavigate: (StudioDestination) -> Unit
+) {
+    when (destination) {
+        StudioDestination.HOME -> HomeScreen(
+            settings = settings,
+            licenseStatus = licenseStatus,
+            projects = projects,
+            onCreateProject = onCreateProject,
+            onOpenProject = onOpenProject,
+            onDeleteProject = onDeleteProject,
+            onGoSettings = { onNavigate(StudioDestination.SETTINGS) },
+            onGoTools = { onNavigate(StudioDestination.TOOLS) }
+        )
+        StudioDestination.COMMERCIAL -> CommercialAdWizardPreviewScreen(activeProject = activeProject)
+        StudioDestination.MOTION -> MotionGraphicsPreviewScreen(activeProject = activeProject)
+        StudioDestination.TOOLS -> ToolsHubScreen(
+            characterCount = characterCount,
+            environmentCount = environmentCount,
+            productCount = productCount
+        )
+        StudioDestination.SETTINGS -> SettingsScreen(
+            settings = settings,
+            deviceId = deviceId,
+            licenseStatus = licenseStatus,
+            aiService = aiService,
+            voiceStudioService = voiceStudioService,
+            onSaveSettings = onSaveSettings
+        )
+    }
+}

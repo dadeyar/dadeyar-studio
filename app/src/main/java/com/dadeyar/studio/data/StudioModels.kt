@@ -1,0 +1,186 @@
+package com.dadeyar.studio.data
+
+import kotlinx.serialization.Serializable
+import java.util.UUID
+
+@Serializable
+enum class AiProviderType(val titleFa: String) {
+    GEMINI("گوگل جمنای (Gemini REST)"),
+    OPENAI_COMPATIBLE("سرویس سازگار با OpenAI")
+}
+
+@Serializable
+enum class AspectRatio(val labelFa: String, val width: Int, val height: Int, val promptTag: String) {
+    PORTRAIT_9_16("عمودی ۹:۱۶ (ریلز و استوری)", 1080, 1920, "vertical 9:16"),
+    LANDSCAPE_16_9("افقی ۱۶:۹ (یوتیوب و نمایشگر)", 1920, 1080, "horizontal 16:9 widescreen")
+}
+
+@Serializable
+enum class ProjectType(val titleFa: String, val subtitleFa: String) {
+    COMMERCIAL_AD("ویدئوی تبلیغاتی محصول", "ویزارد گام‌به‌گام + Google Flow + صداگذاری فارسی"),
+    MOTION_GRAPHICS("موشن‌گرافیک هوشمند", "۵۶ قالب انیمیشن + زیرنویس + رندر مستقیم ۶۰ فریم")
+}
+
+@Serializable
+enum class ProjectStage(val titleFa: String) {
+    BRIEF("ثبت بریف"),
+    SCENARIO_READY("سناریو آماده"),
+    FLOW_IN_PROGRESS("در حال ساخت در Flow"),
+    ASSEMBLED("تدوین و آماده تحویل"),
+    PUBLISHED("تحویل / منتشرشده")
+}
+
+@Serializable
+enum class VoiceSource(val titleFa: String) {
+    FLOW_NATIVE("صدای بومی کاراکتر در Google Flow"),
+    VOICE_STUDIO("VoiceStudio (کلون محلی شبکه)"),
+    OMNI_VOICE_ONLINE("OmniVoice کلون رایگان آنلاین"),
+    GEMINI_TTS("Gemini TTS فارسی"),
+    MIC_RECORD("ضبط مستقیم میکروفون"),
+    IMPORTED_FILE("فایل صوتی آماده (MP3/WAV)")
+}
+
+@Serializable
+enum class VoiceGender(val titleFa: String) {
+    FEMALE("خانم"),
+    MALE("آقا")
+}
+
+@Serializable
+enum class GeminiVoice(val apiName: String, val titleFa: String, val gender: VoiceGender) {
+    DESPINA("Despina", "دسپینا (گرم و نرم تبلیغاتی)", VoiceGender.FEMALE),
+    AOEDE("Aoede", "آئوده (پرانرژی و شفاف)", VoiceGender.FEMALE),
+    KORE("Kore", "کوره (ملایم و صمیمی)", VoiceGender.FEMALE),
+    PUCK("Puck", "پاک (جوان و پویا)", VoiceGender.MALE),
+    CHARON("Charon", "کارون (بم و مستند)", VoiceGender.MALE),
+    ORION("Orion", "اوریون (رسمی و مقتدر)", VoiceGender.MALE)
+}
+
+@Serializable
+enum class VoiceMood(val titleFa: String, val ttsTag: String) {
+    LUXURY("لوکس و آرام", "warm luxury commercial tone"),
+    EXCITED("پرانرژی و فروشنده", "energetic upbeat persuasive tone"),
+    FRIENDLY("صمیمی و محاوره‌ای", "friendly conversational warm tone"),
+    OFFICIAL("رسمی و معتبر", "calm authoritative narrator tone")
+}
+
+@Serializable
+enum class VoiceSpeed(val titleFa: String, val multiplier: Float, val ttsTag: String) {
+    SLOW("کمی آرام", 0.90f, "slightly slow clear pace"),
+    NORMAL("طبیعی", 1.0f, "natural pace"),
+    FAST("پویا و تند", 1.12f, "brisk dynamic pace")
+}
+
+@Serializable
+data class VoiceConfig(
+    val source: VoiceSource = VoiceSource.FLOW_NATIVE,
+    val geminiVoice: GeminiVoice = GeminiVoice.DESPINA,
+    val mood: VoiceMood = VoiceMood.LUXURY,
+    val speed: VoiceSpeed = VoiceSpeed.NORMAL,
+    val voiceStudioVoiceId: String = "",
+    val voiceStudioVoiceName: String = "",
+    val refCloneAudioPath: String = "",
+    val refCloneText: String = ""
+)
+
+@Serializable
+data class VoiceStudioVoice(
+    val id: String,
+    val name: String,
+    val language: String = "fa"
+)
+
+@Serializable
+data class CharacterPreset(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val gender: VoiceGender = VoiceGender.FEMALE,
+    val appearanceSummaryFa: String = "",
+    val flowPromptEn: String = "",
+    val portraitImagePath: String = "",
+    val bodyImagePath: String = "",
+    val assignedFlowVoice: String = "Despina",
+    val sourceTag: String = "دستی" // دستی | پرسشنامه | الگو از ویدئو
+)
+
+@Serializable
+data class EnvironmentPreset(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val descriptionFa: String = "",
+    val flowPromptEn: String = "",
+    val mediaPath: String = "",
+    val isVideoBackground: Boolean = false,
+    val sourceTag: String = "کسب‌وکار" // کسب‌وکار | الگو از ویدئو
+)
+
+@Serializable
+data class ProductAsset(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val rawPhotoPaths: List<String> = emptyList(),
+    val enhancedPhotoPath: String = "",
+    val flowStudioPromptEn: String = ""
+)
+
+@Serializable
+data class SceneItem(
+    val id: String = UUID.randomUUID().toString(),
+    val orderIndex: Int = 0,
+    val title: String = "سکانس",
+    val durationSec: Int = 8,
+    val hasAction: Boolean = false,
+    val dialogueFaDiacritized: String = "",
+    val visualActionEn: String = "",
+    val flowShotPromptEn: String = "",
+    val characterId: String? = null,
+    val environmentId: String? = null,
+    val productPlacementScale: Float = 0.45f,
+    val productPlacementX: Float = 0.5f,
+    val productPlacementY: Float = 0.5f,
+    val voiceConfig: VoiceConfig = VoiceConfig(),
+    val renderedClipPath: String = "",
+    val narrationAudioPath: String = "",
+    val isCompletedInFlow: Boolean = false
+)
+
+@Serializable
+data class StudioProject(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val clientName: String = "",
+    val projectType: ProjectType = ProjectType.COMMERCIAL_AD,
+    val aspectRatio: AspectRatio = AspectRatio.PORTRAIT_9_16,
+    val targetDurationSec: Int = 48,
+    val stage: ProjectStage = ProjectStage.BRIEF,
+    val subtitlesEnabled: Boolean = true,
+    val characterId: String? = null,
+    val environmentId: String? = null,
+    val productId: String? = null,
+    val scenes: List<SceneItem> = emptyList(),
+    val introEnabled: Boolean = false,
+    val introTextFa: String = "",
+    val ctaKeywordOrPhone: String = "",
+    val ctaMessageFa: String = "",
+    val outroBrandName: String = "",
+    val outroBrandHandle: String = "",
+    val outroLogoPath: String = "",
+    val finalOutputPath: String = "",
+    val updatedAtEpochSec: Long = System.currentTimeMillis() / 1000L
+)
+
+@Serializable
+data class AppSettings(
+    val aiProviderType: AiProviderType = AiProviderType.GEMINI,
+    val aiApiKey: String = "",
+    val aiModelName: String = "gemini-4-hydrogen",
+    val aiCustomBaseUrl: String = "",
+    val voiceStudioUrl: String = "http://192.168.1.100:3900",
+    val voiceStudioApiKey: String = "",
+    val omniVoiceSpaceUrl: String = "https://debpalash-omnivoice.hf.space",
+    val defaultAspectRatio: AspectRatio = AspectRatio.PORTRAIT_9_16,
+    val defaultSubtitlesEnabled: Boolean = true,
+    val defaultBrandName: String = "dadeyar solutions co",
+    val defaultBrandHandle: String = "@dadeyar.solutions",
+    val defaultBrandLogoPath: String = ""
+)

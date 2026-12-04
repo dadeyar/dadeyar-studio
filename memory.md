@@ -1,0 +1,26 @@
+# Memory — Dadeyar Studio (`داده‌یار استادیو`)
+
+## 1. هویت پروژه و مسیرها
+- **اپ اصلی:** `Dadeyar Studio` (`داده‌یار استادیو`) — `com.dadeyar.studio` — مسیر: `C:\Users\Ehsan\Desktop\video-generator`
+- **اپ آتنتیکیتور:** `Dadeyar Authenticator` (`داده‌یار آتنتیکیتور`) — `com.dadeyar.authenticator` — مسیر: `C:\Users\Ehsan\Desktop\dadeyar-authenticator\android`
+- **مخزن Git:** `https://github.com/dadeyar/dadeyar-studio.git` (کامیت محلی در هر تغییر؛ `push` فقط پس از تکمیل نهایی محصول)
+- **تبلت هدف:** `Xiaomi Pad 7` (`8/256`, `Snapdragon 7+ Gen 3`, Android 15) + ریسپانسیو برای سایر تبلت‌ها و گوشی‌ها
+- **ابزار بیلد:** `JAVA_HOME=F:\AndroidToolchain\jdk-17`, `ANDROID_HOME=F:\AndroidToolchain\sdk`, `GRADLE_USER_HOME=F:\AndroidToolchain\gradle-home`
+- **لوگو و اسپلش:** تصویر `splash_brand_logo.jpg` (`DY dadeyar solutions co`) کپی‌شده از `MotionStudio`
+
+## 2. قرارداد فنی کلیدی
+- **لایسنس آفلاین:** پروتکل `HMAC-SHA256` (`WINDOW_SECONDS = 300`, `MASTER_SECRET` مشترک)، فرمت کد `PN-XXXX-XXXX` (`P` = `1:1mo, 2:3mo, 3:1yr, 4:lifetime`، `N` = `1..9`)، قفل روی `Device ID` هشت‌کاراکتری (`XXXX-XXXX`)، ثبت `used_code_hashes` برای یک‌بارمصرف بودن و بررسی بازگردانی ساعت.
+- **API هوش مصنوعی:** مدل پیش‌فرض `gemini-4-hydrogen` + امکان تغییر آزادانه کلید، مدل و Base URL (`Gemini REST` و `OpenAI-Compatible`).
+- **صدا:** ترکیب صدای بومی Flow + `VoiceStudio` (پورت `3900`) + `OmniVoice` آنلاین + `Gemini TTS` + میکروفون + فایل صوتی.
+- **قوانین کشف‌شده از تست Flow (عطر Blue Lady / کاراکتر sara):**
+  1. ثبات چهره با `Characters` (`Portrait + Body + Voice`).
+  2. استودیویی شدن محصول با ۱–۳ زاویه عکس خانگی.
+  3. شات ۸ثانیه‌ای با حرکت: `۶–۸ کلمه`؛ شات تمام‌صحبت: `۱۲–۱۵ کلمه`.
+  4. اعراب کامل فارسی + استفاده از `یِک + اسمِ + صفت` به‌جای «اسم+ی+صفت».
+  5. در نمای دور `16:9` برای حفظ دقیق لیبل، شات پایانی با عکس استودیویی محصول باشد.
+
+## 3. وضعیت فازها
+- [x] **فاز ۱ (تکمیل و تاییدشده):** مستندسازی، Git، `Dadeyar Authenticator` (`DadeyarAuthenticator.apk` — ۶/۶ تست واحد پاس)، هسته `Dadeyar Studio` (`DadeyarStudio.apk` — ۵/۵ تست واحد پاس؛ قفل فعال‌سازی یک‌بارمصرف + تنظیمات API/VoiceStudio + UI ریسپانسیو + لوگوی برند و اسپلش) + گراف `graphify` (`416 nodes, 1002 edges, 23 communities`)
+- [ ] **فاز ۲ (آماده شروع):** استودیوهای مستقل (`STT`, `Voice Clone`, `Auto-Dub`, `Character/Environment/Product Studios`, تحلیل ویدئوی نمونه, `ML Kit Subject Segmentation`)
+- [ ] **فاز ۳:** ویزارد گام‌به‌گام تبلیغات (`Next/Prev`, کارت Flow) + موتور سناریو/اعراب + ادغام سخت‌افزاری `Media3 Transformer` (`9:16` و `16:9`) + زیرنویس مینیمال
+- [ ] **فاز ۴:** انتقال ۵۶ قالب موشن‌گرافیک، تقویم شمسی و انتشار اینستاگرام + تست جامع + `git push` نهایی

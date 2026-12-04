@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.DadeyarStudio" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#070C1B</item>
+        <item name="android:navigationBarColor">#070C1B</item>
+        <item name="android:windowBackground">#070C1B</item>
+    </style>
+</resources>
