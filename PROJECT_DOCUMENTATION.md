@@ -11,7 +11,7 @@
 | `[1]` | معماری کلان، دستگاه هدف (`Xiaomi Pad 7`) و پشته فنی | فعال (فاز ۱) |
 | `[2]` | سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator` | تکمیل‌شده (فاز ۱) |
 | `[3]` | هسته `Dadeyar Studio`، مدل‌های داده، تنظیمات API و موتورهای صوتی | تکمیل‌شده (فاز ۱) |
-| `[4]` | استودیوهای مستقل (STT، کلون صدا، Auto-Dub، کتابخانه‌ها، ML Kit) | برنامه‌ریزی‌شده (فاز ۲) |
+| `[4]` | استودیوهای مستقل (STT، کلون صدا HF، Auto-Dub، کاراکتر، محیط ML Kit، محصول) | تکمیل‌شده (فاز ۲) |
 | `[5]` | استودیوی تبلیغاتی گام‌به‌گام (Guided Wizard + Media3 Transformer) | برنامه‌ریزی‌شده (فاز ۳) |
 | `[6]` | استودیوی موشن‌گرافیک (۵۶ قالب + تقویم شمسی + انتشار اینستاگرام) | برنامه‌ریزی‌شده (فاز ۴) |
 | `[7]` | قوانین طلایی Google Flow و محدودیت‌های شناخته‌شده | فعال |
@@ -79,12 +79,19 @@
 
 ---
 
-## [4] استودیوهای مستقل (فاز ۲ — برنامه‌ریزی‌شده)
-- استودیوی تبدیل صدا به متن (`SpeechToTextScreen` + `SpeechToTextEngine`)
-- استودیوی کلون صدا (`VoiceCloneScreen` با حالت متن-به-صدا و صدا-به-صدا)
-- استودیوی دوبله ویدئو (`AutoDubScreen` + `AutoDubPipeline`)
-- استودیوی کاراکتر (`CharacterStudioScreen`)، محیط (`EnvironmentStudioScreen`) و ارتقای محصول (`ProductStudioScreen` + `SubjectSegmenter` با ML Kit)
-- تحلیل ویدئوی نمونه برای استخراج الگوهای محیطی و کاراکتری
+## [4] استودیوهای مستقل (فاز ۲ — تکمیل‌شده)
+
+### [4.1] موتور کلون صدا بدون سرور روی تبلت (`HuggingFace OmniVoice`)
+- موتور پیش‌فرض کلون صدا در کل اپلیکیشن **`https://k2-fsa-omnivoice.hf.space`** (`OmniVoiceSpaceService`) است که مستقیم روی تبلت اجرا می‌شود و هیچ سروری نیاز ندارد. سرور محلی `VoiceStudio` (پورت `3900`) به صورت اختیاری در بخش تنظیمات باقی مانده است.
+
+### [4.2] ماژول‌های جدید فاز ۲ (`engine/`, `network/`, `ui/screens/tools/`)
+- `engine/VoiceRecorder.kt`: ضبط مستقیم میکروفون (`44.1kHz mono PCM WAV` با نمایش سطح صدا) و پخش پیش‌نمایش صوت (`PreviewAudioPlayer`).
+- `engine/VideoAnalyzer.kt`: استخراج ۴ فریم کلیدی از ویدئو با تامبنیل JPEG، اندازه‌گیری مدت ویدئو، برش نمونه صدای گوینده (`trimWavFile`) برای Auto-Dub و تبدیل به WAV کم‌حجم `16kHz` برای آپلود سریع به AI.
+- `engine/ProductImageEnhancer.kt`: ارتقای آفلاین تصویر محصول (نور، کنتراست، گرما، اشباع و وینیت)، ذخیره در گالری (`Pictures/DadeyarStudio`) و تولید پرامپت استودیویی چندزاویه‌ای Google Flow (`buildFlowProductStudioPrompt`).
+- `engine/SubjectCompositor.kt`: جداسازی آفلاین سوژه انسانی با **Google ML Kit Selfie Segmentation** (`com.google.mlkit:segmentation-selfie:16.0.0-beta6`) و ترکیب روی عکس محیط با کنترل موقعیت X/Y، مقیاس و چرخش پرسپکتیو (`android.graphics.Camera`).
+- `engine/DubTrackAssembler.kt` و `engine/VideoAudioMuxer.kt`: زمان‌بندی بدون تداخل قطعات دوبله، میکس `Auto-Ducking` (کاهش صدای محیط اصلی به `۱۴٪` هنگام گفتار)، انکود سخت‌افزاری AAC و ترکیب بدون انکود مجدد ویدئو (`MediaExtractor` + `MediaMuxer`) با ذخیره در گالری (`Movies/DadeyarStudio`).
+- `network/StudioAiWorkflows.kt`: اعراب‌گذاری فارسی با قانون `یِک + اسمِ + صفت`، تبدیل صدا به متن، ترجمه زمان‌بندی‌شده برای دوبله، تحلیل چندفریمی کاراکتر و محیط از ویدئوی نمونه و تولید پرامپت پرتره/بدن.
+- `ui/screens/tools/`: صفحات تعاملی کامل `SpeechToTextScreen.kt`، `VoiceCloneScreen.kt`، `AutoDubScreen.kt`، `CharacterStudioScreen.kt`، `EnvironmentStudioScreen.kt` و `ProductStudioScreen.kt` متصل از `ToolsHubScreen.kt`.
 
 ---
 
@@ -127,11 +134,15 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
   `cd C:\Users\Ehsan\Desktop\video-generator; .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon`
 
 ### [8.3] بروزرسانی گراف دانش (`graphify`)
-گراف دانش پروژه با دستور `graphify` در پوشه‌ی `graphify-out/` تولید شده است (**۴۱۶ گره، ۱۰۰۲ یال و ۲۳ اجتماع بدون چرخه‌ی وابستگی** در گزارش `graphify-out/GRAPH_REPORT.md` به همراه فایل تعاملی `graphify-out/graph.html` و داده‌ی `graphify-out/graph.json`). پس از هر تغییر در کد یا مستندات، گراف به‌صورت افزایشی (`--update`) بروزرسانی می‌شود تا ایجنت‌ها با کمترین مصرف توکن ساختار کد را بخوانند.
+گراف دانش پروژه در پوشه‌ی `graphify-out/` در هر تغییر کد بروزرسانی می‌شود؛ وضعیت فعلی پس از فاز ۲: **۶۰۰ گره، ۱۸۹۲ یال و ۲۱ اجتماع در ۴۴ فایل** (گزارش در `graphify-out/GRAPH_REPORT.md`، نمای تعاملی در `graphify-out/graph.html` و داده‌ی خام در `graphify-out/graph.json`).
 
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v0.2.0-phase2 (2026-12-04):**
+  - انتقال موتور پیش‌فرض کلون صدا به **`https://k2-fsa-omnivoice.hf.space`** (اجرای مستقیم از تبلت بدون سرور).
+  - پیاده‌سازی کامل ۶ استودیوی مستقل فاز ۲: تبدیل صدا به متن (`STT`)، کلون صدا (متن و صدا-به-صدا)، دوبله‌ی ویدئو (`Auto-Dub` با `Auto-Ducking` و Mux سخت‌افزاری)، استودیوی کاراکتر + الگو از ویدئو، استودیوی محیط + جداسازی سوژه با `ML Kit`، و استودیوی ارتقای سینمایی محصول.
+  - تست و بیلد **`DadeyarStudio.apk`** (`140,391,055` بایت، **۱۰/۱۰ تست واحد پاس‌شده** در `DadeyarStudioCoreTests` + `Phase2EnginesTests`) و بروزرسانی `graphify`.
 - **v0.1.0-phase1 (2026-12-04):**
   - راه‌اندازی Git محلی با ریموت `https://github.com/dadeyar/dadeyar-studio.git` (بدون push تا اتمام محصول)، ایجاد `DESIGN_SPEC.md`، `PROJECT_DOCUMENTATION.md` و `memory.md`.
   - ساخت کامل و تایید **`Dadeyar Authenticator`** (`C:\Users\Ehsan\Desktop\dadeyar-authenticator\android\DadeyarAuthenticator.apk` — `55,498,066` بایت، **۶/۶ تست واحد پاس‌شده** در `LicenseCryptoTest`).

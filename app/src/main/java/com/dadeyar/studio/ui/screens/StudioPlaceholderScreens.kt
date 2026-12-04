@@ -14,8 +14,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material3.AssistChip
@@ -109,7 +109,7 @@ fun CommercialAdWizardPreviewScreen(
                         enabled = currentStep > 0,
                         onClick = { if (currentStep > 0) currentStep-- }
                     ) {
-                        Icon(Icons.Rounded.ArrowForward, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text("مرحله قبل")
                     }
@@ -119,7 +119,7 @@ fun CommercialAdWizardPreviewScreen(
                     ) {
                         Text("مرحله بعد")
                         Spacer(Modifier.width(6.dp))
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
                     }
                 }
             }

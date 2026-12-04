@@ -78,6 +78,16 @@ class AiProviderService {
         prompt: String,
         mimeType: String,
         base64Data: String
+    ): Result<String> = generateMultimodalParts(
+        settings = settings,
+        prompt = prompt,
+        mediaParts = listOf(mimeType to base64Data)
+    )
+
+    suspend fun generateMultimodalParts(
+        settings: AppSettings,
+        prompt: String,
+        mediaParts: List<Pair<String, String>>
     ): Result<String> = withContext(Dispatchers.IO) {
         val cleanKey = settings.aiApiKey.trim()
         if (cleanKey.isBlank()) {
@@ -90,15 +100,15 @@ class AiProviderService {
                 apiKey = cleanKey,
                 model = model,
                 customBaseUrl = settings.aiCustomBaseUrl,
-                payload = buildGeminiMultimodalPayload(prompt, mimeType, base64Data)
+                payload = buildGeminiMultiPartsPayload(prompt, mediaParts)
             )
             AiProviderType.OPENAI_COMPATIBLE -> {
-                if (mimeType.startsWith("image/")) {
+                if (mediaParts.all { it.first.startsWith("image/") }) {
                     callOpenAiCompatible(
                         apiKey = cleanKey,
                         model = model,
                         customBaseUrl = settings.aiCustomBaseUrl,
-                        payload = buildOpenAiImagePayload(model, prompt, mimeType, base64Data)
+                        payload = buildOpenAiMultiImagesPayload(model, prompt, mediaParts)
                     )
                 } else {
                     Result.failure(
@@ -188,17 +198,43 @@ class AiProviderService {
         }
 
         fun buildGeminiMultimodalPayload(prompt: String, mimeType: String, base64Data: String): String =
-            """
+            buildGeminiMultiPartsPayload(prompt, listOf(mimeType to base64Data))
+
+        fun buildGeminiMultiPartsPayload(prompt: String, mediaParts: List<Pair<String, String>>): String {
+            val inlineJson = mediaParts.joinToString(",\n") { (mime, b64) ->
+                """{"inlineData": {"mimeType": ${jsonEscape(mime)}, "data": ${jsonEscape(b64)}}}"""
+            }
+            val partsJoined = if (inlineJson.isNotBlank()) {
+                """{"text": ${jsonEscape(prompt)}}, $inlineJson"""
+            } else {
+                """{"text": ${jsonEscape(prompt)}}"""
+            }
+            return """
                 {
                   "contents": [{
                     "role": "user",
-                    "parts": [
-                      {"text": ${jsonEscape(prompt)}},
-                      {"inlineData": {"mimeType": ${jsonEscape(mimeType)}, "data": ${jsonEscape(base64Data)}}}
-                    ]
+                    "parts": [$partsJoined]
                   }]
                 }
             """.trimIndent()
+        }
+
+        fun buildOpenAiMultiImagesPayload(model: String, prompt: String, imageParts: List<Pair<String, String>>): String {
+            val imgs = imageParts.joinToString(", ") { (mime, b64) ->
+                """{"type": "image_url", "image_url": {"url": "data:$mime;base64,$b64"}}"""
+            }
+            val content = if (imgs.isNotBlank()) {
+                """{"type": "text", "text": ${jsonEscape(prompt)}}, $imgs"""
+            } else {
+                """{"type": "text", "text": ${jsonEscape(prompt)}}"""
+            }
+            return """
+                {
+                  "model": ${jsonEscape(model)},
+                  "messages": [{"role": "user", "content": [$content]}]
+                }
+            """.trimIndent()
+        }
 
         fun buildOpenAiPayload(model: String, systemPrompt: String, userPrompt: String): String {
             val sysMsg = if (systemPrompt.isNotBlank()) {

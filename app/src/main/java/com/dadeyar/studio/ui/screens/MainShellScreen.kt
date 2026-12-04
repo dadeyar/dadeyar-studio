@@ -45,6 +45,8 @@ import com.dadeyar.studio.data.ProjectType
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.network.AiProviderService
+import com.dadeyar.studio.network.GeminiTtsService
+import com.dadeyar.studio.network.OmniVoiceSpaceService
 import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.security.LicenseStatus
 
@@ -62,14 +64,18 @@ fun MainShellScreen(
     deviceId: String,
     licenseStatus: LicenseStatus,
     aiService: AiProviderService,
-    voiceStudioService: VoiceStudioService
+    voiceStudioService: VoiceStudioService,
+    omniVoiceService: OmniVoiceSpaceService,
+    geminiTtsService: GeminiTtsService
 ) {
     var destination by remember { mutableStateOf(StudioDestination.HOME) }
     var settings by remember { mutableStateOf(storage.getSettings()) }
     var projects by remember { mutableStateOf(storage.getProjects()) }
+    var characters by remember { mutableStateOf(storage.getCharacters()) }
+    var environments by remember { mutableStateOf(storage.getEnvironments()) }
+    var products by remember { mutableStateOf(storage.getProducts()) }
     var activeProjectId by remember { mutableStateOf(projects.firstOrNull()?.id) }
 
-    val snap = remember(projects, settings) { storage.loadSnapshot() }
     val activeProject = projects.firstOrNull { it.id == activeProjectId } ?: projects.firstOrNull()
 
     val onCreateProject: (String, String, ProjectType, AspectRatio) -> Unit = { name, client, type, ratio ->
@@ -136,16 +142,19 @@ fun MainShellScreen(
 
                     DestinationContent(
                         destination = destination,
+                        storage = storage,
                         settings = settings,
                         deviceId = deviceId,
                         licenseStatus = licenseStatus,
                         projects = projects,
                         activeProject = activeProject,
-                        characterCount = snap.characters.size,
-                        environmentCount = snap.environments.size,
-                        productCount = snap.products.size,
+                        characters = characters,
+                        environments = environments,
+                        products = products,
                         aiService = aiService,
                         voiceStudioService = voiceStudioService,
+                        omniVoiceService = omniVoiceService,
+                        geminiTtsService = geminiTtsService,
                         onCreateProject = onCreateProject,
                         onOpenProject = { proj ->
                             activeProjectId = proj.id
@@ -156,6 +165,10 @@ fun MainShellScreen(
                             }
                         },
                         onDeleteProject = { id -> projects = storage.deleteProject(id) },
+                        onProjectsChanged = { projects = it },
+                        onCharactersChanged = { characters = it },
+                        onEnvironmentsChanged = { environments = it },
+                        onProductsChanged = { products = it },
                         onSaveSettings = { next ->
                             storage.saveSettings(next)
                             settings = next
@@ -184,16 +197,19 @@ fun MainShellScreen(
                 Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                     DestinationContent(
                         destination = destination,
+                        storage = storage,
                         settings = settings,
                         deviceId = deviceId,
                         licenseStatus = licenseStatus,
                         projects = projects,
                         activeProject = activeProject,
-                        characterCount = snap.characters.size,
-                        environmentCount = snap.environments.size,
-                        productCount = snap.products.size,
+                        characters = characters,
+                        environments = environments,
+                        products = products,
                         aiService = aiService,
                         voiceStudioService = voiceStudioService,
+                        omniVoiceService = omniVoiceService,
+                        geminiTtsService = geminiTtsService,
                         onCreateProject = onCreateProject,
                         onOpenProject = { proj ->
                             activeProjectId = proj.id
@@ -204,6 +220,10 @@ fun MainShellScreen(
                             }
                         },
                         onDeleteProject = { id -> projects = storage.deleteProject(id) },
+                        onProjectsChanged = { projects = it },
+                        onCharactersChanged = { characters = it },
+                        onEnvironmentsChanged = { environments = it },
+                        onProductsChanged = { products = it },
                         onSaveSettings = { next ->
                             storage.saveSettings(next)
                             settings = next
@@ -219,19 +239,26 @@ fun MainShellScreen(
 @Composable
 private fun DestinationContent(
     destination: StudioDestination,
+    storage: StudioStorage,
     settings: AppSettings,
     deviceId: String,
     licenseStatus: LicenseStatus,
     projects: List<StudioProject>,
     activeProject: StudioProject?,
-    characterCount: Int,
-    environmentCount: Int,
-    productCount: Int,
+    characters: List<com.dadeyar.studio.data.CharacterPreset>,
+    environments: List<com.dadeyar.studio.data.EnvironmentPreset>,
+    products: List<com.dadeyar.studio.data.ProductAsset>,
     aiService: AiProviderService,
     voiceStudioService: VoiceStudioService,
+    omniVoiceService: OmniVoiceSpaceService,
+    geminiTtsService: GeminiTtsService,
     onCreateProject: (String, String, ProjectType, AspectRatio) -> Unit,
     onOpenProject: (StudioProject) -> Unit,
     onDeleteProject: (String) -> Unit,
+    onProjectsChanged: (List<StudioProject>) -> Unit,
+    onCharactersChanged: (List<com.dadeyar.studio.data.CharacterPreset>) -> Unit,
+    onEnvironmentsChanged: (List<com.dadeyar.studio.data.EnvironmentPreset>) -> Unit,
+    onProductsChanged: (List<com.dadeyar.studio.data.ProductAsset>) -> Unit,
     onSaveSettings: (AppSettings) -> Unit,
     onNavigate: (StudioDestination) -> Unit
 ) {
@@ -249,9 +276,20 @@ private fun DestinationContent(
         StudioDestination.COMMERCIAL -> CommercialAdWizardPreviewScreen(activeProject = activeProject)
         StudioDestination.MOTION -> MotionGraphicsPreviewScreen(activeProject = activeProject)
         StudioDestination.TOOLS -> ToolsHubScreen(
-            characterCount = characterCount,
-            environmentCount = environmentCount,
-            productCount = productCount
+            storage = storage,
+            settings = settings,
+            projects = projects,
+            characters = characters,
+            environments = environments,
+            products = products,
+            aiService = aiService,
+            voiceStudioService = voiceStudioService,
+            omniVoiceService = omniVoiceService,
+            geminiTtsService = geminiTtsService,
+            onProjectsChanged = onProjectsChanged,
+            onCharactersChanged = onCharactersChanged,
+            onEnvironmentsChanged = onEnvironmentsChanged,
+            onProductsChanged = onProductsChanged
         )
         StudioDestination.SETTINGS -> SettingsScreen(
             settings = settings,

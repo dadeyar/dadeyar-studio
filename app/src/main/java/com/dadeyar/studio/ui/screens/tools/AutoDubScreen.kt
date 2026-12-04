@@ -1,0 +1,405 @@
+package com.dadeyar.studio.ui.screens.tools
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.dadeyar.studio.data.AppSettings
+import com.dadeyar.studio.data.DubSegment
+import com.dadeyar.studio.data.DubTargetLanguage
+import com.dadeyar.studio.data.GeminiVoice
+import com.dadeyar.studio.data.StudioStorage
+import com.dadeyar.studio.data.VoiceConfig
+import com.dadeyar.studio.engine.AudioDecoder
+import com.dadeyar.studio.engine.DubTrackAssembler
+import com.dadeyar.studio.engine.VideoAnalyzer
+import com.dadeyar.studio.engine.VideoAudioMuxer
+import com.dadeyar.studio.engine.WavUtils
+import com.dadeyar.studio.network.GeminiTtsService
+import com.dadeyar.studio.network.OmniVoiceSpaceService
+import com.dadeyar.studio.network.StudioAiWorkflows
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+private enum class DubVoiceMode(val titleFa: String) {
+    CLONE_ORIGINAL("کلون صدای گوینده اصلی ویدئو (HuggingFace OmniVoice)"),
+    CLONE_CUSTOM("کلون با فایل صدای دلخواه (HuggingFace OmniVoice)"),
+    GEMINI_TTS("گوینده آماده Gemini TTS")
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AutoDubScreen(
+    settings: AppSettings,
+    storage: StudioStorage,
+    workflows: StudioAiWorkflows,
+    omniVoiceService: OmniVoiceSpaceService,
+    geminiTtsService: GeminiTtsService,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+
+    var sourceVideoUri by remember { mutableStateOf<Uri?>(null) }
+    var originalAudioWav by remember { mutableStateOf<File?>(null) }
+    var videoDurationSec by remember { mutableFloatStateOf(0f) }
+
+    var targetLang by remember { mutableStateOf(DubTargetLanguage.PERSIAN) }
+    var voiceMode by remember { mutableStateOf(DubVoiceMode.CLONE_ORIGINAL) }
+    var selectedGeminiVoice by remember { mutableStateOf(GeminiVoice.DESPINA) }
+    var customRefWav by remember { mutableStateOf<File?>(null) }
+    var keepAmbientBed by remember { mutableStateOf(true) }
+
+    var segments by remember { mutableStateOf<List<DubSegment>>(emptyList()) }
+    var isBusy by remember { mutableStateOf(false) }
+    var progressRatio by remember { mutableFloatStateOf(0f) }
+    var progressMessage by remember { mutableStateOf<String?>(null) }
+    var outputMp4File by remember { mutableStateOf<File?>(null) }
+
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isBusy = true
+            progressMessage = "در حال استخراج صوت ویدئو..."
+            sourceVideoUri = uri
+            outputMp4File = null
+            segments = emptyList()
+            val dur = VideoAnalyzer.getVideoDurationSec(context, uri)
+            videoDurationSec = dur
+            val outWav = File(storage.mediaDir("autodub"), "orig_${System.currentTimeMillis()}.wav")
+            val decRes = AudioDecoder.decodeUriToMono44100Wav(context, uri, outWav)
+            isBusy = false
+            progressMessage = null
+            decRes.onSuccess { audioDur ->
+                originalAudioWav = outWav
+                if (videoDurationSec <= 0f) videoDurationSec = audioDur
+            }.onFailure { err ->
+                snackbar.showSnackbar(err.localizedMessage ?: "خطا در استخراج صوت ویدئو")
+            }
+        }
+    }
+
+    val refAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val out = File(storage.mediaDir("autodub"), "custom_ref_${System.currentTimeMillis()}.wav")
+            val res = AudioDecoder.decodeUriToMono44100Wav(context, uri, out)
+            res.onSuccess {
+                customRefWav = out
+                snackbar.showSnackbar("نمونه صدای گوینده آماده شد.")
+            }.onFailure {
+                snackbar.showSnackbar(it.localizedMessage ?: "خطا در خواندن فایل صدا")
+            }
+        }
+    }
+
+    ToolStudioScaffold(
+        title = "استودیوی دوبله‌ی ویدئو (Auto-Dub)",
+        subtitle = "دوبله هوشمند ویدئو از هر زبان به زبان دلخواه با حفظ صدای محیط (مشابه AutoDub)",
+        snackbarHostState = snackbar,
+        onBack = onBack
+    ) {
+        // Step 1: Video & Settings
+        ToolSectionCard {
+            Text("۱. انتخاب ویدئو و تنظیمات دوبله", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(enabled = !isBusy, onClick = { videoPicker.launch(arrayOf("video/*")) }) {
+                    Icon(Icons.Rounded.Movie, contentDescription = null, tint = Color.Black)
+                    Spacer(Modifier.width(6.dp))
+                    Text("انتخاب ویدئو برای دوبله", color = Color.Black)
+                }
+                if (sourceVideoUri != null) {
+                    Text("مدت ویدئو: ${"%.1f".format(videoDurationSec)} ثانیه ✅", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+
+            Text("زبان مقصد دوبله:", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DubTargetLanguage.entries.forEach { lang ->
+                    FilterChip(
+                        selected = targetLang == lang,
+                        onClick = { targetLang = lang },
+                        label = { Text(lang.titleFa) }
+                    )
+                }
+            }
+
+            Text("موتور صدای دوبله:", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DubVoiceMode.entries.forEach { m ->
+                    FilterChip(
+                        selected = voiceMode == m,
+                        onClick = { voiceMode = m },
+                        label = { Text(m.titleFa) }
+                    )
+                }
+            }
+
+            if (voiceMode == DubVoiceMode.CLONE_CUSTOM) {
+                OutlinedButton(onClick = { refAudioPicker.launch(arrayOf("audio/*")) }) {
+                    Icon(Icons.Rounded.AudioFile, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (customRefWav == null) "انتخاب فایل نمونه صدای دلخواه" else "فایل نمونه انتخاب شد ✅")
+                }
+            } else if (voiceMode == DubVoiceMode.GEMINI_TTS) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GeminiVoice.entries.forEach { gv ->
+                        FilterChip(
+                            selected = selectedGeminiVoice == gv,
+                            onClick = { selectedGeminiVoice = gv },
+                            label = { Text(gv.titleFa) }
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("حفظ صدای محیط اصلی (Auto-Ducking ۱۵٪)", style = MaterialTheme.typography.bodyLarge)
+                    Text("هنگام صحبت گوینده دوبله، صدای موسیقی/محیط اصلی به ۱۵٪ کاهش می‌یابد.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = keepAmbientBed, onCheckedChange = { keepAmbientBed = it })
+            }
+
+            Button(
+                enabled = originalAudioWav != null && !isBusy,
+                onClick = {
+                    val orig = originalAudioWav ?: return@Button
+                    scope.launch {
+                        isBusy = true
+                        progressRatio = 0.2f
+                        progressMessage = "در حال استخراج گفتار و ترجمه زمان‌بندی‌شده..."
+                        val compact = File(storage.mediaDir("autodub"), "dub16k_${System.currentTimeMillis()}.wav")
+                        withContext(Dispatchers.IO) { VideoAnalyzer.downsampleWavTo16k(orig, compact) }
+                        val res = workflows.transcribeAndTranslateForDubbing(settings, compact, targetLang)
+                        compact.delete()
+                        isBusy = false
+                        progressMessage = null
+                        progressRatio = 0f
+                        res.onSuccess { list ->
+                            segments = list
+                            snackbar.showSnackbar("${list.size} بخش گفتار شناسایی و ترجمه شد ✅")
+                        }.onFailure { err ->
+                            snackbar.showSnackbar(err.localizedMessage ?: "خطا در استخراج دیالوگ")
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Translate, contentDescription = null, tint = Color.Black)
+                Spacer(Modifier.width(6.dp))
+                Text("مرحله ۱: استخراج گفتار و ترجمه زمان‌بندی‌شده", color = Color.Black)
+            }
+        }
+
+        if (isBusy && progressMessage != null) {
+            ToolSectionCard(accent = MaterialTheme.colorScheme.primary) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(progressMessage!!, style = MaterialTheme.typography.bodyLarge)
+                }
+                if (progressRatio > 0f) {
+                    LinearProgressIndicator(progress = { progressRatio }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+
+        // Step 2: Editable Timed Segments + Render
+        if (segments.isNotEmpty()) {
+            ToolSectionCard {
+                Text("۲. ویرایش ترجمه بخش‌ها و تولید ویدئوی دوبله‌شده", style = MaterialTheme.typography.titleMedium)
+                segments.forEachIndexed { idx, seg ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "بخش ${idx + 1} • ${"%.1f".format(seg.startSec)}s تا ${"%.1f".format(seg.endSec)}s",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (seg.originalText.isNotBlank()) {
+                            Text("اصلی: ${seg.originalText}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        OutlinedTextField(
+                            value = seg.translatedText,
+                            onValueChange = { updated ->
+                                segments = segments.toMutableList().also { it[idx] = seg.copy(translatedText = updated) }
+                            },
+                            label = { Text("متن دوبله (${targetLang.titleFa})") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                Button(
+                    enabled = !isBusy && sourceVideoUri != null && originalAudioWav != null,
+                    onClick = {
+                        val videoUri = sourceVideoUri ?: return@Button
+                        val origWav = originalAudioWav ?: return@Button
+                        scope.launch {
+                            isBusy = true
+                            val workDir = storage.mediaDir("autodub")
+
+                            // Prepare reference voice sample if cloning
+                            val refFile: File? = when (voiceMode) {
+                                DubVoiceMode.CLONE_ORIGINAL -> {
+                                    progressMessage = "در حال استخراج نمونه صدای گوینده اصلی ویدئو..."
+                                    val firstStart = segments.firstOrNull()?.startSec ?: 0f
+                                    val sample = File(workDir, "auto_ref_${System.currentTimeMillis()}.wav")
+                                    withContext(Dispatchers.IO) {
+                                        VideoAnalyzer.trimWavFile(origWav, sample, startSec = firstStart, durationSec = 6.5f)
+                                    }
+                                    sample
+                                }
+                                DubVoiceMode.CLONE_CUSTOM -> customRefWav
+                                DubVoiceMode.GEMINI_TTS -> null
+                            }
+
+                            if (voiceMode != DubVoiceMode.GEMINI_TTS && (refFile == null || !refFile.exists())) {
+                                isBusy = false
+                                progressMessage = null
+                                snackbar.showSnackbar("نمونه صدای مرجع آماده نیست.")
+                                return@launch
+                            }
+
+                            val synthesizedPairs = mutableListOf<Pair<Float, WavUtils.WavData>>()
+                            for ((i, seg) in segments.withIndex()) {
+                                progressRatio = (i + 1).toFloat() / (segments.size + 1).toFloat()
+                                progressMessage = "تولید صدای دوبله بخش ${i + 1} از ${segments.size}..."
+                                val segWav = File(workDir, "dub_seg_${i}_${System.currentTimeMillis()}.wav")
+                                val synthRes = if (voiceMode == DubVoiceMode.GEMINI_TTS) {
+                                    delay(900L)
+                                    geminiTtsService.synthesizeSpeech(
+                                        apiKey = settings.aiApiKey,
+                                        text = seg.translatedText,
+                                        voiceConfig = VoiceConfig(geminiVoice = selectedGeminiVoice),
+                                        outWavFile = segWav
+                                    )
+                                } else {
+                                    omniVoiceService.cloneAndSynthesize(
+                                        spaceBaseUrl = settings.omniVoiceSpaceUrl,
+                                        targetText = seg.translatedText,
+                                        refAudioFile = refFile!!,
+                                        refText = "",
+                                        speed = 1.0f,
+                                        outWavFile = segWav
+                                    )
+                                }
+                                if (synthRes.isFailure) {
+                                    isBusy = false
+                                    progressMessage = null
+                                    snackbar.showSnackbar(synthRes.exceptionOrNull()?.localizedMessage ?: "خطا در تولید صدای بخش ${i + 1}")
+                                    return@launch
+                                }
+                                val wavData = withContext(Dispatchers.IO) { WavUtils.readWav(segWav) }
+                                synthesizedPairs.add(seg.startSec to wavData)
+                            }
+
+                            progressMessage = "در حال میکس صدای دوبله و ترکیب نهایی با تصویر..."
+                            val mixedWav = File(workDir, "dub_mixed_${System.currentTimeMillis()}.wav")
+                            withContext(Dispatchers.IO) {
+                                val origMono = if (keepAmbientBed) {
+                                    WavUtils.toMono44100(WavUtils.readWav(origWav))
+                                } else null
+                                DubTrackAssembler.assembleDubTrack(
+                                    totalDurationSec = videoDurationSec,
+                                    segments = synthesizedPairs,
+                                    originalMono44100 = origMono,
+                                    keepAmbientBed = keepAmbientBed,
+                                    outWavFile = mixedWav
+                                )
+                            }
+
+                            val outMp4 = File(workDir, "DadeyarDub_${System.currentTimeMillis()}.mp4")
+                            val muxRes = VideoAudioMuxer.muxVideoWithDubbedWav(context, videoUri, mixedWav, outMp4)
+                            isBusy = false
+                            progressMessage = null
+                            progressRatio = 0f
+
+                            muxRes.onSuccess { file ->
+                                outputMp4File = file
+                                snackbar.showSnackbar("ویدئوی دوبله‌شده با موفقیت ساخته شد ✅")
+                            }.onFailure { err ->
+                                snackbar.showSnackbar(err.localizedMessage ?: "خطا در خروجی گرفتن ویدئو")
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.Black)
+                    Spacer(Modifier.width(6.dp))
+                    Text("مرحله ۲: تولید صدای دوبله و ساخت ویدئوی نهایی", color = Color.Black)
+                }
+            }
+        }
+
+        if (outputMp4File != null) {
+            ToolSectionCard(accent = Color(0xFF10B981)) {
+                Text("ویدئوی دوبله‌شده آماده است ✅", style = MaterialTheme.typography.titleMedium, color = Color(0xFF34D399))
+                Button(onClick = {
+                    scope.launch {
+                        val uri = VideoAudioMuxer.saveVideoToGallery(
+                            context,
+                            outputMp4File!!,
+                            "DadeyarAutoDub_${System.currentTimeMillis()}"
+                        )
+                        snackbar.showSnackbar(
+                            if (uri != null) "در گالری (Movies/DadeyarStudio) ذخیره شد ✅" else "خطا در ذخیره در گالری"
+                        )
+                    }
+                }) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, tint = Color.Black)
+                    Spacer(Modifier.width(6.dp))
+                    Text("ذخیره ویدئوی دوبله در گالری", color = Color.Black)
+                }
+            }
+        }
+    }
+}

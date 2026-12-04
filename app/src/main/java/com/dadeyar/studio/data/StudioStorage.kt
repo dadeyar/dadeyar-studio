@@ -69,11 +69,25 @@ class StudioStorage(private val context: Context) {
         return next
     }
 
+    fun deleteCharacter(characterId: String): List<CharacterPreset> {
+        val snap = loadSnapshot()
+        val next = snap.characters.filterNot { it.id == characterId }
+        saveSnapshot(snap.copy(characters = next))
+        return next
+    }
+
     fun getEnvironments(): List<EnvironmentPreset> = loadSnapshot().environments
 
     fun upsertEnvironment(env: EnvironmentPreset): List<EnvironmentPreset> {
         val snap = loadSnapshot()
         val next = listOf(env) + snap.environments.filterNot { it.id == env.id }
+        saveSnapshot(snap.copy(environments = next))
+        return next
+    }
+
+    fun deleteEnvironment(envId: String): List<EnvironmentPreset> {
+        val snap = loadSnapshot()
+        val next = snap.environments.filterNot { it.id == envId }
         saveSnapshot(snap.copy(environments = next))
         return next
     }
@@ -84,6 +98,36 @@ class StudioStorage(private val context: Context) {
         val snap = loadSnapshot()
         val next = listOf(product) + snap.products.filterNot { it.id == product.id }
         saveSnapshot(snap.copy(products = next))
+        return next
+    }
+
+    fun deleteProduct(productId: String): List<ProductAsset> {
+        val snap = loadSnapshot()
+        val next = snap.products.filterNot { it.id == productId }
+        saveSnapshot(snap.copy(products = next))
+        return next
+    }
+
+    fun appendSceneToProject(
+        projectId: String,
+        title: String,
+        dialogueFaDiacritized: String,
+        narrationAudioPath: String = ""
+    ): List<StudioProject> {
+        val snap = loadSnapshot()
+        val target = snap.projects.firstOrNull { it.id == projectId } ?: return snap.projects
+        val newScene = SceneItem(
+            orderIndex = target.scenes.size,
+            title = title.ifBlank { "سکانس ${target.scenes.size + 1}" },
+            dialogueFaDiacritized = dialogueFaDiacritized,
+            narrationAudioPath = narrationAudioPath
+        )
+        val updated = target.copy(
+            scenes = target.scenes + newScene,
+            updatedAtEpochSec = System.currentTimeMillis() / 1000L
+        )
+        val next = listOf(updated) + snap.projects.filterNot { it.id == projectId }
+        saveSnapshot(snap.copy(projects = next))
         return next
     }
 

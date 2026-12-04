@@ -11,7 +11,7 @@
 ## 2. قرارداد فنی کلیدی
 - **لایسنس آفلاین:** پروتکل `HMAC-SHA256` (`WINDOW_SECONDS = 300`, `MASTER_SECRET` مشترک)، فرمت کد `PN-XXXX-XXXX` (`P` = `1:1mo, 2:3mo, 3:1yr, 4:lifetime`، `N` = `1..9`)، قفل روی `Device ID` هشت‌کاراکتری (`XXXX-XXXX`)، ثبت `used_code_hashes` برای یک‌بارمصرف بودن و بررسی بازگردانی ساعت.
 - **API هوش مصنوعی:** مدل پیش‌فرض `gemini-4-hydrogen` + امکان تغییر آزادانه کلید، مدل و Base URL (`Gemini REST` و `OpenAI-Compatible`).
-- **صدا:** ترکیب صدای بومی Flow + `VoiceStudio` (پورت `3900`) + `OmniVoice` آنلاین + `Gemini TTS` + میکروفون + فایل صوتی.
+- **صدا:** موتور پیش‌فرض کلون صدا **HuggingFace OmniVoice (`https://k2-fsa-omnivoice.hf.space`)** مستقیم روی تبلت بدون نیاز به سرور + صدای بومی Flow + `Gemini TTS` + میکروفون + فایل صوتی (+ `VoiceStudio` پورت `3900` اختیاری).
 - **قوانین کشف‌شده از تست Flow (عطر Blue Lady / کاراکتر sara):**
   1. ثبات چهره با `Characters` (`Portrait + Body + Voice`).
   2. استودیویی شدن محصول با ۱–۳ زاویه عکس خانگی.
@@ -21,6 +21,6 @@
 
 ## 3. وضعیت فازها
 - [x] **فاز ۱ (تکمیل و تاییدشده):** مستندسازی، Git، `Dadeyar Authenticator` (`DadeyarAuthenticator.apk` — ۶/۶ تست واحد پاس)، هسته `Dadeyar Studio` (`DadeyarStudio.apk` — ۵/۵ تست واحد پاس؛ قفل فعال‌سازی یک‌بارمصرف + تنظیمات API/VoiceStudio + UI ریسپانسیو + لوگوی برند و اسپلش) + گراف `graphify` (`416 nodes, 1002 edges, 23 communities`)
-- [ ] **فاز ۲ (آماده شروع):** استودیوهای مستقل (`STT`, `Voice Clone`, `Auto-Dub`, `Character/Environment/Product Studios`, تحلیل ویدئوی نمونه, `ML Kit Subject Segmentation`)
+- [x] **فاز ۲ (تکمیل و تاییدشده):** انتقال کلون صدا به `k2-fsa-omnivoice.hf.space` + ۶ استودیوی مستقل (`STT`, `Voice Clone`, `Auto-Dub`, `Character Studio`, `Environment Studio + ML Kit`, `Product Studio`) + استخراج الگو از ویدئو — `DadeyarStudio.apk` (`140,391,055` بایت، **۱۰/۱۰ تست واحد پاس**)، گراف `graphify` (`600 nodes, 1892 edges, 21 communities`)
 - [ ] **فاز ۳:** ویزارد گام‌به‌گام تبلیغات (`Next/Prev`, کارت Flow) + موتور سناریو/اعراب + ادغام سخت‌افزاری `Media3 Transformer` (`9:16` و `16:9`) + زیرنویس مینیمال
 - [ ] **فاز ۴:** انتقال ۵۶ قالب موشن‌گرافیک، تقویم شمسی و انتشار اینستاگرام + تست جامع + `git push` نهایی

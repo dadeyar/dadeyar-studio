@@ -16,6 +16,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.network.AiProviderService
+import com.dadeyar.studio.network.GeminiTtsService
+import com.dadeyar.studio.network.OmniVoiceSpaceService
 import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.security.ActivationOutcome
 import com.dadeyar.studio.security.LicenseManager
@@ -34,6 +36,8 @@ class MainActivity : ComponentActivity() {
         val storage = StudioStorage(applicationContext)
         val aiService = AiProviderService()
         val voiceStudioService = VoiceStudioService()
+        val omniVoiceService = OmniVoiceSpaceService()
+        val geminiTtsService = GeminiTtsService()
         val deviceId = licenseManager.getDeviceId()
 
         setContent {
@@ -61,7 +65,9 @@ class MainActivity : ComponentActivity() {
                                 deviceId = deviceId,
                                 licenseStatus = licenseStatus,
                                 aiService = aiService,
-                                voiceStudioService = voiceStudioService
+                                voiceStudioService = voiceStudioService,
+                                omniVoiceService = omniVoiceService,
+                                geminiTtsService = geminiTtsService
                             )
                         }
 

@@ -1,6 +1,7 @@
 package com.dadeyar.studio.ui.screens
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -23,25 +24,55 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.VideoSettings
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.dadeyar.studio.data.AppSettings
+import com.dadeyar.studio.data.CharacterPreset
+import com.dadeyar.studio.data.EnvironmentPreset
+import com.dadeyar.studio.data.ProductAsset
+import com.dadeyar.studio.data.StudioProject
+import com.dadeyar.studio.data.StudioStorage
+import com.dadeyar.studio.network.AiProviderService
+import com.dadeyar.studio.network.GeminiTtsService
+import com.dadeyar.studio.network.OmniVoiceSpaceService
+import com.dadeyar.studio.network.StudioAiWorkflows
+import com.dadeyar.studio.network.VoiceStudioService
+import com.dadeyar.studio.ui.screens.tools.AutoDubScreen
+import com.dadeyar.studio.ui.screens.tools.CharacterStudioScreen
+import com.dadeyar.studio.ui.screens.tools.EnvironmentStudioScreen
+import com.dadeyar.studio.ui.screens.tools.ProductStudioScreen
+import com.dadeyar.studio.ui.screens.tools.SpeechToTextScreen
+import com.dadeyar.studio.ui.screens.tools.VoiceCloneScreen
+
+enum class ToolRoute {
+    AUTO_DUB,
+    VOICE_CLONE,
+    STT,
+    CHARACTERS,
+    ENVIRONMENTS,
+    PRODUCTS
+}
 
 private data class ToolModuleSpec(
+    val route: ToolRoute,
     val title: String,
     val description: String,
-    val phaseTag: String,
-    val countLabel: String,
+    val statusBadge: String,
     val icon: ImageVector,
     val accent: Color
 )
@@ -49,66 +80,144 @@ private data class ToolModuleSpec(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ToolsHubScreen(
-    characterCount: Int,
-    environmentCount: Int,
-    productCount: Int
+    storage: StudioStorage,
+    settings: AppSettings,
+    projects: List<StudioProject>,
+    characters: List<CharacterPreset>,
+    environments: List<EnvironmentPreset>,
+    products: List<ProductAsset>,
+    aiService: AiProviderService,
+    voiceStudioService: VoiceStudioService,
+    omniVoiceService: OmniVoiceSpaceService,
+    geminiTtsService: GeminiTtsService,
+    onProjectsChanged: (List<StudioProject>) -> Unit,
+    onCharactersChanged: (List<CharacterPreset>) -> Unit,
+    onEnvironmentsChanged: (List<EnvironmentPreset>) -> Unit,
+    onProductsChanged: (List<ProductAsset>) -> Unit
 ) {
+    var activeRoute by remember { mutableStateOf<ToolRoute?>(null) }
+    val workflows = remember(aiService) { StudioAiWorkflows(aiService) }
+
+    when (activeRoute) {
+        ToolRoute.STT -> {
+            SpeechToTextScreen(
+                settings = settings,
+                storage = storage,
+                projects = projects,
+                workflows = workflows,
+                onProjectsChanged = onProjectsChanged,
+                onBack = { activeRoute = null }
+            )
+            return
+        }
+        ToolRoute.VOICE_CLONE -> {
+            VoiceCloneScreen(
+                settings = settings,
+                storage = storage,
+                projects = projects,
+                workflows = workflows,
+                omniVoiceService = omniVoiceService,
+                voiceStudioService = voiceStudioService,
+                onProjectsChanged = onProjectsChanged,
+                onBack = { activeRoute = null }
+            )
+            return
+        }
+        ToolRoute.AUTO_DUB -> {
+            AutoDubScreen(
+                settings = settings,
+                storage = storage,
+                workflows = workflows,
+                omniVoiceService = omniVoiceService,
+                geminiTtsService = geminiTtsService,
+                onBack = { activeRoute = null }
+            )
+            return
+        }
+        ToolRoute.CHARACTERS -> {
+            CharacterStudioScreen(
+                settings = settings,
+                storage = storage,
+                characters = characters,
+                workflows = workflows,
+                onCharactersChanged = onCharactersChanged,
+                onBack = { activeRoute = null }
+            )
+            return
+        }
+        ToolRoute.ENVIRONMENTS -> {
+            EnvironmentStudioScreen(
+                settings = settings,
+                storage = storage,
+                environments = environments,
+                workflows = workflows,
+                onEnvironmentsChanged = onEnvironmentsChanged,
+                onBack = { activeRoute = null }
+            )
+            return
+        }
+        ToolRoute.PRODUCTS -> {
+            ProductStudioScreen(
+                storage = storage,
+                products = products,
+                environments = environments,
+                defaultRatio = settings.defaultAspectRatio,
+                onProductsChanged = onProductsChanged,
+                onBack = { activeRoute = null }
+            )
+            return
+        }
+        null -> Unit
+    }
+
     val modules = listOf(
         ToolModuleSpec(
+            route = ToolRoute.AUTO_DUB,
             title = "دوبله‌ی خودکار ویدئو (Auto-Dub)",
-            description = "دریافت ویدئو به هر زبان ← استخراج گفتار زمان‌بندی‌شده ← ترجمه ← تولید دوبله با VoiceStudio / OmniVoice و میکس صدا.",
-            phaseTag = "فاز ۲",
-            countLabel = "ماژول مستقل",
+            description = "دریافت ویدئو به هر زبان ← استخراج گفتار زمان‌بندی‌شده ← ترجمه ← تولید دوبله با HuggingFace OmniVoice و میکس صدا.",
+            statusBadge = "آماده استفاده ✅",
             icon = Icons.Rounded.Translate,
             accent = Color(0xFF22D3EE)
         ),
         ToolModuleSpec(
+            route = ToolRoute.VOICE_CLONE,
             title = "استودیوی کلون صدا (Voice Clone)",
-            description = "کلون صدای کاربر با متن دلخواه (با اعراب‌گذاری خودکار) یا تبدیل صدا به صدا (Voice-to-Voice) برای استفاده در پروژه‌ها.",
-            phaseTag = "فاز ۲",
-            countLabel = "VoiceStudio + OmniVoice",
+            description = "کلون صدای کاربر روی تبلت (HuggingFace OmniVoice) با متن دلخواه یا تبدیل صدا به صدا (Voice-to-Voice).",
+            statusBadge = "آماده استفاده ✅",
             icon = Icons.Rounded.GraphicEq,
             accent = Color(0xFF818CF8)
         ),
         ToolModuleSpec(
+            route = ToolRoute.STT,
             title = "تبدیل صدا به متن (Speech-to-Text)",
-            description = "ضبط میکروفون یا ورود فایل صوتی/ویدئویی و تبدیل دقیق به متن فارسی/انگلیسی قابل ارسال مستقیم به سناریو.",
-            phaseTag = "فاز ۲",
-            countLabel = "Gemini + Whisper",
+            description = "ضبط میکروفون یا ورود فایل صوتی/ویدئویی و تبدیل دقیق با اعراب فارسی قابل ارسال مستقیم به سناریوی پروژه.",
+            statusBadge = "آماده استفاده ✅",
             icon = Icons.Rounded.Mic,
             accent = Color(0xFF34D399)
         ),
         ToolModuleSpec(
+            route = ToolRoute.CHARACTERS,
             title = "استودیوی کاراکتر + الگو از ویدئو",
-            description = "ساخت کاراکتر از عکس مرجع، پرسشنامه تعاملی، یا استخراج خودکار الگوی کاراکتری از ویدئوهای نمونه.",
-            phaseTag = "فاز ۲",
-            countLabel = "$characterCount کاراکتر ذخیره",
+            description = "ساخت کاراکتر از پرسشنامه، عکس مرجع یا استخراج خودکار الگوی کاراکتری از ویدئوی نمونه.",
+            statusBadge = "${characters.size} کاراکتر",
             icon = Icons.Rounded.FaceRetouchingNatural,
             accent = Color(0xFFF472B6)
         ),
         ToolModuleSpec(
-            title = "شخصی‌سازی پس‌زمینه + الگو از ویدئو",
-            description = "آپلود عکس/ویدئوی فروشگاه مشتری، جداسازی آفلاین سوژه انسانی (ML Kit) و استخراج الگوی محیطی از ویدئو.",
-            phaseTag = "فاز ۲",
-            countLabel = "$environmentCount محیط ذخیره",
+            route = ToolRoute.ENVIRONMENTS,
+            title = "محیط کسب‌وکار + جداسازی سوژه (ML Kit)",
+            description = "آپلود محیط فروشگاه، الگوبرداری محیط از ویدئو، و جداسازی آفلاین سوژه انسانی با پرسپکتیو.",
+            statusBadge = "${environments.size} محیط",
             icon = Icons.Rounded.Landscape,
             accent = Color(0xFFFBBF24)
         ),
         ToolModuleSpec(
+            route = ToolRoute.PRODUCTS,
             title = "ارتقای سینمایی تصاویر محصول",
-            description = "ارتقای فوری عکس خانگی محصول (حذف پس‌زمینه و اصلاح نور) یا تولید پرامپت استودیویی Flow از ۱ تا ۳ زاویه.",
-            phaseTag = "فاز ۲",
-            countLabel = "$productCount محصول ذخیره",
+            description = "ورود ۱ تا ۳ زاویه عکس خانگی، ارتقای آفلاین نور/کنتراست و پرامپت استودیویی آماده Google Flow.",
+            statusBadge = "${products.size} محصول",
             icon = Icons.Rounded.AutoFixHigh,
             accent = Color(0xFF38BDF8)
-        ),
-        ToolModuleSpec(
-            title = "تحلیلگر ویدئوی نمونه",
-            description = "استخراج فریم‌های کلیدی و الگوبرداری هوشمند از محیط، نورپردازی و کاراکتر ویدئوی ورودی.",
-            phaseTag = "فاز ۲",
-            countLabel = "Gemini Multimodal",
-            icon = Icons.Rounded.VideoSettings,
-            accent = Color(0xFFA78BFA)
         )
     )
 
@@ -121,7 +230,7 @@ fun ToolsHubScreen(
     ) {
         Text("استودیوهای مستقل و کتابخانه‌ها", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "تمام ابزارهای تخصصی صدا، دوبله، کاراکتر، محیط و محصول که در فاز ۲ به صورت کامل در این بخش فعال می‌شوند:",
+            "روی هر ابزار بزنید تا مستقیماً باز شود (موتور کلون صدای پیش‌فرض: HuggingFace OmniVoice بدون نیاز به سرور):",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -137,7 +246,8 @@ fun ToolsHubScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier
                         .width(340.dp)
-                        .border(1.dp, mod.accent.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+                        .border(1.dp, mod.accent.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                        .clickable { activeRoute = mod.route }
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),
@@ -149,7 +259,14 @@ fun ToolsHubScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(mod.icon, contentDescription = null, tint = mod.accent, modifier = Modifier.size(28.dp))
-                            AssistChip(onClick = {}, label = { Text("${mod.phaseTag} • ${mod.countLabel}") })
+                            AssistChip(
+                                onClick = { activeRoute = mod.route },
+                                label = { Text(mod.statusBadge) },
+                                colors = AssistChipDefaults.assistChipColors(
+                                    containerColor = mod.accent.copy(alpha = 0.16f),
+                                    labelColor = mod.accent
+                                )
+                            )
                         }
                         Text(mod.title, style = MaterialTheme.typography.titleMedium)
                         Text(

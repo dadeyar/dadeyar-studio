@@ -266,7 +266,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. VoiceStudio & OmniVoice Settings
+            // 2. VoiceStudio (HuggingFace Primary) & Optional Local Server Settings
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -275,10 +275,40 @@ fun SettingsScreen(
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("۲. تنظیمات VoiceStudio و کلون صدا", style = MaterialTheme.typography.titleLarge)
+                    Text("۲. موتور کلون صدای VoiceStudio روی HuggingFace (بدون نیاز به سرور)", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "برای تولید صدای اختصاصی و کلون فارسی از نرم‌افزار VoiceStudio روی کامپیوتر داخل شبکه محلی (پورت ۳۹۰۰) استفاده می‌شود.",
+                        "به‌صورت پیش‌فرض، تبلت مستقیماً به فضای آنلاین رایگان k2-fsa/OmniVoice (هسته اصلی VoiceStudio) در Hugging Face متصل می‌شود و نیاز به هیچ سرور یا کامپیوتر روشنی ندارید.",
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        OutlinedTextField(
+                            value = draft.omniVoiceSpaceUrl,
+                            onValueChange = {
+                                draft = draft.copy(omniVoiceSpaceUrl = it)
+                                savedToast = false
+                            },
+                            label = { Text("آدرس HuggingFace VoiceStudio / OmniVoice Space") },
+                            placeholder = { Text("https://k2-fsa-omnivoice.hf.space") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AssistChip(
+                            onClick = {
+                                draft = draft.copy(omniVoiceSpaceUrl = "https://k2-fsa-omnivoice.hf.space")
+                                savedToast = false
+                            },
+                            label = { Text("بازنشانی به سرور رسمی k2-fsa") }
+                        )
+                    }
+
+                    Text(
+                        "تنظیمات اختیاری سرور محلی (در صورت اجرای VoiceStudio روی کامپیوتر شخصی):",
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
@@ -289,7 +319,7 @@ fun SettingsScreen(
                                 draft = draft.copy(voiceStudioUrl = it)
                                 savedToast = false
                             },
-                            label = { Text("آدرس سرور محلی VoiceStudio") },
+                            label = { Text("آدرس سرور محلی VoiceStudio (اختیاری)") },
                             placeholder = { Text("http://192.168.1.100:3900") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
@@ -315,16 +345,6 @@ fun SettingsScreen(
                                     )
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = draft.omniVoiceSpaceUrl,
-                            onValueChange = {
-                                draft = draft.copy(omniVoiceSpaceUrl = it)
-                                savedToast = false
-                            },
-                            label = { Text("آدرس پشتیبان آنلاین OmniVoice Space") },
-                            singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }

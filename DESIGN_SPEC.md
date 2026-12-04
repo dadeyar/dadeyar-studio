@@ -2,7 +2,7 @@
 
 > **نسخه سند:** `1.0`  
 > **دستگاه هدف پیش‌فرض:** تبلت **Xiaomi Pad 7** (`8 GB RAM / 256 GB`، تراشه `Snapdragon 7+ Gen 3`، اندروید ۱۵) با سازگاری کامل روی سایر تبلت‌ها و گوشی‌های اندرویدی (`minSdk = 28`, `targetSdk = 35`)  
-> **معماری استقرار:** مستقل و محلی روی تبلت (بدون نیاز به سرور ابری) + اتصال اختیاری شبکه محلی به سرور `VoiceStudio` (پورت `3900`) + ویزارد هدایتگر گام‌به‌گام برای **Google Flow**  
+> **معماری استقرار:** مستقل و محلی روی تبلت (بدون نیاز به سرور ابری) + موتور کلون صدای ابری رایگان **`VoiceStudio / OmniVoice` روی Hugging Face (`k2-fsa-omnivoice.hf.space`)** + ویزارد هدایتگر گام‌به‌گام برای **Google Flow**  
 > **مسیرهای پروژه:**
 > - اپلیکیشن اصلی (`Dadeyar Studio`): `C:\Users\Ehsan\Desktop\video-generator` (`com.dadeyar.studio`)
 > - اپلیکیشن تولید کد فعال‌سازی (`Dadeyar Authenticator`): `C:\Users\Ehsan\Desktop\dadeyar-authenticator\android` (`com.dadeyar.authenticator`)

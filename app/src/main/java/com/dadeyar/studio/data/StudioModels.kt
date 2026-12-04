@@ -33,8 +33,8 @@ enum class ProjectStage(val titleFa: String) {
 @Serializable
 enum class VoiceSource(val titleFa: String) {
     FLOW_NATIVE("صدای بومی کاراکتر در Google Flow"),
-    VOICE_STUDIO("VoiceStudio (کلون محلی شبکه)"),
-    OMNI_VOICE_ONLINE("OmniVoice کلون رایگان آنلاین"),
+    OMNI_VOICE_ONLINE("کلون رایگان صدا (VoiceStudio / HuggingFace)"),
+    VOICE_STUDIO("سرور محلی VoiceStudio (اختیاری)"),
     GEMINI_TTS("Gemini TTS فارسی"),
     MIC_RECORD("ضبط مستقیم میکروفون"),
     IMPORTED_FILE("فایل صوتی آماده (MP3/WAV)")
@@ -170,6 +170,24 @@ data class StudioProject(
 )
 
 @Serializable
+enum class DubTargetLanguage(val titleFa: String, val promptInstruction: String) {
+    PERSIAN("فارسی (با اعراب کامل)", "Iranian Persian (Farsi) with full Persian diacritics (اعراب کامل) and natural spoken commercial phrasing"),
+    ENGLISH("انگلیسی", "Natural fluent English"),
+    ARABIC("عربی", "Natural Modern Standard Arabic"),
+    TURKISH("ترکی استانبولی", "Natural Istanbul Turkish")
+}
+
+@Serializable
+data class DubSegment(
+    val id: String = UUID.randomUUID().toString(),
+    val startSec: Float = 0f,
+    val endSec: Float = 0f,
+    val originalText: String = "",
+    val translatedText: String = "",
+    val audioWavPath: String = ""
+)
+
+@Serializable
 data class AppSettings(
     val aiProviderType: AiProviderType = AiProviderType.GEMINI,
     val aiApiKey: String = "",
@@ -177,7 +195,7 @@ data class AppSettings(
     val aiCustomBaseUrl: String = "",
     val voiceStudioUrl: String = "http://192.168.1.100:3900",
     val voiceStudioApiKey: String = "",
-    val omniVoiceSpaceUrl: String = "https://debpalash-omnivoice.hf.space",
+    val omniVoiceSpaceUrl: String = "https://k2-fsa-omnivoice.hf.space",
     val defaultAspectRatio: AspectRatio = AspectRatio.PORTRAIT_9_16,
     val defaultSubtitlesEnabled: Boolean = true,
     val defaultBrandName: String = "dadeyar solutions co",
