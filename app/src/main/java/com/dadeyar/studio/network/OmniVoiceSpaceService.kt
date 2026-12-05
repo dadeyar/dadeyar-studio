@@ -35,10 +35,12 @@ class OmniVoiceSpaceService {
         refAudioFile: File,
         refText: String,
         speed: Float,
-        outWavFile: File
+        outWavFile: File,
+        relayConfig: GatewayRelayConfig? = null
     ): Result<Float> = withContext(Dispatchers.IO) {
-        val base = normalizeSpaceUrl(spaceBaseUrl)
+        val normalized = normalizeSpaceUrl(spaceBaseUrl)
             ?: return@withContext Result.failure(IllegalArgumentException("آدرس سرویس OmniVoice معتبر نیست."))
+        val base = relayConfig?.rewriteHfSpaceUrl(normalized) ?: normalized
         if (!refAudioFile.exists() || refAudioFile.length() < 100) {
             return@withContext Result.failure(IllegalArgumentException("ابتدا یک نمونه صدای کوتاه (۳ تا ۱۰ ثانیه) ضبط یا انتخاب کنید."))
         }
@@ -47,7 +49,7 @@ class OmniVoiceSpaceService {
         }
 
         try {
-            val uploadedPath = uploadReferenceAudio(base, refAudioFile)
+            val uploadedPath = uploadReferenceAudio(base, refAudioFile, relayConfig)
             val payload = """
                 {
                   "data": [
@@ -67,12 +69,13 @@ class OmniVoiceSpaceService {
                 }
             """.trimIndent()
 
-            val callReq = Request.Builder()
-                .url("$base/gradio_api/call/_clone_fn")
+            val callUrl = "$base/gradio_api/call/_clone_fn"
+            val callReqBuilder = Request.Builder()
+                .url(callUrl)
                 .post(payload.toRequestBody(jsonMediaType))
-                .build()
+            relayConfig?.applyAuthIfNeeded(callReqBuilder, callUrl)
 
-            val eventId = client.newCall(callReq).execute().use { resp ->
+            val eventId = client.newCall(callReqBuilder.build()).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     throw RuntimeException("خطای شروع کلون صدا (${resp.code}): ${body.take(140)}")
@@ -82,12 +85,11 @@ class OmniVoiceSpaceService {
                     ?: throw IllegalStateException("شناسه پردازش از OmniVoice دریافت نشد.")
             }
 
-            val sseReq = Request.Builder()
-                .url("$base/gradio_api/call/_clone_fn/$eventId")
-                .get()
-                .build()
+            val sseUrl = "$base/gradio_api/call/_clone_fn/$eventId"
+            val sseReqBuilder = Request.Builder().url(sseUrl).get()
+            relayConfig?.applyAuthIfNeeded(sseReqBuilder, sseUrl)
 
-            val sseBody = client.newCall(sseReq).execute().use { resp ->
+            val sseBody = client.newCall(sseReqBuilder.build()).execute().use { resp ->
                 val txt = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     throw RuntimeException("خطای دریافت خروجی کلون (${resp.code})")
@@ -95,10 +97,13 @@ class OmniVoiceSpaceService {
                 txt
             }
 
-            val audioUrl = parseSseCompleteAudioUrl(sseBody, base)
+            val rawAudioUrl = parseSseCompleteAudioUrl(sseBody, base)
                 ?: throw IllegalStateException("فایل صوتی کلون‌شده در پاسخ یافت نشد.")
+            val audioUrl = relayConfig?.rewriteHfSpaceUrl(rawAudioUrl) ?: rawAudioUrl
 
-            val dlReq = Request.Builder().url(audioUrl).get().build()
+            val dlReqBuilder = Request.Builder().url(audioUrl).get()
+            relayConfig?.applyAuthIfNeeded(dlReqBuilder, audioUrl)
+            val dlReq = dlReqBuilder.build()
             val tempDl = File(outWavFile.parentFile ?: refAudioFile.parentFile, "omnivoice_dl_${System.currentTimeMillis()}.tmp")
             try {
                 client.newCall(dlReq).execute().use { resp ->
@@ -129,20 +134,30 @@ class OmniVoiceSpaceService {
                     causeSummary = "آدرس سرویس در دسترس نیست یا صف HuggingFace شلوغ است: ${e.localizedMessage ?: "نامشخص"}"
                 )
             }
-            Result.failure(RuntimeException("خطای کلون رایگان OmniVoice: ${e.localizedMessage ?: "نامشخص"}", e))
+            val vpnHint = if (relayConfig?.isActive != true) {
+                " (در صورت نداشتن VPN، گزینه «رله بدون فیلترشکن» را در تنظیمات فعال کنید)"
+            } else {
+                ""
+            }
+            Result.failure(RuntimeException("خطای کلون رایگان OmniVoice: ${e.localizedMessage ?: "نامشخص"}$vpnHint", e))
         }
     }
 
-    private fun uploadReferenceAudio(baseUrl: String, wavFile: File): String {
+    private fun uploadReferenceAudio(
+        baseUrl: String,
+        wavFile: File,
+        relayConfig: GatewayRelayConfig?
+    ): String {
+        val uploadUrl = "$baseUrl/gradio_api/upload"
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("files", wavFile.name, wavFile.asRequestBody("audio/wav".toMediaType()))
             .build()
-        val req = Request.Builder()
-            .url("$baseUrl/gradio_api/upload")
+        val reqBuilder = Request.Builder()
+            .url(uploadUrl)
             .post(body)
-            .build()
-        client.newCall(req).execute().use { resp ->
+        relayConfig?.applyAuthIfNeeded(reqBuilder, uploadUrl)
+        client.newCall(reqBuilder.build()).execute().use { resp ->
             val respStr = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
                 throw RuntimeException("آپلود نمونه صدا ناموفق بود (${resp.code})")

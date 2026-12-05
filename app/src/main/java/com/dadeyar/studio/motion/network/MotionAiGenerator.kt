@@ -131,8 +131,12 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
         }
     }
 
+    private val codeFenceRegex = Regex("""```(?:json)?\s*([\s\S]*?)```""", RegexOption.IGNORE_CASE)
+
     private fun extractJsonObject(raw: String): String {
-        val stripped = raw.trim()
+        val trimmed = raw.trim()
+        val match = codeFenceRegex.find(trimmed)
+        val stripped = (match?.groupValues?.getOrNull(1) ?: trimmed)
             .removePrefix("```json")
             .removePrefix("```")
             .removeSuffix("```")

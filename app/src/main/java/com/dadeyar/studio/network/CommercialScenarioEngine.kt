@@ -222,7 +222,16 @@ class CommercialScenarioEngine(private val aiService: AiProviderService) {
             )
         }
 
-        private fun stripCodeFences(raw: String): String =
-            raw.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        private val codeFenceRegex = Regex("""```(?:json)?\s*([\s\S]*?)```""", RegexOption.IGNORE_CASE)
+
+        private fun stripCodeFences(raw: String): String {
+            val trimmed = raw.trim()
+            val match = codeFenceRegex.find(trimmed)
+            return (match?.groupValues?.getOrNull(1) ?: trimmed)
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+        }
     }
 }

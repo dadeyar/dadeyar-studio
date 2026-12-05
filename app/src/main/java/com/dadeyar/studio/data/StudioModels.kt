@@ -10,6 +10,26 @@ enum class AiProviderType(val titleFa: String) {
 }
 
 @Serializable
+enum class AiThinkingEffort(
+    val titleFa: String,
+    val openAiValue: String?,
+    val geminiLevel: String?,
+    val geminiBudgetTokens: Int?
+) {
+    AUTO("پیش‌فرض مدل (Auto)", null, null, null),
+    LOW("کم (Low - سریع)", "low", "LOW", 1024),
+    MEDIUM("متوسط (Medium - متعادل)", "medium", "MEDIUM", 4096),
+    HIGH("زیاد (High - عمیق)", "high", "HIGH", 10240)
+}
+
+@Serializable
+enum class AiTtsMode(val titleFa: String) {
+    AUTO("خودکار (هماهنگ با سرویس‌دهنده AI)"),
+    GEMINI_TTS("Gemini REST TTS"),
+    OPENAI_SPEECH("OpenAI / گیت‌وی (/v1/audio/speech)")
+}
+
+@Serializable
 enum class AspectRatio(val labelFa: String, val width: Int, val height: Int, val promptTag: String) {
     PORTRAIT_9_16("عمودی ۹:۱۶ (ریلز و استوری)", 1080, 1920, "vertical 9:16"),
     LANDSCAPE_16_9("افقی ۱۶:۹ (یوتیوب و نمایشگر)", 1920, 1080, "horizontal 16:9 widescreen")
@@ -295,6 +315,14 @@ data class AppSettings(
     val aiApiKey: String = "",
     val aiModelName: String = "gemini-4-hydrogen",
     val aiCustomBaseUrl: String = "",
+    val aiThinkingEffort: AiThinkingEffort = AiThinkingEffort.AUTO,
+    val aiVisionModelName: String = "",
+    val aiSttModelName: String = "",
+    val aiTtsModelName: String = "",
+    val aiTtsMode: AiTtsMode = AiTtsMode.AUTO,
+    val useGatewayRelay: Boolean = false,
+    val relayBaseUrl: String = "",
+    val relayApiKey: String = "",
     val voiceStudioUrl: String = "http://192.168.1.100:3900",
     val voiceStudioApiKey: String = "",
     val omniVoiceSpaceUrl: String = "https://k2-fsa-omnivoice.hf.space",

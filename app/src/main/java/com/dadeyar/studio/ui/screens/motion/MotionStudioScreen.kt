@@ -1170,7 +1170,7 @@ private fun MotionScenesAndTemplatesTab(
                             synthesizingVoice = true
                             val result: Result<Float> = when (project.voiceSource) {
                                 MotionVoiceSource.GEMINI_TTS -> geminiTtsService.synthesizeSpeech(
-                                    apiKey = settings.aiApiKey,
+                                    settings = settings,
                                     text = scene.narrationText,
                                     voiceConfig = VoiceConfig(),
                                     outWavFile = sceneWav
@@ -1186,7 +1186,8 @@ private fun MotionScenesAndTemplatesTab(
                                             refAudioFile = File(prof.refAudioPath),
                                             refText = prof.refText,
                                             speed = 1.04f,
-                                            outWavFile = sceneWav
+                                            outWavFile = sceneWav,
+                                            relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
                                         )
                                     }
                                 }

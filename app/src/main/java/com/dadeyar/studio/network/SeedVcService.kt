@@ -43,7 +43,8 @@ class SeedVcService(
         preferredSpaceUrl: String,
         sourceSpeechWav: File,
         targetVoiceSampleWav: File,
-        outWavFile: File
+        outWavFile: File,
+        relayConfig: GatewayRelayConfig? = null
     ): Result<SeedVcResult> = withContext(Dispatchers.IO) {
         if (!sourceSpeechWav.exists() || sourceSpeechWav.length() < 100) {
             return@withContext Result.failure(IllegalArgumentException("فایل صوتی کلیپ Flow یافت نشد."))
@@ -59,7 +60,8 @@ class SeedVcService(
                 "https://plachta-seed-vc.hf.space",
                 "https://plachta-seed-vc-v2.hf.space"
             ),
-            preferredEndpoints = listOf("/predict", "/predict_v1", "/convert_voice", "/predict_1")
+            preferredEndpoints = listOf("/predict", "/predict_v1", "/convert_voice", "/predict_1"),
+            relayConfig = relayConfig
         )
         val space = resolvedRes.getOrElse { err ->
             com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
@@ -72,17 +74,18 @@ class SeedVcService(
         }
 
         try {
-            val srcPath = uploadAudio(space.baseUrl, sourceSpeechWav)
-            val refPath = uploadAudio(space.baseUrl, targetVoiceSampleWav)
+            val srcPath = uploadAudio(space.baseUrl, sourceSpeechWav, relayConfig)
+            val refPath = uploadAudio(space.baseUrl, targetVoiceSampleWav, relayConfig)
             val cleanEndpoint = space.apiName.trimStart('/')
 
             val payload = buildSeedVcPayload(srcPath, refPath, space.parameterCount)
-            val callReq = Request.Builder()
-                .url("${space.baseUrl}/gradio_api/call/$cleanEndpoint")
+            val callUrl = "${space.baseUrl}/gradio_api/call/$cleanEndpoint"
+            val callReqBuilder = Request.Builder()
+                .url(callUrl)
                 .post(payload.toRequestBody(jsonMediaType))
-                .build()
+            relayConfig?.applyAuthIfNeeded(callReqBuilder, callUrl)
 
-            val eventId = client.newCall(callReq).execute().use { resp ->
+            val eventId = client.newCall(callReqBuilder.build()).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     throw RuntimeException("خطای شروع Seed-VC (${resp.code}): ${body.take(120)}")
@@ -91,23 +94,26 @@ class SeedVcService(
                     ?: throw IllegalStateException("شناسه پردازش Seed-VC دریافت نشد.")
             }
 
-            val sseReq = Request.Builder()
-                .url("${space.baseUrl}/gradio_api/call/$cleanEndpoint/$eventId")
-                .get()
-                .build()
+            val sseUrl = "${space.baseUrl}/gradio_api/call/$cleanEndpoint/$eventId"
+            val sseReqBuilder = Request.Builder().url(sseUrl).get()
+            relayConfig?.applyAuthIfNeeded(sseReqBuilder, sseUrl)
 
-            val sseBody = client.newCall(sseReq).execute().use { resp ->
+            val sseBody = client.newCall(sseReqBuilder.build()).execute().use { resp ->
                 val txt = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw RuntimeException("خطای دریافت خروجی Seed-VC (${resp.code})")
                 txt
             }
 
-            val audioUrl = OmniVoiceSpaceService.parseSseCompleteAudioUrl(sseBody, space.baseUrl)
+            val rawAudioUrl = OmniVoiceSpaceService.parseSseCompleteAudioUrl(sseBody, space.baseUrl)
                 ?: throw IllegalStateException("فایل صوتی تبدیل‌شده از Seed-VC دریافت نشد.")
+            val audioUrl = relayConfig?.rewriteHfSpaceUrl(rawAudioUrl) ?: rawAudioUrl
+
+            val dlReqBuilder = Request.Builder().url(audioUrl).get()
+            relayConfig?.applyAuthIfNeeded(dlReqBuilder, audioUrl)
 
             val tempDl = File(outWavFile.parentFile, "seedvc_dl_${System.currentTimeMillis()}.tmp")
             try {
-                client.newCall(Request.Builder().url(audioUrl).get().build()).execute().use { resp ->
+                client.newCall(dlReqBuilder.build()).execute().use { resp ->
                     if (!resp.isSuccessful) throw RuntimeException("دانلود خروجی Seed-VC ناموفق بود (${resp.code})")
                     val bytes = resp.body?.bytes() ?: throw IllegalStateException("خروجی صوتی خالی بود.")
                     tempDl.writeBytes(bytes)
@@ -137,13 +143,15 @@ class SeedVcService(
         }
     }
 
-    private fun uploadAudio(baseUrl: String, wavFile: File): String {
+    private fun uploadAudio(baseUrl: String, wavFile: File, relayConfig: GatewayRelayConfig?): String {
+        val uploadUrl = "$baseUrl/gradio_api/upload"
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("files", wavFile.name, wavFile.asRequestBody("audio/wav".toMediaType()))
             .build()
-        val req = Request.Builder().url("$baseUrl/gradio_api/upload").post(body).build()
-        client.newCall(req).execute().use { resp ->
+        val reqBuilder = Request.Builder().url(uploadUrl).post(body)
+        relayConfig?.applyAuthIfNeeded(reqBuilder, uploadUrl)
+        client.newCall(reqBuilder.build()).execute().use { resp ->
             val str = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw RuntimeException("آپلود صدا به Seed-VC ناموفق بود (${resp.code})")
             return json.parseToJsonElement(str).jsonArray[0].jsonPrimitive.content

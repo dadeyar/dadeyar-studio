@@ -21,8 +21,11 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AssistChip
@@ -53,10 +56,13 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AiProviderType
+import com.dadeyar.studio.data.AiThinkingEffort
+import com.dadeyar.studio.data.AiTtsMode
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.network.AiProviderService
+import com.dadeyar.studio.network.GatewayRelayConfig
 import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.quality.BaleAndEmailReporter
 import com.dadeyar.studio.quality.StudioQualityMonitor
@@ -93,13 +99,26 @@ fun SettingsScreen(
     var testingBale by remember { mutableStateOf(false) }
     var baleStatusMsg by remember { mutableStateOf<String?>(null) }
     var baleStatusOk by remember { mutableStateOf(false) }
+
+    var loadingModels by remember { mutableStateOf(false) }
+    var fetchedModels by remember { mutableStateOf<List<String>>(emptyList()) }
+    var modelsSearch by remember { mutableStateOf("") }
+    var modelsStatusMsg by remember { mutableStateOf<String?>(null) }
+    var showAdvancedModels by remember { mutableStateOf(false) }
+
+    var testingRelay by remember { mutableStateOf(false) }
+    var relayStatusMsg by remember { mutableStateOf<String?>(null) }
+    var relayStatusOk by remember { mutableStateOf(false) }
+    var showRelayKey by remember { mutableStateOf(false) }
+
     var savedToast by remember { mutableStateOf(false) }
 
     val quickModels = listOf(
         "gemini-4-hydrogen",
-        "gemini-3.8-flash",
         "gemini-2.5-flash",
-        "gpt-4o-mini"
+        "gpt-4o",
+        "claude-sonnet-4-5",
+        "deepseek-chat"
     )
 
     Column(
@@ -150,7 +169,7 @@ fun SettingsScreen(
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("۱. کلید و مدل هوش مصنوعی", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "می‌توانید کلید API گوگل (پیش‌فرض: gemini-4-hydrogen) یا هر سرویس سازگار با Gemini / OpenAI را وارد کنید.",
+                        "می‌توانید به گیت‌وی اختصاصی داده‌یار، گوگل جمنای، OpenAI، Claude، OpenRouter یا هر سرویس سازگار متصل شوید.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -226,19 +245,166 @@ fun SettingsScreen(
                                 draft = draft.copy(aiCustomBaseUrl = it)
                                 savedToast = false
                             },
-                            label = { Text("آدرس Endpoint سفارشی (اختیاری)") },
+                            label = { Text("آدرس Endpoint / گیت‌وی (اختیاری)") },
                             placeholder = {
                                 Text(
                                     if (draft.aiProviderType == AiProviderType.GEMINI) {
-                                        "پیش‌فرض: https://generativelanguage.googleapis.com/v1beta"
+                                        "مثلاً: https://api.dadeyar.ir/v1beta (یا پیش‌فرض گوگل)"
                                     } else {
-                                        "مثلاً: https://api.openai.com/v1"
+                                        "مثلاً: https://api.dadeyar.ir/v1 یا https://api.openai.com/v1"
                                     }
                                 )
                             },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+
+                    // Effort selector (Auto / Low / Medium / High)
+                    Text("میزان تلاش استدلال مدل (Effort / Thinking):", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "در حالت «پیش‌فرض مدل» هیچ محدودیتی ارسال نمی‌شود؛ سطوح کم، متوسط و زیاد برای کنترل عمق تحلیل و سرعت است (اگر مدلی پشتیبانی نکند، استودیو خودکار بدون آن ادامه می‌دهد).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AiThinkingEffort.entries.forEach { effort ->
+                            FilterChip(
+                                selected = draft.aiThinkingEffort == effort,
+                                onClick = {
+                                    draft = draft.copy(aiThinkingEffort = effort)
+                                    savedToast = false
+                                },
+                                label = { Text(effort.titleFa) }
+                            )
+                        }
+                    }
+
+                    // Live fetch models & advanced specialized model routing
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = !loadingModels && draft.aiApiKey.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    loadingModels = true
+                                    modelsStatusMsg = null
+                                    val res = aiService.fetchAvailableModels(draft)
+                                    loadingModels = false
+                                    res.onSuccess { list ->
+                                        fetchedModels = list
+                                        modelsStatusMsg = "${list.size} مدل فعال از سرور دریافت شد ✅"
+                                    }.onFailure { err ->
+                                        modelsStatusMsg = err.localizedMessage ?: "خطا در دریافت لیست مدل‌ها"
+                                    }
+                                }
+                            }
+                        ) {
+                            if (loadingModels) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text("دریافت لیست مدل‌های سرور")
+                        }
+
+                        OutlinedButton(
+                            onClick = { showAdvancedModels = !showAdvancedModels }
+                        ) {
+                            Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (showAdvancedModels) "بستن مدل‌های تخصصی (STT/TTS/بینایی)" else "تنظیم مدل‌های تخصصی (STT/TTS/بینایی)")
+                        }
+                    }
+
+                    modelsStatusMsg?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (fetchedModels.isNotEmpty()) Color(0xFF34D399) else MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    if (fetchedModels.isNotEmpty()) {
+                        if (fetchedModels.size > 10) {
+                            OutlinedTextField(
+                                value = modelsSearch,
+                                onValueChange = { modelsSearch = it },
+                                label = { Text("فیلتر نام مدل‌های دریافتی") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        val shown = fetchedModels
+                            .filter { modelsSearch.isBlank() || it.contains(modelsSearch.trim(), ignoreCase = true) }
+                            .take(24)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            shown.forEach { m ->
+                                FilterChip(
+                                    selected = draft.aiModelName == m,
+                                    onClick = {
+                                        draft = draft.copy(aiModelName = m)
+                                        savedToast = false
+                                    },
+                                    label = { Text(m) }
+                                )
+                            }
+                        }
+                    }
+
+                    if (showAdvancedModels) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "در صورت خالی بودن هر فیلد، از همان مدل اصلی و ارائه‌دهنده بالا استفاده می‌شود:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = draft.aiVisionModelName,
+                                    onValueChange = { draft = draft.copy(aiVisionModelName = it); savedToast = false },
+                                    label = { Text("مدل تحلیل تصویر/فریم (اختیاری)") },
+                                    placeholder = { Text("مثلاً: gpt-4o یا gemini-2.5-flash") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = draft.aiSttModelName,
+                                    onValueChange = { draft = draft.copy(aiSttModelName = it); savedToast = false },
+                                    label = { Text("مدل تبدیل گفتار به متن STT (اختیاری)") },
+                                    placeholder = { Text("مثلاً: whisper-1 یا gpt-4o-audio-preview") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = draft.aiTtsModelName,
+                                    onValueChange = { draft = draft.copy(aiTtsModelName = it); savedToast = false },
+                                    label = { Text("مدل تبدیل متن به گفتار TTS (اختیاری)") },
+                                    placeholder = { Text("مثلاً: tts-1 یا gemini-2.5-flash-preview-tts") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Text("پروتکل TTS:", style = MaterialTheme.typography.labelLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AiTtsMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = draft.aiTtsMode == mode,
+                                        onClick = {
+                                            draft = draft.copy(aiTtsMode = mode)
+                                            savedToast = false
+                                        },
+                                        label = { Text(mode.titleFa) }
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     Row(
@@ -272,6 +438,115 @@ fun SettingsScreen(
                                 text = aiTestMessage!!,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (aiTestOk) Color(0xFF34D399) else MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 1-B. Dadeyar Gateway VPN-Free Relay Card
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text("۱-ب. حالت بدون فیلترشکن — رله امن گیت‌وی (Relay)", style = MaterialTheme.typography.titleLarge)
+                    }
+                    Text(
+                        "با فعال‌سازی این گزینه، تمام سرویس‌های کلون صدا (OmniVoice / Seed-VC)، کشف سرور HuggingFace، آپلود موقت مدیا و انتشار اینستاگرام از طریق رله گیت‌وی داده‌یار بدون نیاز به VPN کار می‌کنند. (صرفاً پنجره مرورگر وب Google Flow در Split-Screen مستقیم روی دستگاه باز می‌شود.)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("عبور سرویس‌های مسدود از رله بدون فیلترشکن", style = MaterialTheme.typography.bodyLarge)
+                        Switch(
+                            checked = draft.useGatewayRelay,
+                            onCheckedChange = {
+                                draft = draft.copy(useGatewayRelay = it)
+                                savedToast = false
+                            }
+                        )
+                    }
+
+                    Text(
+                        "اگر فیلدهای زیر خالی بمانند، آدرس و کلید API بخش ۱ به‌صورت خودکار برای رله استفاده می‌شوند:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        OutlinedTextField(
+                            value = draft.relayBaseUrl,
+                            onValueChange = { draft = draft.copy(relayBaseUrl = it); savedToast = false },
+                            label = { Text("آدرس سرور رله گیت‌وی (اختیاری)") },
+                            placeholder = { Text("پیش‌فرض: همان آدرس بخش ۱") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = draft.relayApiKey,
+                            onValueChange = { draft = draft.copy(relayApiKey = it); savedToast = false },
+                            label = { Text("کلید API اختصاصی رله (اختیاری)") },
+                            placeholder = { Text("پیش‌فرض: همان کلید API بخش ۱") },
+                            singleLine = true,
+                            visualTransformation = if (showRelayKey) {
+                                androidx.compose.ui.text.input.VisualTransformation.None
+                            } else {
+                                androidx.compose.ui.text.input.PasswordVisualTransformation()
+                            },
+                            trailingIcon = {
+                                IconButton(onClick = { showRelayKey = !showRelayKey }) {
+                                    Icon(
+                                        if (showRelayKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = null
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedButton(
+                            enabled = !testingRelay,
+                            onClick = {
+                                scope.launch {
+                                    testingRelay = true
+                                    relayStatusMsg = null
+                                    val cfg = GatewayRelayConfig.fromSettings(draft.copy(useGatewayRelay = true))
+                                    val res = GatewayRelayConfig.checkCapabilities(cfg)
+                                    testingRelay = false
+                                    relayStatusOk = res.isSuccess
+                                    relayStatusMsg = res.getOrElse { it.localizedMessage ?: "خطا در بررسی رله" }
+                                }
+                            }
+                        ) {
+                            if (testingRelay) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text("تست وضعیت رله (/v1/relay/capabilities)")
+                        }
+                        relayStatusMsg?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (relayStatusOk) Color(0xFF34D399) else MaterialTheme.colorScheme.error
                             )
                         }
                     }

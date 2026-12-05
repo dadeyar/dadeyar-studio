@@ -317,7 +317,7 @@ fun AutoDubScreen(
                                 val synthRes = if (voiceMode == DubVoiceMode.GEMINI_TTS) {
                                     delay(900L)
                                     geminiTtsService.synthesizeSpeech(
-                                        apiKey = settings.aiApiKey,
+                                        settings = settings,
                                         text = seg.translatedText,
                                         voiceConfig = VoiceConfig(geminiVoice = selectedGeminiVoice),
                                         outWavFile = segWav
@@ -329,7 +329,8 @@ fun AutoDubScreen(
                                         refAudioFile = refFile!!,
                                         refText = "",
                                         speed = 1.0f,
-                                        outWavFile = segWav
+                                        outWavFile = segWav,
+                                        relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
                                     )
                                 }
                                 if (synthRes.isFailure) {

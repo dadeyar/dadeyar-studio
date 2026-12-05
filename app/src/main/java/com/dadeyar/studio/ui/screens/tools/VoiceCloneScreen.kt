@@ -542,7 +542,8 @@ fun VoiceCloneScreen(
                                 refAudioFile = ref,
                                 refText = refTranscript,
                                 speed = speed,
-                                outWavFile = out
+                                outWavFile = out,
+                                relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
                             )
                         }
                         isBusy = false

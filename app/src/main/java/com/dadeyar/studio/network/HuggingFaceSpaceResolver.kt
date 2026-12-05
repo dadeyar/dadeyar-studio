@@ -22,61 +22,74 @@ data class ResolvedSpace(
 /**
  * Automatically discovers and verifies live HuggingFace Gradio Spaces so the user never has
  * to manually hunt for or update Space URLs when a public Space sleeps or moves.
+ * Supports transparent routing through [GatewayRelayConfig] when VPN is unavailable.
  */
 class HuggingFaceSpaceResolver {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
     suspend fun resolveWorkingSpace(
         searchQuery: String,
         preferredUrl: String,
         fallbackUrls: List<String>,
-        preferredEndpoints: List<String>
+        preferredEndpoints: List<String>,
+        relayConfig: GatewayRelayConfig? = null
     ): Result<ResolvedSpace> = withContext(Dispatchers.IO) {
         val checked = LinkedHashSet<String>()
         val staticCandidates = (listOf(preferredUrl) + fallbackUrls)
             .mapNotNull { normalizeBaseUrl(it) }
+            .map { relayConfig?.rewriteHfSpaceUrl(it) ?: it }
             .distinct()
 
         for (candidate in staticCandidates) {
             if (!checked.add(candidate)) continue
-            probeSpace(candidate, preferredEndpoints)?.let { return@withContext Result.success(it) }
+            probeSpace(candidate, preferredEndpoints, relayConfig)?.let { return@withContext Result.success(it) }
         }
 
-        // Dynamic auto-discovery via HuggingFace Spaces search API
-        val discovered = runCatching { fetchRunningSpacesFromHub(searchQuery) }.getOrDefault(emptyList())
+        // Dynamic auto-discovery via HuggingFace Spaces search API (or Gateway Relay)
+        val discovered = runCatching { fetchRunningSpacesFromHub(searchQuery, relayConfig) }
+            .getOrDefault(emptyList())
+            .map { relayConfig?.rewriteHfSpaceUrl(it) ?: it }
         for (candidate in discovered) {
             if (!checked.add(candidate)) continue
-            probeSpace(candidate, preferredEndpoints)?.let { return@withContext Result.success(it) }
+            probeSpace(candidate, preferredEndpoints, relayConfig)?.let { return@withContext Result.success(it) }
         }
 
-        Result.failure(
-            RuntimeException("در حال حاضر هیچ سرور آنلاین فعالی برای «$searchQuery» در HuggingFace در دسترس نیست. سیستم به طور خودکار به روش پشتیبان سوییچ می‌کند.")
-        )
+        val hint = if (relayConfig?.isActive == true) {
+            "سرور رله بررسی شد اما فضای فعالی برای «$searchQuery» در دسترس نیست."
+        } else {
+            "در حال حاضر هیچ سرور آنلاین فعالی برای «$searchQuery» در HuggingFace در دسترس نیست (در ایران بدون VPN گزینه «رله بدون فیلترشکن» را در تنظیمات فعال کنید)."
+        }
+        Result.failure(RuntimeException(hint))
     }
 
-    private fun fetchRunningSpacesFromHub(query: String): List<String> {
+    private fun fetchRunningSpacesFromHub(query: String, relayConfig: GatewayRelayConfig?): List<String> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val req = Request.Builder()
-            .url("https://huggingface.co/api/spaces?search=$encoded&sort=likes&direction=-1&limit=12")
-            .get()
-            .build()
-        client.newCall(req).execute().use { resp ->
+        val targetUrl = relayConfig?.hfSpacesSearchUrl(encoded, limit = 12)
+            ?: "https://huggingface.co/api/spaces?search=$encoded&sort=likes&direction=-1&limit=12"
+        val reqBuilder = Request.Builder().url(targetUrl).get()
+        relayConfig?.applyAuthIfNeeded(reqBuilder, targetUrl)
+        client.newCall(reqBuilder.build()).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
             val body = resp.body?.string().orEmpty()
             return parseRunningGradioSpaceUrls(body)
         }
     }
 
-    private fun probeSpace(baseUrl: String, preferredEndpoints: List<String>): ResolvedSpace? {
+    private fun probeSpace(
+        baseUrl: String,
+        preferredEndpoints: List<String>,
+        relayConfig: GatewayRelayConfig?
+    ): ResolvedSpace? {
         val infoUrls = listOf("$baseUrl/gradio_api/info", "$baseUrl/info")
         for (url in infoUrls) {
-            val req = Request.Builder().url(url).get().build()
+            val reqBuilder = Request.Builder().url(url).get()
+            relayConfig?.applyAuthIfNeeded(reqBuilder, url)
             val body = runCatching {
-                client.newCall(req).execute().use { resp ->
+                client.newCall(reqBuilder.build()).execute().use { resp ->
                     if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
                 }
             }.getOrDefault("")

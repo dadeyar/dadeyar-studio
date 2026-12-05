@@ -94,6 +94,7 @@ class InstagramScheduleWorker(
                 mp4File = localOutFile,
                 caption = post.caption,
                 customUploadUrl = settings.videoUploadEndpoint,
+                relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings),
                 onStep = {}
             )
             return if (pubRes.isSuccess) {

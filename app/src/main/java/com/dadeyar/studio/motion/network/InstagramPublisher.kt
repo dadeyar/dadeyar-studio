@@ -5,6 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.dadeyar.studio.network.GatewayRelayConfig
+import com.dadeyar.studio.quality.QualityReportCategory
+import com.dadeyar.studio.quality.StudioQualityMonitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -36,6 +39,7 @@ class InstagramPublisher {
         mp4File: File,
         caption: String,
         customUploadUrl: String = "",
+        relayConfig: GatewayRelayConfig? = null,
         onStep: (String) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
         val cleanUser = igUserId.trim()
@@ -51,7 +55,7 @@ class InstagramPublisher {
 
         try {
             onStep("آپلود موقت ویدئو برای دریافت لینک عمومی...")
-            val publicVideoUrl = uploadMp4ForPublicUrl(mp4File, customUploadUrl.trim())
+            val publicVideoUrl = uploadMp4ForPublicUrl(mp4File, customUploadUrl.trim(), relayConfig)
 
             onStep("ایجاد کانتینر ریلز در Instagram Graph API...")
             val createBody = FormBody.Builder()
@@ -62,12 +66,14 @@ class InstagramPublisher {
                 .add("access_token", cleanToken)
                 .build()
 
-            val createReq = Request.Builder()
-                .url("https://graph.facebook.com/v21.0/$cleanUser/media")
+            val createUrl = relayConfig?.metaGraphUrl("$cleanUser/media")
+                ?: "https://graph.facebook.com/v21.0/$cleanUser/media"
+            val createReqBuilder = Request.Builder()
+                .url(createUrl)
                 .post(createBody)
-                .build()
+            relayConfig?.applyAuthIfNeeded(createReqBuilder, createUrl)
 
-            val creationId = client.newCall(createReq).execute().use { resp ->
+            val creationId = client.newCall(createReqBuilder.build()).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     throw RuntimeException("خطای Graph API در ایجاد پست (${resp.code}): ${body.take(180)}")
@@ -80,11 +86,11 @@ class InstagramPublisher {
             var finished = false
             for (attempt in 1..24) {
                 delay(5000L)
-                val statusReq = Request.Builder()
-                    .url("https://graph.facebook.com/v21.0/$creationId?fields=status_code,status&access_token=$cleanToken")
-                    .get()
-                    .build()
-                val statusCode = client.newCall(statusReq).execute().use { resp ->
+                val statusUrl = relayConfig?.metaGraphUrl("$creationId?fields=status_code,status&access_token=$cleanToken")
+                    ?: "https://graph.facebook.com/v21.0/$creationId?fields=status_code,status&access_token=$cleanToken"
+                val statusReqBuilder = Request.Builder().url(statusUrl).get()
+                relayConfig?.applyAuthIfNeeded(statusReqBuilder, statusUrl)
+                val statusCode = client.newCall(statusReqBuilder.build()).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
                         throw RuntimeException("خطای بررسی وضعیت آپلود (${resp.code})")
@@ -107,12 +113,14 @@ class InstagramPublisher {
                 .add("creation_id", creationId)
                 .add("access_token", cleanToken)
                 .build()
-            val pubReq = Request.Builder()
-                .url("https://graph.facebook.com/v21.0/$cleanUser/media_publish")
+            val pubUrl = relayConfig?.metaGraphUrl("$cleanUser/media_publish")
+                ?: "https://graph.facebook.com/v21.0/$cleanUser/media_publish"
+            val pubReqBuilder = Request.Builder()
+                .url(pubUrl)
                 .post(pubBody)
-                .build()
+            relayConfig?.applyAuthIfNeeded(pubReqBuilder, pubUrl)
 
-            val mediaId = client.newCall(pubReq).execute().use { resp ->
+            val mediaId = client.newCall(pubReqBuilder.build()).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     throw RuntimeException("خطای انتشار نهایی (${resp.code}): ${body.take(180)}")
@@ -121,18 +129,37 @@ class InstagramPublisher {
             }
             Result.success(mediaId)
         } catch (e: Exception) {
-            Result.failure(RuntimeException(e.localizedMessage ?: "خطا در ارسال خودکار به اینستاگرام", e))
+            if (e !is kotlinx.coroutines.CancellationException) {
+                StudioQualityMonitor.reportError(
+                    category = QualityReportCategory.SERVICE_UNAVAILABLE,
+                    component = "InstagramPublisher",
+                    title = "خطای انتشار خودکار اینستاگرام",
+                    throwable = e
+                )
+            }
+            val vpnHint = if (relayConfig?.isActive != true) {
+                " (در ایران بدون VPN، گزینه «رله بدون فیلترشکن» را در بخش تنظیمات فعال کنید)"
+            } else {
+                ""
+            }
+            Result.failure(RuntimeException("${e.localizedMessage ?: "خطا در ارسال خودکار به اینستاگرام"}$vpnHint", e))
         }
     }
 
-    private fun uploadMp4ForPublicUrl(mp4File: File, customEndpoint: String): String {
-        val uploadUrl = customEndpoint.ifBlank { "https://tmpfiles.org/api/v1/upload" }
+    private fun uploadMp4ForPublicUrl(
+        mp4File: File,
+        customEndpoint: String,
+        relayConfig: GatewayRelayConfig?
+    ): String {
+        val uploadUrl = relayConfig?.mediaUploadUrl(customEndpoint)
+            ?: customEndpoint.ifBlank { "https://tmpfiles.org/api/v1/upload" }
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("file", mp4File.name, mp4File.asRequestBody("video/mp4".toMediaType()))
             .build()
-        val req = Request.Builder().url(uploadUrl).post(body).build()
-        client.newCall(req).execute().use { resp ->
+        val reqBuilder = Request.Builder().url(uploadUrl).post(body)
+        relayConfig?.applyAuthIfNeeded(reqBuilder, uploadUrl)
+        client.newCall(reqBuilder.build()).execute().use { resp ->
             val respStr = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
                 throw RuntimeException("آپلود فایل روی سرور واسط ناموفق بود (${resp.code})")

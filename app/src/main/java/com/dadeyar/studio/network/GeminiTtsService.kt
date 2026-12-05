@@ -1,7 +1,12 @@
 package com.dadeyar.studio.network
 
 import android.util.Base64
+import com.dadeyar.studio.data.AiProviderType
+import com.dadeyar.studio.data.AiTtsMode
+import com.dadeyar.studio.data.AppSettings
+import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.VoiceConfig
+import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.WavUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -20,12 +25,13 @@ import java.util.concurrent.TimeUnit
 class GeminiTtsService {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-    private val ttsModels = listOf(
+    private val defaultGeminiTtsModels = listOf(
         "gemini-3.8-flash-tts",
         "gemini-2.5-flash-preview-tts"
     )
@@ -35,13 +41,52 @@ class GeminiTtsService {
         text: String,
         voiceConfig: VoiceConfig,
         outWavFile: File
+    ): Result<Float> = synthesizeSpeech(
+        settings = AppSettings(aiApiKey = apiKey),
+        text = text,
+        voiceConfig = voiceConfig,
+        outWavFile = outWavFile
+    )
+
+    suspend fun synthesizeSpeech(
+        settings: AppSettings,
+        text: String,
+        voiceConfig: VoiceConfig,
+        outWavFile: File
     ): Result<Float> = withContext(Dispatchers.IO) {
-        val cleanKey = apiKey.trim()
+        val cleanKey = settings.aiApiKey.trim()
         if (cleanKey.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("کلید API گوگل در تنظیمات وارد نشده است."))
+            return@withContext Result.failure(IllegalArgumentException("کلید API هوش مصنوعی در تنظیمات وارد نشده است."))
         }
         if (text.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("متن نریشن سکانس خالی است."))
+        }
+
+        val useOpenAiSpeech = when (settings.aiTtsMode) {
+            AiTtsMode.OPENAI_SPEECH -> true
+            AiTtsMode.GEMINI_TTS -> false
+            AiTtsMode.AUTO -> settings.aiProviderType == AiProviderType.OPENAI_COMPATIBLE
+        }
+
+        if (useOpenAiSpeech) {
+            synthesizeViaOpenAiSpeech(settings, cleanKey, text, voiceConfig, outWavFile)
+        } else {
+            synthesizeViaGeminiRest(settings, cleanKey, text, voiceConfig, outWavFile)
+        }
+    }
+
+    private suspend fun synthesizeViaGeminiRest(
+        settings: AppSettings,
+        cleanKey: String,
+        text: String,
+        voiceConfig: VoiceConfig,
+        outWavFile: File
+    ): Result<Float> {
+        val customModel = settings.aiTtsModelName.trim()
+        val modelCandidates = if (customModel.isNotBlank() && !customModel.startsWith("tts-", ignoreCase = true)) {
+            (listOf(customModel) + defaultGeminiTtsModels).distinct()
+        } else {
+            defaultGeminiTtsModels
         }
 
         val spokenPrompt = buildTtsInputText(text, voiceConfig)
@@ -62,9 +107,13 @@ class GeminiTtsService {
         """.trimIndent()
 
         var lastError = "خطا در تولید صدای جمنای."
-        for (model in ttsModels) {
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$cleanKey"
-            val req = Request.Builder().url(url).post(payload.toRequestBody(jsonMediaType)).build()
+        for (model in modelCandidates) {
+            val url = AiProviderService.buildGeminiEndpoint(model, cleanKey, settings.aiCustomBaseUrl)
+            val req = Request.Builder()
+                .url(url)
+                .header("x-goog-api-key", cleanKey)
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
             try {
                 client.newCall(req).execute().use { resp ->
                     val bodyStr = resp.body?.string().orEmpty()
@@ -81,11 +130,17 @@ class GeminiTtsService {
                             WavUtils.wrapPcmToWav(rawBytes, outWavFile, sampleRate = rate, channels = 1)
                         }
                         val dur = WavUtils.getWavDurationSec(outWavFile).coerceAtLeast(1.5f)
-                        return@withContext Result.success(dur)
+                        return Result.success(dur)
                     } else {
                         lastError = "خطای سرویس Gemini TTS (${resp.code})"
                         if (resp.code == 429) delay(1800L) else if (resp.code !in listOf(404, 500, 503)) {
-                            return@withContext Result.failure(RuntimeException(lastError))
+                            com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                                category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                                component = "GeminiTtsService($model)",
+                                title = "خطای تولید صدای جمنای (${resp.code})",
+                                causeSummary = lastError
+                            )
+                            return Result.failure(RuntimeException(lastError))
                         }
                     }
                 }
@@ -93,7 +148,81 @@ class GeminiTtsService {
                 lastError = "خطای تولید صوت: ${e.localizedMessage ?: "نامشخص"}"
             }
         }
-        Result.failure(RuntimeException(lastError))
+        com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+            category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+            component = "GeminiTtsService(Gemini)",
+            title = "عدم موفقیت تولید صدای جمنای",
+            causeSummary = lastError
+        )
+        return Result.failure(RuntimeException(lastError))
+    }
+
+    private fun synthesizeViaOpenAiSpeech(
+        settings: AppSettings,
+        cleanKey: String,
+        text: String,
+        voiceConfig: VoiceConfig,
+        outWavFile: File
+    ): Result<Float> {
+        val ttsModel = settings.aiTtsModelName.trim().ifBlank { "tts-1" }
+        val endpoint = AiProviderService.buildOpenAiSpeechEndpoint(settings.aiCustomBaseUrl)
+        val openAiVoice = mapToOpenAiVoice(voiceConfig.geminiVoice)
+        val payload = buildOpenAiSpeechPayload(
+            model = ttsModel,
+            inputText = text.trim(),
+            voice = openAiVoice,
+            speed = voiceConfig.speed.multiplier
+        )
+
+        val req = Request.Builder()
+            .url(endpoint)
+            .header("Authorization", "Bearer $cleanKey")
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+
+        return try {
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val errBody = resp.body?.string().orEmpty()
+                    val msg = "خطای سرویس تولید صوت (${resp.code}): ${errBody.take(140)}"
+                    com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                        category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                        component = "GeminiTtsService(OpenAI:$ttsModel)",
+                        title = "خطای تولید صوت /v1/audio/speech (${resp.code})",
+                        causeSummary = msg
+                    )
+                    return Result.failure(RuntimeException(msg))
+                }
+                val bytes = resp.body?.bytes() ?: return Result.failure(IllegalStateException("فایل صوتی خروجی خالی بود."))
+                outWavFile.parentFile?.mkdirs()
+                if (bytes.size > 44 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF") {
+                    outWavFile.writeBytes(bytes)
+                } else {
+                    val tempFile = File(outWavFile.parentFile, "tts_raw_${System.currentTimeMillis()}.tmp")
+                    try {
+                        tempFile.writeBytes(bytes)
+                        val decRes = AudioDecoder.decodeFileToMono44100Wav(tempFile, outWavFile)
+                        if (decRes.isFailure) {
+                            tempFile.copyTo(outWavFile, overwrite = true)
+                        }
+                    } finally {
+                        tempFile.delete()
+                    }
+                }
+                val dur = WavUtils.getWavDurationSec(outWavFile).coerceAtLeast(1.5f)
+                Result.success(dur)
+            }
+        } catch (e: Exception) {
+            if (e !is kotlinx.coroutines.CancellationException) {
+                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                    category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                    component = "GeminiTtsService(OpenAI:$ttsModel)",
+                    title = "اختلال اتصال به سرویس /v1/audio/speech",
+                    throwable = e
+                )
+            }
+            Result.failure(RuntimeException("خطای تولید صوت OpenAI/Gateway: ${e.localizedMessage ?: "نامشخص"}", e))
+        }
     }
 
     private fun extractAudioInlineData(rawResponse: String): Pair<String, String> {
@@ -110,19 +239,46 @@ class GeminiTtsService {
         throw IllegalStateException("فایل صوتی در پاسخ وجود نداشت.")
     }
 
-    private fun jsonEscape(value: String): String =
-        "\"" + value
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("\n", "\\n")
-            .replace("\r", "")
-            .replace("\t", "\\t") + "\""
-
     companion object {
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
         fun buildTtsInputText(text: String, voiceConfig: VoiceConfig): String {
             return "[${voiceConfig.mood.ttsTag}, ${voiceConfig.speed.ttsTag}, Iranian Persian] ${text.trim()}"
         }
+
+        fun mapToOpenAiVoice(geminiVoice: GeminiVoice): String = when (geminiVoice) {
+            GeminiVoice.DESPINA -> "nova"
+            GeminiVoice.AOEDE -> "shimmer"
+            GeminiVoice.KORE -> "alloy"
+            GeminiVoice.PUCK -> "echo"
+            GeminiVoice.CHARON -> "onyx"
+            GeminiVoice.ORION -> "fable"
+        }
+
+        fun buildOpenAiSpeechPayload(
+            model: String,
+            inputText: String,
+            voice: String,
+            speed: Float = 1.0f
+        ): String {
+            val clampedSpeed = speed.coerceIn(0.5f, 2.0f)
+            return """
+                {
+                  "model": ${jsonEscape(model)},
+                  "input": ${jsonEscape(inputText)},
+                  "voice": ${jsonEscape(voice)},
+                  "response_format": "wav",
+                  "speed": $clampedSpeed
+                }
+            """.trimIndent()
+        }
+
+        private fun jsonEscape(value: String): String =
+            "\"" + value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "")
+                .replace("\t", "\\t") + "\""
     }
 }

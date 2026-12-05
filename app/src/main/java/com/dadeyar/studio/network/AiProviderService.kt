@@ -1,25 +1,34 @@
 package com.dadeyar.studio.network
 
 import com.dadeyar.studio.data.AiProviderType
+import com.dadeyar.studio.data.AiThinkingEffort
 import com.dadeyar.studio.data.AppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 class AiProviderService {
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(45, TimeUnit.SECONDS)
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(210, TimeUnit.SECONDS)
+        .writeTimeout(90, TimeUnit.SECONDS)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -46,6 +55,46 @@ class AiProviderService {
         )
     }
 
+    suspend fun fetchAvailableModels(settings: AppSettings): Result<List<String>> = withContext(Dispatchers.IO) {
+        val cleanKey = settings.aiApiKey.trim()
+        if (cleanKey.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("ابتدا کلید API را وارد کنید."))
+        }
+        try {
+            val req = when (settings.aiProviderType) {
+                AiProviderType.GEMINI -> Request.Builder()
+                    .url(buildGeminiModelsEndpoint(cleanKey, settings.aiCustomBaseUrl))
+                    .header("x-goog-api-key", cleanKey)
+                    .get()
+                    .build()
+                AiProviderType.OPENAI_COMPATIBLE -> Request.Builder()
+                    .url(buildOpenAiModelsEndpoint(settings.aiCustomBaseUrl))
+                    .header("Authorization", "Bearer $cleanKey")
+                    .get()
+                    .build()
+            }
+            client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(
+                        RuntimeException("خطا در دریافت لیست مدل‌ها (HTTP ${resp.code}): ${friendlyHttpError(resp.code, bodyStr)}")
+                    )
+                }
+                val parsed = when (settings.aiProviderType) {
+                    AiProviderType.GEMINI -> parseGeminiModelsJson(bodyStr)
+                    AiProviderType.OPENAI_COMPATIBLE -> parseOpenAiModelsJson(bodyStr)
+                }
+                if (parsed.isEmpty()) {
+                    Result.failure(IllegalStateException("مدل فعالی در پاسخ سرور یافت نشد."))
+                } else {
+                    Result.success(parsed)
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(RuntimeException("عدم موفقیت دریافت لیست مدل‌ها: ${e.localizedMessage ?: "نامشخص"}", e))
+        }
+    }
+
     suspend fun generateText(
         settings: AppSettings,
         systemPrompt: String,
@@ -56,20 +105,35 @@ class AiProviderService {
             return@withContext Result.failure(IllegalArgumentException("کلید API هوش مصنوعی در تنظیمات وارد نشده است."))
         }
         val model = settings.aiModelName.trim().ifBlank { "gemini-4-hydrogen" }
+        val effort = settings.aiThinkingEffort
 
         return@withContext when (settings.aiProviderType) {
-            AiProviderType.GEMINI -> callGeminiRest(
-                apiKey = cleanKey,
-                model = model,
-                customBaseUrl = settings.aiCustomBaseUrl,
-                payload = buildGeminiTextPayload(systemPrompt, userPrompt)
-            )
-            AiProviderType.OPENAI_COMPATIBLE -> callOpenAiCompatible(
-                apiKey = cleanKey,
-                model = model,
-                customBaseUrl = settings.aiCustomBaseUrl,
-                payload = buildOpenAiPayload(model, systemPrompt, userPrompt)
-            )
+            AiProviderType.GEMINI -> {
+                val primaryPayload = buildGeminiTextPayload(systemPrompt, userPrompt, effort = effort, model = model)
+                val fallbackPayload = if (effort != AiThinkingEffort.AUTO) {
+                    buildGeminiTextPayload(systemPrompt, userPrompt, effort = AiThinkingEffort.AUTO, model = model)
+                } else null
+                callGeminiRest(
+                    apiKey = cleanKey,
+                    model = model,
+                    customBaseUrl = settings.aiCustomBaseUrl,
+                    payload = primaryPayload,
+                    fallbackPayloadWithoutEffort = fallbackPayload
+                )
+            }
+            AiProviderType.OPENAI_COMPATIBLE -> {
+                val primaryPayload = buildOpenAiPayload(model, systemPrompt, userPrompt, effort = effort)
+                val fallbackPayload = if (effort != AiThinkingEffort.AUTO) {
+                    buildOpenAiPayload(model, systemPrompt, userPrompt, effort = AiThinkingEffort.AUTO)
+                } else null
+                callOpenAiCompatible(
+                    apiKey = cleanKey,
+                    model = model,
+                    customBaseUrl = settings.aiCustomBaseUrl,
+                    payload = primaryPayload,
+                    fallbackPayloadWithoutEffort = fallbackPayload
+                )
+            }
         }
     }
 
@@ -93,29 +157,129 @@ class AiProviderService {
         if (cleanKey.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("کلید API هوش مصنوعی در تنظیمات وارد نشده است."))
         }
-        val model = settings.aiModelName.trim().ifBlank { "gemini-4-hydrogen" }
+
+        val hasAudio = mediaParts.any { it.first.startsWith("audio/", ignoreCase = true) }
+        val hasImage = mediaParts.any { it.first.startsWith("image/", ignoreCase = true) }
+        val hasVideo = mediaParts.any { it.first.startsWith("video/", ignoreCase = true) }
+
+        val sttCandidate = settings.aiSttModelName.trim()
+        val visionCandidate = settings.aiVisionModelName.trim()
+        val model = when {
+            hasAudio && !hasImage && sttCandidate.isNotBlank() && !sttCandidate.contains("whisper", ignoreCase = true) -> sttCandidate
+            hasImage && visionCandidate.isNotBlank() -> visionCandidate
+            else -> settings.aiModelName.trim().ifBlank { "gemini-4-hydrogen" }
+        }
+        val effort = settings.aiThinkingEffort
 
         return@withContext when (settings.aiProviderType) {
-            AiProviderType.GEMINI -> callGeminiRest(
-                apiKey = cleanKey,
-                model = model,
-                customBaseUrl = settings.aiCustomBaseUrl,
-                payload = buildGeminiMultiPartsPayload(prompt, mediaParts)
-            )
+            AiProviderType.GEMINI -> {
+                val primaryPayload = buildGeminiMultiPartsPayload(prompt, mediaParts, effort = effort, model = model)
+                val fallbackPayload = if (effort != AiThinkingEffort.AUTO) {
+                    buildGeminiMultiPartsPayload(prompt, mediaParts, effort = AiThinkingEffort.AUTO, model = model)
+                } else null
+                callGeminiRest(
+                    apiKey = cleanKey,
+                    model = model,
+                    customBaseUrl = settings.aiCustomBaseUrl,
+                    payload = primaryPayload,
+                    fallbackPayloadWithoutEffort = fallbackPayload
+                )
+            }
             AiProviderType.OPENAI_COMPATIBLE -> {
-                if (mediaParts.all { it.first.startsWith("image/") }) {
-                    callOpenAiCompatible(
-                        apiKey = cleanKey,
-                        model = model,
-                        customBaseUrl = settings.aiCustomBaseUrl,
-                        payload = buildOpenAiMultiImagesPayload(model, prompt, mediaParts)
-                    )
-                } else {
-                    Result.failure(
-                        IllegalArgumentException("تحلیل مستقیم فایل ویدئو/صوت فقط در حالت Gemini REST پشتیبانی می‌شود.")
+                if (hasVideo) {
+                    return@withContext Result.failure(
+                        IllegalArgumentException("ارسال مستقیم فایل ویدئوی خام در حالت OpenAI-Compatible پشتیبانی نمی‌شود (استودیو فریم‌های کلیدی را به‌صورت خودکار به‌عنوان تصویر تحلیل می‌کند).")
                     )
                 }
+                val supported = mediaParts.all {
+                    it.first.startsWith("image/", ignoreCase = true) ||
+                        it.first.startsWith("audio/", ignoreCase = true)
+                }
+                if (!supported) {
+                    return@withContext Result.failure(
+                        IllegalArgumentException("فرمت رسانه انتخاب‌شده در حالت OpenAI-Compatible پشتیبانی نمی‌شود.")
+                    )
+                }
+                val primaryPayload = buildOpenAiMultiPartsPayload(model, prompt, mediaParts, effort = effort)
+                val fallbackPayload = if (effort != AiThinkingEffort.AUTO) {
+                    buildOpenAiMultiPartsPayload(model, prompt, mediaParts, effort = AiThinkingEffort.AUTO)
+                } else null
+                callOpenAiCompatible(
+                    apiKey = cleanKey,
+                    model = model,
+                    customBaseUrl = settings.aiCustomBaseUrl,
+                    payload = primaryPayload,
+                    fallbackPayloadWithoutEffort = fallbackPayload
+                )
             }
+        }
+    }
+
+    suspend fun transcribeAudioFile(
+        settings: AppSettings,
+        audioFile: File,
+        language: String = "fa",
+        promptHint: String = ""
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val cleanKey = settings.aiApiKey.trim()
+        if (cleanKey.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("کلید API وارد نشده است."))
+        }
+        if (!audioFile.exists()) {
+            return@withContext Result.failure(IllegalArgumentException("فایل صوتی یافت نشد."))
+        }
+
+        val sttModel = settings.aiSttModelName.trim().ifBlank { "whisper-1" }
+        val endpoint = buildOpenAiTranscriptionsEndpoint(settings.aiCustomBaseUrl)
+        val mime = when {
+            audioFile.name.endsWith(".mp3", ignoreCase = true) -> "audio/mpeg"
+            audioFile.name.endsWith(".m4a", ignoreCase = true) -> "audio/mp4"
+            audioFile.name.endsWith(".ogg", ignoreCase = true) -> "audio/ogg"
+            else -> "audio/wav"
+        }
+
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", audioFile.name, audioFile.asRequestBody(mime.toMediaType()))
+            .addFormDataPart("model", sttModel)
+            .apply {
+                if (language.isNotBlank()) addFormDataPart("language", language.trim())
+                if (promptHint.isNotBlank()) addFormDataPart("prompt", promptHint.trim())
+            }
+            .build()
+
+        val req = Request.Builder()
+            .url(endpoint)
+            .header("Authorization", "Bearer $cleanKey")
+            .post(multipart)
+            .build()
+
+        try {
+            client.newCall(req).execute().use { resp ->
+                val bodyStr = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(RuntimeException(friendlyHttpError(resp.code, bodyStr)))
+                }
+                val parsed = runCatching {
+                    json.parseToJsonElement(bodyStr).jsonObject["text"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull()
+                val finalTxt = (parsed ?: bodyStr).trim()
+                if (finalTxt.isBlank()) {
+                    Result.failure(IllegalStateException("متنی از فایل صوتی استخراج نشد."))
+                } else {
+                    Result.success(finalTxt)
+                }
+            }
+        } catch (e: Exception) {
+            if (e !is kotlinx.coroutines.CancellationException) {
+                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                    category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                    component = "AiProviderService(STT:$sttModel)",
+                    title = "خطای تبدیل صوت به متن (/v1/audio/transcriptions)",
+                    throwable = e
+                )
+            }
+            Result.failure(RuntimeException("خطای ارتباط با سرویس STT: ${e.localizedMessage ?: "نامشخص"}", e))
         }
     }
 
@@ -123,15 +287,28 @@ class AiProviderService {
         apiKey: String,
         model: String,
         customBaseUrl: String,
-        payload: String
+        payload: String,
+        fallbackPayloadWithoutEffort: String? = null
     ): Result<String> {
         val url = buildGeminiEndpoint(model, apiKey, customBaseUrl)
-        val req = Request.Builder().url(url).post(payload.toRequestBody(jsonMediaType)).build()
+        val req = Request.Builder()
+            .url(url)
+            .header("x-goog-api-key", apiKey.trim())
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
         return try {
             client.newCall(req).execute().use { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) {
                     Result.success(extractGeminiCandidateText(bodyStr))
+                } else if (resp.code == 400 && fallbackPayloadWithoutEffort != null) {
+                    callGeminiRest(
+                        apiKey = apiKey,
+                        model = model,
+                        customBaseUrl = customBaseUrl,
+                        payload = fallbackPayloadWithoutEffort,
+                        fallbackPayloadWithoutEffort = null
+                    )
                 } else {
                     val friendly = friendlyHttpError(resp.code, bodyStr)
                     com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
@@ -164,12 +341,13 @@ class AiProviderService {
         apiKey: String,
         model: String,
         customBaseUrl: String,
-        payload: String
+        payload: String,
+        fallbackPayloadWithoutEffort: String? = null
     ): Result<String> {
         val url = buildOpenAiEndpoint(customBaseUrl)
         val req = Request.Builder()
             .url(url)
-            .addHeader("Authorization", "Bearer $apiKey")
+            .header("Authorization", "Bearer ${apiKey.trim()}")
             .post(payload.toRequestBody(jsonMediaType))
             .build()
         return try {
@@ -177,6 +355,14 @@ class AiProviderService {
                 val bodyStr = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) {
                     Result.success(extractOpenAiMessageText(bodyStr))
+                } else if (resp.code == 400 && fallbackPayloadWithoutEffort != null) {
+                    callOpenAiCompatible(
+                        apiKey = apiKey,
+                        model = model,
+                        customBaseUrl = customBaseUrl,
+                        payload = fallbackPayloadWithoutEffort,
+                        fallbackPayloadWithoutEffort = null
+                    )
                 } else {
                     val friendly = friendlyHttpError(resp.code, bodyStr)
                     com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
@@ -207,38 +393,112 @@ class AiProviderService {
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+        private val VERSIONED_TAIL_REGEX = Regex(""".*/v\d+$""", RegexOption.IGNORE_CASE)
+        private val GEMINI_VERSION_TAIL_REGEX = Regex(""".*/v1(beta)?$""", RegexOption.IGNORE_CASE)
+        private val OPENAI_STRIP_TAILS = listOf(
+            "/chat/completions",
+            "/audio/transcriptions",
+            "/audio/speech",
+            "/embeddings",
+            "/models"
+        )
+
+        fun normalizeOpenAiApiBase(customBaseUrl: String): String {
+            var base = customBaseUrl.trim().trimEnd('/')
+            if (base.isBlank()) return "https://api.openai.com/v1"
+            if (!base.startsWith("http://", ignoreCase = true) && !base.startsWith("https://", ignoreCase = true)) {
+                base = "https://$base"
+            }
+            for (tail in OPENAI_STRIP_TAILS) {
+                if (base.endsWith(tail, ignoreCase = true)) {
+                    base = base.dropLast(tail.length).trimEnd('/')
+                    break
+                }
+            }
+            return if (VERSIONED_TAIL_REGEX.matches(base)) base else "$base/v1"
+        }
+
+        fun normalizeGeminiApiBase(customBaseUrl: String): String {
+            var base = customBaseUrl.trim().trimEnd('/')
+            if (base.isBlank()) return "https://generativelanguage.googleapis.com/v1beta"
+            if (!base.startsWith("http://", ignoreCase = true) && !base.startsWith("https://", ignoreCase = true)) {
+                base = "https://$base"
+            }
+            if (base.endsWith("/models", ignoreCase = true)) {
+                base = base.dropLast("/models".length).trimEnd('/')
+            }
+            return if (GEMINI_VERSION_TAIL_REGEX.matches(base)) base else "$base/v1beta"
+        }
 
         fun buildGeminiEndpoint(model: String, apiKey: String, customBaseUrl: String): String {
-            val base = customBaseUrl.trim().trimEnd('/').ifBlank {
-                "https://generativelanguage.googleapis.com/v1beta"
-            }
+            val base = normalizeGeminiApiBase(customBaseUrl)
             val cleanModel = model.trim().removePrefix("models/")
             return "$base/models/$cleanModel:generateContent?key=${apiKey.trim()}"
         }
 
-        fun buildOpenAiEndpoint(customBaseUrl: String): String {
-            val base = customBaseUrl.trim().trimEnd('/').ifBlank { "https://api.openai.com/v1" }
-            return if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
+        fun buildGeminiModelsEndpoint(apiKey: String, customBaseUrl: String): String {
+            val base = normalizeGeminiApiBase(customBaseUrl)
+            return "$base/models?key=${apiKey.trim()}"
         }
 
-        fun buildGeminiTextPayload(systemPrompt: String, userPrompt: String): String {
+        fun buildOpenAiEndpoint(customBaseUrl: String): String =
+            "${normalizeOpenAiApiBase(customBaseUrl)}/chat/completions"
+
+        fun buildOpenAiModelsEndpoint(customBaseUrl: String): String =
+            "${normalizeOpenAiApiBase(customBaseUrl)}/models"
+
+        fun buildOpenAiTranscriptionsEndpoint(customBaseUrl: String): String =
+            "${normalizeOpenAiApiBase(customBaseUrl)}/audio/transcriptions"
+
+        fun buildOpenAiSpeechEndpoint(customBaseUrl: String): String =
+            "${normalizeOpenAiApiBase(customBaseUrl)}/audio/speech"
+
+        private fun buildGeminiGenerationConfigBlock(model: String, effort: AiThinkingEffort): String {
+            if (effort == AiThinkingEffort.AUTO) return ""
+            val thinkingJson = if (model.contains("2.5", ignoreCase = true)) {
+                """"thinkingBudget": ${effort.geminiBudgetTokens}"""
+            } else {
+                """"thinkingLevel": ${jsonEscape(effort.geminiLevel ?: "MEDIUM")}"""
+            }
+            return """"generationConfig": {"thinkingConfig": {$thinkingJson}},"""
+        }
+
+        fun buildGeminiTextPayload(
+            systemPrompt: String,
+            userPrompt: String,
+            effort: AiThinkingEffort = AiThinkingEffort.AUTO,
+            model: String = ""
+        ): String {
             val sysBlock = if (systemPrompt.isNotBlank()) {
                 """"systemInstruction": {"parts": [{"text": ${jsonEscape(systemPrompt)}}]},"""
             } else {
                 ""
             }
+            val genCfg = buildGeminiGenerationConfigBlock(model, effort)
             return """
                 {
                   $sysBlock
+                  $genCfg
                   "contents": [{"role": "user", "parts": [{"text": ${jsonEscape(userPrompt)}}]}]
                 }
             """.trimIndent()
         }
 
-        fun buildGeminiMultimodalPayload(prompt: String, mimeType: String, base64Data: String): String =
-            buildGeminiMultiPartsPayload(prompt, listOf(mimeType to base64Data))
+        fun buildGeminiMultimodalPayload(
+            prompt: String,
+            mimeType: String,
+            base64Data: String,
+            effort: AiThinkingEffort = AiThinkingEffort.AUTO,
+            model: String = ""
+        ): String = buildGeminiMultiPartsPayload(prompt, listOf(mimeType to base64Data), effort = effort, model = model)
 
-        fun buildGeminiMultiPartsPayload(prompt: String, mediaParts: List<Pair<String, String>>): String {
+        fun buildGeminiMultiPartsPayload(
+            prompt: String,
+            mediaParts: List<Pair<String, String>>,
+            effort: AiThinkingEffort = AiThinkingEffort.AUTO,
+            model: String = ""
+        ): String {
+            val genCfg = buildGeminiGenerationConfigBlock(model, effort)
             val inlineJson = mediaParts.joinToString(",\n") { (mime, b64) ->
                 """{"inlineData": {"mimeType": ${jsonEscape(mime)}, "data": ${jsonEscape(b64)}}}"""
             }
@@ -249,6 +509,7 @@ class AiProviderService {
             }
             return """
                 {
+                  $genCfg
                   "contents": [{
                     "role": "user",
                     "parts": [$partsJoined]
@@ -257,24 +518,60 @@ class AiProviderService {
             """.trimIndent()
         }
 
-        fun buildOpenAiMultiImagesPayload(model: String, prompt: String, imageParts: List<Pair<String, String>>): String {
-            val imgs = imageParts.joinToString(", ") { (mime, b64) ->
-                """{"type": "image_url", "image_url": {"url": "data:$mime;base64,$b64"}}"""
+        fun audioMimeToFormat(mimeType: String): String {
+            val lower = mimeType.lowercase()
+            return when {
+                lower.contains("mp3") || lower.contains("mpeg") -> "mp3"
+                lower.contains("ogg") || lower.contains("opus") -> "ogg"
+                lower.contains("flac") -> "flac"
+                lower.contains("m4a") || lower.contains("mp4") || lower.contains("aac") -> "m4a"
+                else -> "wav"
             }
-            val content = if (imgs.isNotBlank()) {
-                """{"type": "text", "text": ${jsonEscape(prompt)}}, $imgs"""
+        }
+
+        fun buildOpenAiMultiPartsPayload(
+            model: String,
+            prompt: String,
+            mediaParts: List<Pair<String, String>>,
+            effort: AiThinkingEffort = AiThinkingEffort.AUTO
+        ): String {
+            val effortLine = effort.openAiValue?.let { """"reasoning_effort": ${jsonEscape(it)},""" }.orEmpty()
+            val encodedMedia = mediaParts.joinToString(", ") { (mime, b64) ->
+                if (mime.startsWith("audio/", ignoreCase = true)) {
+                    val fmt = audioMimeToFormat(mime)
+                    """{"type": "input_audio", "input_audio": {"data": ${jsonEscape(b64)}, "format": ${jsonEscape(fmt)}}}"""
+                } else {
+                    """{"type": "image_url", "image_url": {"url": "data:$mime;base64,$b64"}}"""
+                }
+            }
+            val content = if (encodedMedia.isNotBlank()) {
+                """{"type": "text", "text": ${jsonEscape(prompt)}}, $encodedMedia"""
             } else {
                 """{"type": "text", "text": ${jsonEscape(prompt)}}"""
             }
             return """
                 {
                   "model": ${jsonEscape(model)},
+                  $effortLine
                   "messages": [{"role": "user", "content": [$content]}]
                 }
             """.trimIndent()
         }
 
-        fun buildOpenAiPayload(model: String, systemPrompt: String, userPrompt: String): String {
+        fun buildOpenAiMultiImagesPayload(
+            model: String,
+            prompt: String,
+            imageParts: List<Pair<String, String>>,
+            effort: AiThinkingEffort = AiThinkingEffort.AUTO
+        ): String = buildOpenAiMultiPartsPayload(model, prompt, imageParts, effort = effort)
+
+        fun buildOpenAiPayload(
+            model: String,
+            systemPrompt: String,
+            userPrompt: String,
+            effort: AiThinkingEffort = AiThinkingEffort.AUTO
+        ): String {
+            val effortLine = effort.openAiValue?.let { """"reasoning_effort": ${jsonEscape(it)},""" }.orEmpty()
             val sysMsg = if (systemPrompt.isNotBlank()) {
                 """{"role": "system", "content": ${jsonEscape(systemPrompt)}},"""
             } else {
@@ -283,6 +580,7 @@ class AiProviderService {
             return """
                 {
                   "model": ${jsonEscape(model)},
+                  $effortLine
                   "messages": [
                     $sysMsg
                     {"role": "user", "content": ${jsonEscape(userPrompt)}}
@@ -292,18 +590,26 @@ class AiProviderService {
         }
 
         fun buildOpenAiImagePayload(model: String, prompt: String, mimeType: String, base64Data: String): String =
-            """
-                {
-                  "model": ${jsonEscape(model)},
-                  "messages": [{
-                    "role": "user",
-                    "content": [
-                      {"type": "text", "text": ${jsonEscape(prompt)}},
-                      {"type": "image_url", "image_url": {"url": "data:$mimeType;base64,$base64Data"}}
-                    ]
-                  }]
-                }
-            """.trimIndent()
+            buildOpenAiMultiPartsPayload(model, prompt, listOf(mimeType to base64Data))
+
+        fun parseOpenAiModelsJson(rawResponse: String): List<String> {
+            val root = runCatching { json.parseToJsonElement(rawResponse).jsonObject }.getOrNull() ?: return emptyList()
+            val arr = root["data"] as? JsonArray ?: return emptyList()
+            return arr.mapNotNull { elem ->
+                (elem as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+            }.distinct().sorted()
+        }
+
+        fun parseGeminiModelsJson(rawResponse: String): List<String> {
+            val root = runCatching { json.parseToJsonElement(rawResponse).jsonObject }.getOrNull() ?: return emptyList()
+            val arr = root["models"] as? JsonArray ?: return emptyList()
+            return arr.mapNotNull { elem ->
+                (elem as? JsonObject)?.get("name")?.jsonPrimitive?.contentOrNull
+                    ?.removePrefix("models/")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+            }.distinct().sorted()
+        }
 
         fun extractGeminiCandidateText(rawResponse: String): String {
             val root = json.parseToJsonElement(rawResponse).jsonObject
@@ -311,7 +617,14 @@ class AiProviderService {
                 ?: throw IllegalStateException("پاسخی از مدل دریافت نشد.")
             val parts = candidates[0].jsonObject["content"]?.jsonObject?.get("parts")?.jsonArray
                 ?: throw IllegalStateException("محتوای پاسخ خالی است.")
-            return parts.firstNotNullOfOrNull { it.jsonObject["text"]?.jsonPrimitive?.content }
+            val regular = parts.filter { part ->
+                val obj = part as? JsonObject ?: return@filter false
+                val isThought = obj["thought"]?.jsonPrimitive?.booleanOrNull == true
+                !isThought && !obj["text"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
+            }.joinToString("") { it.jsonObject["text"]!!.jsonPrimitive.content }
+            if (regular.isNotBlank()) return regular
+
+            return parts.firstNotNullOfOrNull { (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull }
                 ?: throw IllegalStateException("متنی در پاسخ مدل وجود نداشت.")
         }
 
@@ -319,8 +632,34 @@ class AiProviderService {
             val root = json.parseToJsonElement(rawResponse).jsonObject
             val choices = root["choices"]?.jsonArray
                 ?: throw IllegalStateException("پاسخی از سرویس دریافت نشد.")
-            return choices[0].jsonObject["message"]?.jsonObject?.get("content")?.jsonPrimitive?.content
-                ?: throw IllegalStateException("متن پیام در پاسخ خالی است.")
+            val firstChoice = choices.firstOrNull()?.jsonObject
+                ?: throw IllegalStateException("پاسخی در choices یافت نشد.")
+            val messageObj = firstChoice["message"] as? JsonObject
+            val contentElem = messageObj?.get("content")
+            val fromContent = when (contentElem) {
+                is JsonPrimitive -> contentElem.contentOrNull
+                is JsonArray -> contentElem.mapNotNull { part ->
+                    when (part) {
+                        is JsonPrimitive -> part.contentOrNull
+                        is JsonObject -> {
+                            val type = part["type"]?.jsonPrimitive?.contentOrNull
+                            if (type == null || type == "text" || type == "output_text") {
+                                part["text"]?.jsonPrimitive?.contentOrNull
+                                    ?: part["content"]?.jsonPrimitive?.contentOrNull
+                            } else {
+                                null
+                            }
+                        }
+                        else -> null
+                    }
+                }.joinToString("").takeIf { it.isNotBlank() }
+                else -> null
+            }
+            val fallback = fromContent?.takeIf { it.isNotBlank() }
+                ?: firstChoice["text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: messageObj?.get("reasoning_content")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+
+            return fallback ?: throw IllegalStateException("متن پیام در پاسخ خالی است.")
         }
 
         private fun friendlyHttpError(code: Int, body: String): String = when (code) {

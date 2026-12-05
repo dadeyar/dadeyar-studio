@@ -154,6 +154,12 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v1.2.0 — پشتیبانی همه‌مدلی (Multi-Model)، کنترل Effort و حالت بدون فیلترشکن Dadeyar Gateway Relay (2026-12-05):**
+  - افزودن کنترل **میزان تلاش استدلال مدل (`AiThinkingEffort`: `Auto / Low / Medium / High`)** هم برای Gemini (`thinkingLevel` / `thinkingBudget` به‌همراه پرش خودکار بخش‌های `thought`) و هم سرویس‌های OpenAI-Compatible (`reasoning_effort`) با Fallback خودکار در صورت عدم پشتیبانی مدل.
+  - آزادسازی کامل لایه هوش مصنوعی در `AiProviderService.kt` و `StudioAiWorkflows.kt`: افزایش تایم‌اوت شبکه به ۲۱۰ ثانیه، نرمال‌سازی هوشمند آدرس‌های گیت‌وی (`/v1` و `/v1beta`)، پشتیبانی ارسال صوت (`input_audio` و `/v1/audio/transcriptions`) و دوبله خودکار ۲مرحله‌ای برای مدل‌های غیرچندرسانه‌ای، دریافت زنده لیست مدل‌های فعال سرور (`/v1/models` و `/v1beta/models`) و تفکیک اختیاری مدل بینایی / STT / TTS.
+  - چندپروتکلی‌شدن **`GeminiTtsService.kt`** (`AiTtsMode`: پشتیبانی هم‌زمان Gemini TTS روی گیت‌وی/گوگل و OpenAI `/v1/audio/speech`).
+  - ایجاد **`GatewayRelayConfig.kt`** و اتصال به `HuggingFaceSpaceResolver`، `OmniVoiceSpaceService`، `SeedVcService`، `LipSyncVoiceReplacer` و `InstagramPublisher` برای عبور بدون نیاز به فیلترشکن از مسیرهای `/v1/relay/hf/spaces`، `/v1/relay/hf-space/{sub}`، `/v1/relay/meta/v21.0/...` و `/v1/relay/media/upload` + دکمه تست `/v1/relay/capabilities` در `SettingsScreen.kt`.
+  - پاس کامل **۳۴/۳۴ تست واحد** در ۷ سوئیت (`GatewayAndMultiModelTests` با ۵ تست جدید)، بیلد **`DadeyarStudio.apk`** (`108,835,509` بایت) و بروزرسانی `graphify` (`1462 nodes, 5349 edges, 62 communities`).
 - **v1.1.1 — اصلاح ایمیل گزارش‌ها + صفحه و کارت «درباره برنامه و سازنده» (2026-12-05):**
   - اصلاح آدرس ایمیل پیش‌فرض گزارش‌ها به **`ehanalvandi1984@gmail.com`** در `local.properties`، `app/build.gradle.kts` (`versionCode = 3`, `versionName = "1.1.1"`), `StudioModels.kt` و مهاجرت خودکار (`getSettings()`) در `StudioStorage.kt` برای نصب‌های قبلی.
   - ایجاد صفحه و کارت **`AboutStudioScreen.kt`** (`AboutAuthorSectionCard`, `StudioAboutInfo`) جهت معرفی نویسنده و طراح نرم‌افزار **احسان الوندی** با لینک مستقیم تلگرام (`@ehsanalvandi`)، وب‌سایت (`www.ehsanalvandi.ir`) و ایمیل پشتیبانی، و اتصال به بخش ابزارها (`ToolRoute.ABOUT`) و پایین صفحه تنظیمات.

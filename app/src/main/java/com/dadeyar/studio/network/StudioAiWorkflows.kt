@@ -1,12 +1,14 @@
 package com.dadeyar.studio.network
 
 import android.util.Base64
+import com.dadeyar.studio.data.AiProviderType
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.CharacterPreset
 import com.dadeyar.studio.data.DubSegment
 import com.dadeyar.studio.data.DubTargetLanguage
 import com.dadeyar.studio.data.EnvironmentPreset
 import com.dadeyar.studio.data.VoiceGender
+import com.dadeyar.studio.engine.WavUtils
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.jsonArray
@@ -42,6 +44,20 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         if (!wavFile16k.exists()) {
             return Result.failure(IllegalArgumentException("فایل صوتی برای تبدیل به متن یافت نشد."))
         }
+        if (settings.aiProviderType == AiProviderType.OPENAI_COMPATIBLE) {
+            val sttRes = aiService.transcribeAudioFile(
+                settings = settings,
+                audioFile = wavFile16k,
+                language = if (addPersianDiacritics) "fa" else "",
+                promptHint = if (addPersianDiacritics) "Persian spoken speech with accurate punctuation" else ""
+            )
+            if (sttRes.isSuccess) {
+                val rawTranscript = sttRes.getOrThrow()
+                if (!addPersianDiacritics) return Result.success(rawTranscript)
+                val diacritized = diacritizePersianForSpeech(settings, rawTranscript).getOrNull()
+                return Result.success(diacritized?.takeIf { it.isNotBlank() } ?: rawTranscript)
+            }
+        }
         val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
         val diacriticRule = if (addPersianDiacritics) {
             "If the speech is Persian, output clean punctuated Iranian Persian WITH full Persian diacritics (اعراب کامل: فتحه، کسره، ضمه، تشدید و کسره اضافه) and prefer 'یِک + اسمِ + صفت' over 'اسم+ی+صفت'."
@@ -75,7 +91,44 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
               {"startSec": 0.5, "endSec": 4.2, "originalText": "...", "translatedText": "..."}
             ]
         """.trimIndent()
-        return aiService.generateMultimodal(settings, prompt, "audio/wav", b64).mapCatching { raw ->
+        val directRes = aiService.generateMultimodal(settings, prompt, "audio/wav", b64)
+        if (directRes.isSuccess) {
+            val parsed = runCatching {
+                val segs = parseDubSegmentsJson(directRes.getOrThrow())
+                if (segs.isEmpty()) throw IllegalStateException("گفتاری در صوت ویدئو تشخیص داده نشد.")
+                segs
+            }
+            if (parsed.isSuccess || settings.aiProviderType == AiProviderType.GEMINI) {
+                return parsed
+            }
+        } else if (settings.aiProviderType == AiProviderType.GEMINI) {
+            return directRes.mapCatching { emptyList() }
+        }
+
+        // OpenAI-compatible 2-stage fallback: /v1/audio/transcriptions + active chat model segmentation
+        val sttRes = aiService.transcribeAudioFile(settings, wavFile16k, language = "")
+        if (sttRes.isFailure) {
+            return Result.failure(
+                directRes.exceptionOrNull()
+                    ?: sttRes.exceptionOrNull()
+                    ?: RuntimeException("تبدیل و بخش‌بندی صوت ناموفق بود.")
+            )
+        }
+        val transcript = sttRes.getOrThrow()
+        val durSec = WavUtils.getWavDurationSec(wavFile16k).coerceAtLeast(2.0f)
+        val segSysPrompt = """
+            You are an expert dubbing scriptwriter and translator.
+            Split the provided transcript into natural timed spoken segments distributed logically within total audio duration 0.0 to ${"%.1f".format(durSec)} seconds, and translate each segment into: ${targetLanguage.promptInstruction}.
+            Keep each translated segment concise so it fits naturally inside (endSec - startSec).
+            If target language is Persian, avoid "اسم+ی+صفت" and use "یِک + اسمِ + صفت" with accurate Persian diacritics.
+            Output STRICT JSON array only:
+            [{"startSec": 0.5, "endSec": 4.2, "originalText": "...", "translatedText": "..."}]
+        """.trimIndent()
+        return aiService.generateText(
+            settings = settings,
+            systemPrompt = segSysPrompt,
+            userPrompt = "Total audio duration: ${"%.1f".format(durSec)}s\nTranscript:\n$transcript"
+        ).mapCatching { raw ->
             val segs = parseDubSegmentsJson(raw)
             if (segs.isEmpty()) throw IllegalStateException("گفتاری در صوت ویدئو تشخیص داده نشد.")
             segs
@@ -229,11 +282,16 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
                 json.parseToJsonElement(clean.substring(s, e + 1)).jsonObject
             }
 
-        private fun stripCodeFences(raw: String): String =
-            raw.trim()
+        private val codeFenceRegex = Regex("""```(?:json)?\s*([\s\S]*?)```""", RegexOption.IGNORE_CASE)
+
+        private fun stripCodeFences(raw: String): String {
+            val trimmed = raw.trim()
+            val match = codeFenceRegex.find(trimmed)
+            return (match?.groupValues?.getOrNull(1) ?: trimmed)
                 .removePrefix("```json")
                 .removePrefix("```")
                 .removeSuffix("```")
                 .trim()
+        }
     }
 }

@@ -51,12 +51,15 @@ class LipSyncVoiceReplacer(
             )
         }
 
+        val relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
+
         // Method 1: Auto-discovered Seed-VC (100% timing & intonation preservation)
         val seedVcRes = seedVcService.convertVoicePreservingTiming(
             preferredSpaceUrl = settings.seedVcSpaceUrl,
             sourceSpeechWav = extractedFlowWav,
             targetVoiceSampleWav = targetVoiceSampleWav,
-            outWavFile = outWavFile
+            outWavFile = outWavFile,
+            relayConfig = relayConfig
         )
         if (seedVcRes.isSuccess) {
             val res = seedVcRes.getOrThrow()
@@ -65,7 +68,7 @@ class LipSyncVoiceReplacer(
                 VoiceReplacementResult(
                     outputWavFile = outWavFile,
                     methodLabelFa = "Seed-VC (حفظ ۱۰۰٪ لب‌خوانی و لحن)",
-                    discoveredSeedVcUrl = res.usedSpaceUrl
+                    discoveredSeedVcUrl = com.dadeyar.studio.network.GatewayRelayConfig.extractOriginalHfSubdomainUrl(res.usedSpaceUrl)
                 )
             )
         }
@@ -85,7 +88,8 @@ class LipSyncVoiceReplacer(
                 "https://k2-fsa-omnivoice.hf.space",
                 "https://debpalash-omnivoice.hf.space"
             ),
-            preferredEndpoints = listOf("/_clone_fn")
+            preferredEndpoints = listOf("/_clone_fn"),
+            relayConfig = relayConfig
         )
         val omniBase = resolvedOmni.getOrNull()?.baseUrl ?: settings.omniVoiceSpaceUrl
 
@@ -96,7 +100,8 @@ class LipSyncVoiceReplacer(
             refAudioFile = targetVoiceSampleWav,
             refText = targetVoiceRefText,
             speed = 1.0f,
-            outWavFile = rawClonedSpeech
+            outWavFile = rawClonedSpeech,
+            relayConfig = relayConfig
         )
         if (omniRes.isFailure) {
             extractedFlowWav.delete()
@@ -117,7 +122,7 @@ class LipSyncVoiceReplacer(
             VoiceReplacementResult(
                 outputWavFile = outWavFile,
                 methodLabelFa = "OmniVoice + همگام‌سازی زمانی WSOLA (حفظ افکت‌های محیط)",
-                discoveredOmniVoiceUrl = omniBase
+                discoveredOmniVoiceUrl = com.dadeyar.studio.network.GatewayRelayConfig.extractOriginalHfSubdomainUrl(omniBase)
             )
         )
     }
