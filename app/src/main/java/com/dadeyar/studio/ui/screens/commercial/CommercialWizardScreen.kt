@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -99,6 +100,7 @@ fun CommercialWizardScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var stepIndex by remember(project.id) { mutableIntStateOf(project.wizardStepIndex.coerceIn(0, 7)) }
+    var useTimelineStudio by remember(project.id) { mutableStateOf(project.scenes.isNotEmpty() && project.wizardStepIndex >= 5) }
 
     val scenarioEngine = remember(aiService) { CommercialScenarioEngine(aiService) }
     val workflows = remember(aiService) { StudioAiWorkflows(aiService) }
@@ -120,45 +122,47 @@ fun CommercialWizardScreen(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        enabled = stepIndex > 0,
-                        onClick = {
-                            if (stepIndex > 0) {
-                                stepIndex--
-                                onProjectUpdated(project.copy(wizardStepIndex = stepIndex))
-                            }
-                        }
+            if (!useTimelineStudio) {
+                Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("مرحله قبل")
-                    }
-
-                    Text(
-                        "گام ${stepIndex + 1} از ${stepTitles.size}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    Button(
-                        enabled = stepIndex < stepTitles.lastIndex,
-                        onClick = {
-                            if (stepIndex < stepTitles.lastIndex) {
-                                stepIndex++
-                                onProjectUpdated(project.copy(wizardStepIndex = stepIndex))
+                        OutlinedButton(
+                            enabled = stepIndex > 0,
+                            onClick = {
+                                if (stepIndex > 0) {
+                                    stepIndex--
+                                    onProjectUpdated(project.copy(wizardStepIndex = stepIndex))
+                                }
                             }
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("مرحله قبل")
                         }
-                    ) {
-                        Text("مرحله بعد", color = Color.Black)
-                        Spacer(Modifier.width(6.dp))
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Color.Black)
+
+                        Text(
+                            "گام ${stepIndex + 1} از ${stepTitles.size}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+
+                        Button(
+                            enabled = stepIndex < stepTitles.lastIndex,
+                            onClick = {
+                                if (stepIndex < stepTitles.lastIndex) {
+                                    stepIndex++
+                                    onProjectUpdated(project.copy(wizardStepIndex = stepIndex))
+                                }
+                            }
+                        ) {
+                            Text("مرحله بعد", color = Color.Black)
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Color.Black)
+                        }
                     }
                 }
             }
@@ -188,20 +192,34 @@ fun CommercialWizardScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                LinearProgressIndicator(
-                    progress = { (stepIndex + 1).toFloat() / stepTitles.size.toFloat() },
-                    modifier = Modifier.fillMaxWidth().height(5.dp)
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(stepTitles) { i, title ->
-                        FilterChip(
-                            selected = stepIndex == i,
-                            onClick = {
-                                stepIndex = i
-                                onProjectUpdated(project.copy(wizardStepIndex = i))
-                            },
-                            label = { Text(title) }
-                        )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !useTimelineStudio,
+                        onClick = { useTimelineStudio = false },
+                        label = { Text("ویزارد ۸ مرحله‌ای") }
+                    )
+                    FilterChip(
+                        selected = useTimelineStudio,
+                        onClick = { useTimelineStudio = true },
+                        label = { Text("تایم‌لاین تدوین (Timeline Studio)") }
+                    )
+                }
+                if (!useTimelineStudio) {
+                    LinearProgressIndicator(
+                        progress = { (stepIndex + 1).toFloat() / stepTitles.size.toFloat() },
+                        modifier = Modifier.fillMaxWidth().height(5.dp)
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(stepTitles) { i, title ->
+                            FilterChip(
+                                selected = stepIndex == i,
+                                onClick = {
+                                    stepIndex = i
+                                    onProjectUpdated(project.copy(wizardStepIndex = i))
+                                },
+                                label = { Text(title) }
+                            )
+                        }
                     }
                 }
             }
@@ -215,11 +233,29 @@ fun CommercialWizardScreen(
             ) {
                 Column(
                     modifier = Modifier
-                        .widthIn(max = 900.dp)
+                        .widthIn(max = 960.dp)
                         .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    when (stepIndex) {
+                    if (useTimelineStudio) {
+                        CommercialTimelineStudio(
+                            settings = settings,
+                            storage = storage,
+                            project = project,
+                            product = selectedProd,
+                            voiceProfiles = voiceProfiles,
+                            lipSyncReplacer = lipSyncReplacer,
+                            onUpdate = persistUpdate,
+                            onSettingsAutoUpdated = onSettingsAutoUpdated,
+                            onOpenWizardStep = { targetStep ->
+                                stepIndex = targetStep.coerceIn(0, 7)
+                                useTimelineStudio = false
+                                onProjectUpdated(project.copy(wizardStepIndex = stepIndex))
+                            },
+                            onShowMessage = showMsg
+                        )
+                    } else {
+                        when (stepIndex) {
                         0 -> WizardStep1Brief(project = project, onUpdate = persistUpdate, onShowMessage = showMsg)
                         1 -> WizardStep2Character(
                             project = project,
@@ -287,6 +323,7 @@ fun CommercialWizardScreen(
                             onUpdate = persistUpdate,
                             onShowMessage = showMsg
                         )
+                        }
                     }
                 }
             }

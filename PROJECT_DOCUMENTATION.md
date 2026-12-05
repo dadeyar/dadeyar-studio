@@ -154,6 +154,11 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v1.3.0 — استودیوی تایم‌لاین حرفه‌ای و آسان (`Timeline Studio`) برای موشن‌گرافیک و تبلیغات (2026-12-05):**
+  - طراحی و پیاده‌سازی بر پایه پژوهش UX پنج ابزار مرجع (**InShot**، **CapCut**، **Instagram Edits**، **Premiere Pro** و **After Effects**): محور زمان **LTR** با کارت‌های فارسی خوانا، دکمه‌های میان‌سکانسی ترنزیشن (`⇄`)، ۴ لایه رنگی هم‌تراز (`ویدیو/سکانس`، `گویندگی/لب‌خوانی`، `زیرنویس/مدیا` و `موسیقی پس‌زمینه + Auto-Ducking`)، حالت دوگانه **نمای ساده / نمای چندلایه** و نوار ابزار زمینه پایین.
+  - ایجاد هسته **`TimelineModels.kt` / `TimelineLayoutEngine`** و کامپوننت مشترک **`StudioTimelineBoard.kt`** (پخش، اسکراب Playhead با لمس/درگ، زوم، افزودن، جابجایی، تقسیم، تکثیر، حذف سکانس و تغییر ترنزیشن/موزیک).
+  - یکپارچه‌سازی کامل در **موشن‌گرافیک (`MotionStudioScreen.kt` + `MotionTimelineStudioPanel.kt`)** با پیش‌نمایش زنده ۶۰ فریم و تنظیم سریع تیتر/مدت‌زمان/قالب/صدا، و در **تبلیغات (`CommercialWizardScreen.kt` + `CommercialTimelineStudio.kt`)** به همراه افزودن **برش زمانی دقیق فریم (`trimStartSec / trimEndSec`)** در `SceneItem` و `CommercialVideoMerger` (`MediaItem.ClippingConfiguration` + برش صوت هماهنگ).
+  - پاس کامل **۳۸/۳۸ تست واحد** در ۸ سوئیت (`TimelineEngineTests` با ۴ تست جدید)، بیلد **`DadeyarStudio.apk`** (`109,327,029` بایت) و بروزرسانی `graphify` (`1537 nodes, 5793 edges, 55 communities`).
 - **v1.2.0 — پشتیبانی همه‌مدلی (Multi-Model)، کنترل Effort و حالت بدون فیلترشکن Dadeyar Gateway Relay (2026-12-05):**
   - افزودن کنترل **میزان تلاش استدلال مدل (`AiThinkingEffort`: `Auto / Low / Medium / High`)** هم برای Gemini (`thinkingLevel` / `thinkingBudget` به‌همراه پرش خودکار بخش‌های `thought`) و هم سرویس‌های OpenAI-Compatible (`reasoning_effort`) با Fallback خودکار در صورت عدم پشتیبانی مدل.
   - آزادسازی کامل لایه هوش مصنوعی در `AiProviderService.kt` و `StudioAiWorkflows.kt`: افزایش تایم‌اوت شبکه به ۲۱۰ ثانیه، نرمال‌سازی هوشمند آدرس‌های گیت‌وی (`/v1` و `/v1beta`)، پشتیبانی ارسال صوت (`input_audio` و `/v1/audio/transcriptions`) و دوبله خودکار ۲مرحله‌ای برای مدل‌های غیرچندرسانه‌ای، دریافت زنده لیست مدل‌های فعال سرور (`/v1/models` و `/v1beta/models`) و تفکیک اختیاری مدل بینایی / STT / TTS.

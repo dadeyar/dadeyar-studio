@@ -169,6 +169,7 @@ fun MotionStudioScreen(
 
     var selectedSceneIdx by remember(activeProject.id) { mutableIntStateOf(0) }
     var editorTab by remember { mutableIntStateOf(0) }
+    var timelineMode by remember { mutableStateOf(true) }
 
     // Playback state
     var isPlaying by remember { mutableStateOf(true) }
@@ -309,45 +310,88 @@ fun MotionStudioScreen(
                         modifier = Modifier.width(340.dp).fillMaxHeight()
                     )
 
-                    MotionEditorColumn(
+                    Column(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        editorTab = editorTab,
-                        onSelectTab = { editorTab = it },
-                        projects = projects,
-                        activeProject = activeProject,
-                        selectedSceneIdx = selectedSceneIdx,
-                        onSelectScene = { selectedSceneIdx = it },
-                        onSelectProject = {
-                            activeProjectId = it.id
-                            selectedSceneIdx = 0
-                            playTimeSec = 0f
-                        },
-                        onCreateBlankProject = {
-                            val fresh = SampleMotionProjects.createEmptyManualProject("پروژه موشن ${projects.size + 1}")
-                            projects = motionStorage.upsertProject(fresh)
-                            activeProjectId = fresh.id
-                            selectedSceneIdx = 0
-                            showMsg("پروژه جدید ساخته شد ✅")
-                        },
-                        onDeleteProject = { id ->
-                            projects = motionStorage.deleteProject(id)
-                            activeProjectId = projects.first().id
-                            selectedSceneIdx = 0
-                        },
-                        onUpdateProject = persistProject,
-                        settings = settings,
-                        motionStorage = motionStorage,
-                        aiGenerator = aiGenerator,
-                        geminiTtsService = geminiTtsService,
-                        omniVoiceService = omniVoiceService,
-                        voiceStudioService = voiceStudioService,
-                        voiceProfiles = voiceProfiles,
-                        recorder = recorder,
-                        audioPlayer = audioPlayer,
-                        scheduledPosts = scheduledPosts,
-                        onSchedulesChanged = { scheduledPosts = it },
-                        onShowMessage = showMsg
-                    )
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = timelineMode,
+                                onClick = { timelineMode = true },
+                                label = { Text("نمای تایم‌لاین (Timeline Studio)") }
+                            )
+                            FilterChip(
+                                selected = !timelineMode,
+                                onClick = { timelineMode = false },
+                                label = { Text("نمای کلاسیک (تب‌ها)") }
+                            )
+                        }
+                        if (timelineMode) {
+                            MotionTimelineStudioPanel(
+                                project = activeProject,
+                                brandOutro = brandOutro,
+                                settings = settings,
+                                motionStorage = motionStorage,
+                                geminiTtsService = geminiTtsService,
+                                omniVoiceService = omniVoiceService,
+                                voiceStudioService = voiceStudioService,
+                                voiceProfiles = voiceProfiles,
+                                playTimeSec = playTimeSec,
+                                isPlaying = isPlaying,
+                                selectedSceneIdx = selectedSceneIdx,
+                                onSelectScene = { selectedSceneIdx = it },
+                                onTogglePlay = { isPlaying = !isPlaying },
+                                onSeek = { playTimeSec = it },
+                                onUpdateProject = persistProject,
+                                onOpenClassicTab = { tabIdx ->
+                                    editorTab = tabIdx
+                                    timelineMode = false
+                                },
+                                onShowMessage = showMsg,
+                                modifier = Modifier.weight(1f).fillMaxWidth()
+                            )
+                        } else {
+                            MotionEditorColumn(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                editorTab = editorTab,
+                                onSelectTab = { editorTab = it },
+                                projects = projects,
+                                activeProject = activeProject,
+                                selectedSceneIdx = selectedSceneIdx,
+                                onSelectScene = { selectedSceneIdx = it },
+                                onSelectProject = {
+                                    activeProjectId = it.id
+                                    selectedSceneIdx = 0
+                                    playTimeSec = 0f
+                                },
+                                onCreateBlankProject = {
+                                    val fresh = SampleMotionProjects.createEmptyManualProject("پروژه موشن ${projects.size + 1}")
+                                    projects = motionStorage.upsertProject(fresh)
+                                    activeProjectId = fresh.id
+                                    selectedSceneIdx = 0
+                                    showMsg("پروژه جدید ساخته شد ✅")
+                                },
+                                onDeleteProject = { id ->
+                                    projects = motionStorage.deleteProject(id)
+                                    activeProjectId = projects.first().id
+                                    selectedSceneIdx = 0
+                                },
+                                onUpdateProject = persistProject,
+                                settings = settings,
+                                motionStorage = motionStorage,
+                                aiGenerator = aiGenerator,
+                                geminiTtsService = geminiTtsService,
+                                omniVoiceService = omniVoiceService,
+                                voiceStudioService = voiceStudioService,
+                                voiceProfiles = voiceProfiles,
+                                recorder = recorder,
+                                audioPlayer = audioPlayer,
+                                scheduledPosts = scheduledPosts,
+                                onSchedulesChanged = { scheduledPosts = it },
+                                onShowMessage = showMsg
+                            )
+                        }
+                    }
                 }
             } else {
                 Column(
@@ -428,44 +472,82 @@ fun MotionStudioScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    MotionEditorColumn(
-                        modifier = Modifier.fillMaxWidth().height(640.dp),
-                        editorTab = editorTab,
-                        onSelectTab = { editorTab = it },
-                        projects = projects,
-                        activeProject = activeProject,
-                        selectedSceneIdx = selectedSceneIdx,
-                        onSelectScene = { selectedSceneIdx = it },
-                        onSelectProject = {
-                            activeProjectId = it.id
-                            selectedSceneIdx = 0
-                            playTimeSec = 0f
-                        },
-                        onCreateBlankProject = {
-                            val fresh = SampleMotionProjects.createEmptyManualProject("پروژه موشن ${projects.size + 1}")
-                            projects = motionStorage.upsertProject(fresh)
-                            activeProjectId = fresh.id
-                            selectedSceneIdx = 0
-                        },
-                        onDeleteProject = { id ->
-                            projects = motionStorage.deleteProject(id)
-                            activeProjectId = projects.first().id
-                            selectedSceneIdx = 0
-                        },
-                        onUpdateProject = persistProject,
-                        settings = settings,
-                        motionStorage = motionStorage,
-                        aiGenerator = aiGenerator,
-                        geminiTtsService = geminiTtsService,
-                        omniVoiceService = omniVoiceService,
-                        voiceStudioService = voiceStudioService,
-                        voiceProfiles = voiceProfiles,
-                        recorder = recorder,
-                        audioPlayer = audioPlayer,
-                        scheduledPosts = scheduledPosts,
-                        onSchedulesChanged = { scheduledPosts = it },
-                        onShowMessage = showMsg
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = timelineMode,
+                            onClick = { timelineMode = true },
+                            label = { Text("نمای تایم‌لاین") }
+                        )
+                        FilterChip(
+                            selected = !timelineMode,
+                            onClick = { timelineMode = false },
+                            label = { Text("نمای کلاسیک (تب‌ها)") }
+                        )
+                    }
+                    if (timelineMode) {
+                        MotionTimelineStudioPanel(
+                            project = activeProject,
+                            brandOutro = brandOutro,
+                            settings = settings,
+                            motionStorage = motionStorage,
+                            geminiTtsService = geminiTtsService,
+                            omniVoiceService = omniVoiceService,
+                            voiceStudioService = voiceStudioService,
+                            voiceProfiles = voiceProfiles,
+                            playTimeSec = playTimeSec,
+                            isPlaying = isPlaying,
+                            selectedSceneIdx = selectedSceneIdx,
+                            onSelectScene = { selectedSceneIdx = it },
+                            onTogglePlay = { isPlaying = !isPlaying },
+                            onSeek = { playTimeSec = it },
+                            onUpdateProject = persistProject,
+                            onOpenClassicTab = { tabIdx ->
+                                editorTab = tabIdx
+                                timelineMode = false
+                            },
+                            onShowMessage = showMsg,
+                            modifier = Modifier.fillMaxWidth().height(640.dp)
+                        )
+                    } else {
+                        MotionEditorColumn(
+                            modifier = Modifier.fillMaxWidth().height(640.dp),
+                            editorTab = editorTab,
+                            onSelectTab = { editorTab = it },
+                            projects = projects,
+                            activeProject = activeProject,
+                            selectedSceneIdx = selectedSceneIdx,
+                            onSelectScene = { selectedSceneIdx = it },
+                            onSelectProject = {
+                                activeProjectId = it.id
+                                selectedSceneIdx = 0
+                                playTimeSec = 0f
+                            },
+                            onCreateBlankProject = {
+                                val fresh = SampleMotionProjects.createEmptyManualProject("پروژه موشن ${projects.size + 1}")
+                                projects = motionStorage.upsertProject(fresh)
+                                activeProjectId = fresh.id
+                                selectedSceneIdx = 0
+                            },
+                            onDeleteProject = { id ->
+                                projects = motionStorage.deleteProject(id)
+                                activeProjectId = projects.first().id
+                                selectedSceneIdx = 0
+                            },
+                            onUpdateProject = persistProject,
+                            settings = settings,
+                            motionStorage = motionStorage,
+                            aiGenerator = aiGenerator,
+                            geminiTtsService = geminiTtsService,
+                            omniVoiceService = omniVoiceService,
+                            voiceStudioService = voiceStudioService,
+                            voiceProfiles = voiceProfiles,
+                            recorder = recorder,
+                            audioPlayer = audioPlayer,
+                            scheduledPosts = scheduledPosts,
+                            onSchedulesChanged = { scheduledPosts = it },
+                            onShowMessage = showMsg
+                        )
+                    }
                 }
             }
         }

@@ -1,8 +1,8 @@
 {
   "app/build.gradle.kts": {
-    "mtime": 1796472940.2442155,
-    "seen": 1796473793.9045503,
-    "ast_hash": "304af55e291f14990b62e36411c9d72d",
+    "mtime": 1796474871.037202,
+    "seen": 1796475452.6703336,
+    "ast_hash": "b6e8c72c6584e51315de964d072ebf7e",
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/data/CommercialAdTemplates.kt": {
@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/data/StudioModels.kt": {
-    "mtime": 1796472741.6608787,
-    "seen": 1796473793.9045503,
-    "ast_hash": "c3875a8a9d16b606c31f75afc01e2450",
+    "mtime": 1796474681.0506256,
+    "seen": 1796475452.67133,
+    "ast_hash": "99ab247916da087844f979d869761f1d",
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/data/StudioStorage.kt": {
@@ -48,9 +48,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/engine/CommercialVideoMerger.kt": {
-    "mtime": 1796415282.043607,
-    "seen": 1796416008.954369,
-    "ast_hash": "fa29a66294bccbb5c5d8a19b67bd4834",
+    "mtime": 1796474681.2023973,
+    "seen": 1796475452.67133,
+    "ast_hash": "dbb770f7574e67baf0f7bc5a2f85930b",
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/engine/DubTrackAssembler.kt": {
@@ -306,9 +306,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/commercial/CommercialWizardScreen.kt": {
-    "mtime": 1796415009.5585444,
-    "seen": 1796416008.954369,
-    "ast_hash": "6f89501d41e0d621eb3e1494b4ae4559",
+    "mtime": 1796475052.9808679,
+    "seen": 1796475452.67133,
+    "ast_hash": "2b9dccb952fdf010425cf9b0380e47b6",
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/commercial/CommercialWizardSteps1to4.kt": {
@@ -348,9 +348,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/motion/MotionStudioScreen.kt": {
-    "mtime": 1796472893.061108,
-    "seen": 1796473793.9055495,
-    "ast_hash": "3141dc0a04530f4292d1163b21314440",
+    "mtime": 1796474789.154238,
+    "seen": 1796475452.67133,
+    "ast_hash": "edf0cba2abe2bf0629bb7f0249b9b793",
     "semantic_hash": ""
   },
   "app/src/main/java/com/dadeyar/studio/ui/screens/motion/MotionTemplatePickerDialog.kt": {
@@ -468,15 +468,15 @@
     "semantic_hash": ""
   },
   "memory.md": {
-    "mtime": 1796416863.6680183,
-    "seen": 1796416876.7604785,
-    "ast_hash": "5c834371dca7a4861bda99b25ee506dc",
+    "mtime": 1796473825.5300927,
+    "seen": 1796475452.67133,
+    "ast_hash": "050e5011d2581fe94b0b3bc2ffbf2076",
     "semantic_hash": ""
   },
   "PROJECT_DOCUMENTATION.md": {
-    "mtime": 1796416863.5606785,
-    "seen": 1796416876.7604785,
-    "ast_hash": "6883dc159f873220c6402115c7ec7cd7",
+    "mtime": 1796473825.410106,
+    "seen": 1796475452.67133,
+    "ast_hash": "3290688aed411392c4cef0f6abb7c18d",
     "semantic_hash": ""
   },
   "settings.gradle.kts": {
@@ -561,6 +561,36 @@
     "mtime": 1796472940.560531,
     "seen": 1796473793.9055495,
     "ast_hash": "cc7707cc80df205c93ae764b08a516eb",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/dadeyar/studio/timeline/TimelineModels.kt": {
+    "mtime": 1796474681.3459833,
+    "seen": 1796475452.67133,
+    "ast_hash": "beaa21feba9a703dc730c7f0a1c8cb5d",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/dadeyar/studio/ui/components/StudioTimelineBoard.kt": {
+    "mtime": 1796474725.033657,
+    "seen": 1796475452.67133,
+    "ast_hash": "b94f5caeddf60b679c598890f4a16ec9",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/dadeyar/studio/ui/screens/commercial/CommercialTimelineStudio.kt": {
+    "mtime": 1796474844.1132987,
+    "seen": 1796475452.67133,
+    "ast_hash": "b681af7dd18f29a18a7972968a237305",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/dadeyar/studio/ui/screens/motion/MotionTimelineStudioPanel.kt": {
+    "mtime": 1796474788.9810789,
+    "seen": 1796475452.67133,
+    "ast_hash": "b548dc1c7ae6573ca1d955f11b96c7ac",
+    "semantic_hash": ""
+  },
+  "app/src/test/java/com/dadeyar/studio/TimelineEngineTests.kt": {
+    "mtime": 1796474871.3635373,
+    "seen": 1796475452.67133,
+    "ast_hash": "aeb5c2a86a90d190ad73ce6c01dd5cec",
     "semantic_hash": ""
   }
 }

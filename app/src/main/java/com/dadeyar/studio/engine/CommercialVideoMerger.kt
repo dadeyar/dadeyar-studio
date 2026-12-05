@@ -157,7 +157,15 @@ object CommercialVideoMerger {
                 // 2. Main Commercial Scene Clips
                 for ((idx, scene) in validScenes.withIndex()) {
                     val clipFile = File(scene.renderedClipPath)
-                    val clipDur = VideoAnalyzer.getVideoDurationSec(context, Uri.fromFile(clipFile)).coerceAtLeast(1f)
+                    val rawClipDur = VideoAnalyzer.getVideoDurationSec(context, Uri.fromFile(clipFile)).coerceAtLeast(1f)
+                    val effStart = scene.trimStartSec.coerceIn(0f, (rawClipDur - 0.8f).coerceAtLeast(0f))
+                    val effEnd = if (scene.trimEndSec > effStart + 0.8f) {
+                        scene.trimEndSec.coerceAtMost(rawClipDur)
+                    } else {
+                        rawClipDur
+                    }
+                    val clipDur = (effEnd - effStart).coerceAtLeast(0.8f)
+                    val isTrimmed = effStart > 0.05f || effEnd < rawClipDur - 0.05f
                     val clipDurUs = (clipDur * 1_000_000L).toLong()
                     val curIdx = seqIndex++
                     val hasIntroT = curIdx > 0
@@ -194,13 +202,36 @@ object CommercialVideoMerger {
                         effects.add(OverlayEffect(ImmutableList.copyOf(overlays)))
                     }
 
-                    val item = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(clipFile)))
+                    val mediaItemBuilder = MediaItem.Builder().setUri(Uri.fromFile(clipFile))
+                    if (isTrimmed) {
+                        mediaItemBuilder.setClippingConfiguration(
+                            MediaItem.ClippingConfiguration.Builder()
+                                .setStartPositionMs((effStart * 1000.0).toLong())
+                                .setEndPositionMs((effEnd * 1000.0).toLong())
+                                .build()
+                        )
+                    }
+
+                    val item = EditedMediaItem.Builder(mediaItemBuilder.build())
                         .setRemoveAudio(true)
                         .setEffects(Effects(emptyList(), effects))
                         .build()
                     editedItems.add(item)
 
-                    val chosenAudioMono = resolveSceneAudioMono(scene, clipFile, workDir)
+                    val rawMono = resolveSceneAudioMono(scene, clipFile, workDir)
+                    val chosenAudioMono = if (rawMono != null && isTrimmed) {
+                        val sr = CommercialAudioAssembler.SAMPLE_RATE
+                        if (scene.audioChoice == SceneAudioChoice.CUSTOM_VOICEOVER) {
+                            val maxSamples = min(rawMono.size, (clipDur * sr).roundToInt().coerceAtLeast(1))
+                            rawMono.copyOfRange(0, maxSamples)
+                        } else {
+                            val sIdx = (effStart * sr).roundToInt().coerceIn(0, rawMono.size)
+                            val eIdx = (effEnd * sr).roundToInt().coerceIn(sIdx, rawMono.size)
+                            if (eIdx > sIdx) rawMono.copyOfRange(sIdx, eIdx) else ShortArray(0)
+                        }
+                    } else {
+                        rawMono
+                    }
                     audioSegments.add(clipDur to chosenAudioMono)
                     onProgress(0.10f + 0.15f * (idx + 1) / validScenes.size, "آماده‌سازی شات ${idx + 1}...")
                 }

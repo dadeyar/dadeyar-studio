@@ -255,7 +255,9 @@ data class SceneItem(
     val qualityCheckNote: String = "",
     val qualityPassed: Boolean? = null,
     val overlayProductOnClip: Boolean = false,
-    val productPerspectiveDeg: Float = 0f
+    val productPerspectiveDeg: Float = 0f,
+    val trimStartSec: Float = 0f,
+    val trimEndSec: Float = 0f
 )
 
 @Serializable
