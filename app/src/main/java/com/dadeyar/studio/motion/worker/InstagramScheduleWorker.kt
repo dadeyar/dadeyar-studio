@@ -48,8 +48,8 @@ class InstagramScheduleWorker(
         val settings = studioStorage.getSettings()
         val brandOutro = BrandOutroConfig(
             enabled = true,
-            brandTitle = settings.defaultBrandName.ifBlank { "dadeyar solutions co" },
-            pageHandle = settings.defaultBrandHandle.ifBlank { "@dadeyar.solutions" },
+            brandTitle = settings.defaultBrandName.ifBlank { "راهکار های داده یار" },
+            pageHandle = settings.defaultBrandHandle.ifBlank { "www.dadeyarsolutions.ir" },
             customImagePath = settings.defaultBrandLogoPath
         )
 

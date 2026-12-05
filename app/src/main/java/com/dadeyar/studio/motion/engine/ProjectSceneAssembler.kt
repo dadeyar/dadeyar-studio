@@ -38,8 +38,8 @@ object ProjectSceneAssembler {
                     id = BRAND_OUTRO_SCENE_ID,
                     orderIndex = result.size,
                     template = SceneTemplate.OUTRO_BRAND_SIGN_OFF,
-                    headline = brandOutro.brandTitle.ifBlank { "dadeyar solutions co" },
-                    subheadline = brandOutro.pageHandle.ifBlank { "@dadeyar.solutions" },
+                    headline = brandOutro.brandTitle.ifBlank { "راهکار های داده یار" },
+                    subheadline = brandOutro.pageHandle.ifBlank { "www.dadeyarsolutions.ir" },
                     narrationText = brandOutro.voiceText,
                     captions = tagCap,
                     durationSec = brandOutro.durationSec.coerceIn(2.0f, 10.0f)

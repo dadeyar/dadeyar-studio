@@ -119,7 +119,7 @@ fun MotionCtaAndScheduleTab(
     ToolSectionCard {
         Text("معرفی پایانی برند (Brand Outro)", style = MaterialTheme.typography.titleMedium)
         Text(
-            "نام برند فعلی: ${settings.defaultBrandName.ifBlank { "dadeyar solutions co" }} (${settings.defaultBrandHandle.ifBlank { "@dadeyar.solutions" }}) — قابل ویرایش از بخش «تنظیمات».",
+            "نام برند فعلی: ${settings.defaultBrandName.ifBlank { "راهکار های داده یار" }} (${settings.defaultBrandHandle.ifBlank { "www.dadeyarsolutions.ir" }}) — قابل ویرایش از بخش «تنظیمات».",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

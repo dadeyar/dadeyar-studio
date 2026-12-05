@@ -37,16 +37,21 @@ class StudioStorage(private val context: Context) {
     }
 
     fun getSettings(): AppSettings {
-        val loaded = loadSnapshot().settings
-        return if (loaded.reportEmail.equals("ehsanalvandi@gmail.com", ignoreCase = true)) {
-            loaded.copy(
+        var loaded = loadSnapshot().settings
+        if (loaded.reportEmail.equals("ehsanalvandi@gmail.com", ignoreCase = true)) {
+            loaded = loaded.copy(
                 reportEmail = com.dadeyar.studio.BuildConfig.DEFAULT_REPORT_EMAIL.ifBlank {
                     "ehanalvandi1984@gmail.com"
                 }
             )
-        } else {
-            loaded
         }
+        if (loaded.defaultBrandName.equals("dadeyar solutions co", ignoreCase = true)) {
+            loaded = loaded.copy(defaultBrandName = "راهکار های داده یار")
+        }
+        if (loaded.defaultBrandHandle.equals("@dadeyar.solutions", ignoreCase = true)) {
+            loaded = loaded.copy(defaultBrandHandle = "www.dadeyarsolutions.ir")
+        }
+        return loaded
     }
 
     fun saveSettings(settings: AppSettings) {

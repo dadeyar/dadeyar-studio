@@ -143,7 +143,7 @@ object CardBitmapRenderer {
         val regular = loadTypeface(context, bold = false)
         drawCenteredTextBlock(
             canvas,
-            brandName.ifBlank { "dadeyar solutions co" },
+            brandName.ifBlank { "راهکار های داده یار" },
             w * 0.84f,
             w * 0.08f,
             h * 0.56f,

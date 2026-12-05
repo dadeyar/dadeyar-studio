@@ -159,10 +159,14 @@ class QualityAndCharacterUpgradeTests {
     fun aboutInfoAndDefaultReportEmailMatchSpecification() {
         assertEquals("ehanalvandi1984@gmail.com", StudioAboutInfo.SUPPORT_EMAIL)
         assertEquals("ehanalvandi1984@gmail.com", AppSettings().reportEmail)
+        assertEquals("راهکار های داده یار", StudioAboutInfo.BRAND_NAME_FA)
+        assertEquals("راهکار های نوین داده یار", StudioAboutInfo.COMPANY_NAME_FA)
+        assertEquals("راهکار های داده یار", AppSettings().defaultBrandName)
+        assertEquals("www.dadeyarsolutions.ir", AppSettings().defaultBrandHandle)
         assertEquals("احسان الوندی", StudioAboutInfo.AUTHOR_NAME_FA)
         assertEquals("@ehsanalvandi", StudioAboutInfo.TELEGRAM_HANDLE)
         assertEquals("https://t.me/ehsanalvandi", StudioAboutInfo.TELEGRAM_URL)
-        assertEquals("www.ehsanalvandi.ir", StudioAboutInfo.WEBSITE_DISPLAY)
-        assertEquals("https://www.ehsanalvandi.ir", StudioAboutInfo.WEBSITE_URL)
+        assertEquals("www.dadeyarsolutions.ir", StudioAboutInfo.WEBSITE_DISPLAY)
+        assertEquals("https://www.dadeyarsolutions.ir", StudioAboutInfo.WEBSITE_URL)
     }
 }

@@ -425,8 +425,8 @@ object TemplatePreviewCatalog {
             )
             SceneTemplate.OUTRO_BRAND_SIGN_OFF -> MotionSceneItem(
                 template = template,
-                headline = "dadeyar solutions co",
-                subheadline = "@dadeyar.solutions"
+                headline = "راهکار های داده یار",
+                subheadline = "www.dadeyarsolutions.ir"
             )
         }
     }

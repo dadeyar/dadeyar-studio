@@ -103,7 +103,7 @@ fun SplashScreenOverlay(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Dadeyar Studio • استودیوی جامع تبلیغات و موشن‌گرافیک",
+                    text = "راهکار های داده یار • استودیوی جامع تبلیغات و موشن‌گرافیک",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFF67E8F9)
                 )

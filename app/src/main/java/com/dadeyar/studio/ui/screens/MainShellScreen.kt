@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -38,7 +39,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dadeyar.studio.R
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
@@ -63,7 +66,8 @@ enum class StudioDestination(val labelFa: String, val icon: ImageVector) {
     COMMERCIAL("تبلیغات", Icons.Rounded.MovieCreation),
     MOTION("موشن‌گرافیک", Icons.Rounded.AutoAwesome),
     TOOLS("ابزارها", Icons.Rounded.Build),
-    SETTINGS("تنظیمات", Icons.Rounded.Settings)
+    SETTINGS("تنظیمات", Icons.Rounded.Settings),
+    ABOUT("درباره ما", Icons.Rounded.Info)
 }
 
 @Composable
@@ -221,7 +225,7 @@ fun MainShellScreen(
                                 selected = destination == item,
                                 onClick = { destination = item },
                                 icon = { Icon(item.icon, contentDescription = item.labelFa) },
-                                label = { Text(item.labelFa, maxLines = 1) }
+                                label = { Text(item.labelFa, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             )
                         }
                     }
@@ -369,6 +373,9 @@ private fun DestinationContent(
             aiService = aiService,
             voiceStudioService = voiceStudioService,
             onSaveSettings = onSaveSettings
+        )
+        StudioDestination.ABOUT -> com.dadeyar.studio.ui.screens.tools.AboutStudioScreen(
+            onBack = null
         )
     }
 }

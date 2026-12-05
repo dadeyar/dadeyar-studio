@@ -226,7 +226,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
             canvas.restore()
 
             p.drawWrappedText(canvas, sc.headline, box.left + 44f, 745f, box.width() - 88f, 52f, p.tfBlack, theme.textPrimary.toInt())
-            p.drawPill(canvas, cx, 955f, 560f, 88f, sc.subheadline.ifBlank { "@dadeyar.solutions" }, p.withAlpha(theme.accentPrimary.toInt(), 48), theme.accentPrimary.toInt(), theme.textPrimary.toInt(), 32f)
+            p.drawPill(canvas, cx, 955f, 560f, 88f, sc.subheadline.ifBlank { "www.dadeyarsolutions.ir" }, p.withAlpha(theme.accentPrimary.toInt(), 48), theme.accentPrimary.toInt(), theme.textPrimary.toInt(), 32f)
             val tagline = sc.captions.firstOrNull().orEmpty()
             if (tagline.isNotBlank()) {
                 p.drawWrappedText(canvas, tagline, box.left + 50f, 1045f, box.width() - 100f, 28f, p.tfBold, theme.textSecondary.toInt())

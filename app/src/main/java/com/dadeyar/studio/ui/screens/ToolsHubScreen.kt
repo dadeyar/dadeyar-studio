@@ -1,7 +1,6 @@
 package com.dadeyar.studio.ui.screens
 
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.Info
 import com.dadeyar.studio.data.SavedVoiceProfile
 
 import androidx.compose.foundation.border
@@ -74,8 +73,7 @@ enum class ToolRoute {
     CHARACTERS,
     ENVIRONMENTS,
     PRODUCTS,
-    QUALITY_CONTROL,
-    ABOUT
+    QUALITY_CONTROL
 }
 
 private data class ToolModuleSpec(
@@ -137,12 +135,6 @@ fun ToolsHubScreen(
             com.dadeyar.studio.ui.screens.tools.QualityControlScreen(
                 settings = settings,
                 deviceId = deviceId,
-                onBack = { activeRoute = null }
-            )
-            return
-        }
-        ToolRoute.ABOUT -> {
-            com.dadeyar.studio.ui.screens.tools.AboutStudioScreen(
                 onBack = { activeRoute = null }
             )
             return
@@ -274,14 +266,6 @@ fun ToolsHubScreen(
             statusBadge = if (settings.baleInstantReportsEnabled) "بله فعال" else "آماده",
             icon = Icons.Rounded.BugReport,
             accent = Color(0xFFF97316)
-        ),
-        ToolModuleSpec(
-            route = ToolRoute.ABOUT,
-            title = "درباره برنامه و سازنده",
-            description = "معرفی استودیو داده‌یار، اطلاعات نویسنده (احسان الوندی)، تلگرام @ehsanalvandi و سایت.",
-            statusBadge = "نسخه ${com.dadeyar.studio.BuildConfig.VERSION_NAME}",
-            icon = Icons.Rounded.Info,
-            accent = Color(0xFF38BDF8)
         )
     )
 

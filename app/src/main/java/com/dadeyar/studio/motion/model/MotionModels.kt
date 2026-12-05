@@ -438,8 +438,8 @@ data class CommentCtaConfig(
 @Serializable
 data class BrandOutroConfig(
     val enabled: Boolean = true,
-    val brandTitle: String = "dadeyar solutions co",
-    val pageHandle: String = "@dadeyar.solutions",
+    val brandTitle: String = "راهکار های داده یار",
+    val pageHandle: String = "www.dadeyarsolutions.ir",
     val tagline: String = "راهکارهای هوشمند و فناوری روز",
     val customImagePath: String = "",
     val durationSec: Float = 3.5f,
