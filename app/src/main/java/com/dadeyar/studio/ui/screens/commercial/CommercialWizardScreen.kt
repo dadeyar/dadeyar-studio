@@ -242,6 +242,8 @@ fun CommercialWizardScreen(
                             settings = settings,
                             storage = storage,
                             project = project,
+                            character = selectedChar,
+                            environment = selectedEnv,
                             product = selectedProd,
                             voiceProfiles = voiceProfiles,
                             lipSyncReplacer = lipSyncReplacer,
@@ -301,6 +303,7 @@ fun CommercialWizardScreen(
                             environment = selectedEnv,
                             product = selectedProd,
                             scenarioEngine = scenarioEngine,
+                            onSettingsAutoUpdated = onSettingsAutoUpdated,
                             onUpdate = persistUpdate,
                             onShowMessage = showMsg
                         )

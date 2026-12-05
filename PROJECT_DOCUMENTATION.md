@@ -149,11 +149,21 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
   `cd C:\Users\Ehsan\Desktop\video-generator; .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon`
 
 ### [8.3] بروزرسانی گراف دانش (`graphify`)
-گراف دانش پروژه در پوشه‌ی `graphify-out/` در هر تغییر کد بروزرسانی می‌شود؛ وضعیت نهایی فعلی: **۱۳۱۲ گره، ۴۷۳۲ یال و ۵۷ اجتماع در ۸۱ فایل** (گزارش در `graphify-out/GRAPH_REPORT.md`، نمای تعاملی در `graphify-out/graph.html` و داده‌ی خام در `graphify-out/graph.json`).
+گراف دانش پروژه در پوشه‌ی `graphify-out/` در هر تغییر کد بروزرسانی می‌شود؛ وضعیت نهایی فعلی: **۱۶۳۰ گره، ۶۳۰۸ یال و ۶۳ اجتماع در ۱۰۸ فایل اسکن‌شده** (گزارش در `graphify-out/GRAPH_REPORT.md`، نمای تعاملی در `graphify-out/graph.html` و داده‌ی خام در `graphify-out/graph.json`).
 
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v1.4.0 — جداسازی ۴ کانال API، ۴ روش مستقل ساخت ویدئو بدون Flow، ساخت مستقیم تصویر و راهنمای سه‌لایه فارسی (2026-12-06):**
+  - پیاده‌سازی **جداسازی ۴ کانال API با ارث‌بری هوشمند (`ApiChannelResolver.kt` + `SettingsScreen.kt`)**: کلید و Endpoint اصلی بخش ۱ برای تمام بخش‌ها ارث‌بری می‌شود، اما کاربر می‌تواند کانال‌های **ساخت ویدئو (`Veo / Kling / Wan`)**، **ساخت تصویر (`FLUX / DALL-E / Imagen`)**، **صوت (`STT Whisper / TTS`)** و **سرور GPU شخصی Colab/Kaggle** را با تست اتصال مستقل جدا کند، یا با دکمه تک‌ضرب **«راه‌اندازی سریع با سرویس‌های رایگان (بدون کلید)»** هر ۵ اسپیس رایگان HuggingFace (`OmniVoice`, `Seed-VC`, `LTX-Video`, `FLUX.1-schnell`, `Whisper`) را بدون دست‌زدن به کلید اصلی پر کند.
+  - پیاده‌سازی **۴ موتور ساخت ویدئوی شات بدون نیاز به Google Flow (`OfflineShotGenerator.kt` + `MultiSourceVideoGenerator.kt` + `CommercialShotGeneratorDialog.kt`)** متصل به **استودیوی تایم‌لاین (`CommercialTimelineStudio.kt`)** و **گام ۶ ویزارد (`WizardStep6FlowShots`)**:
+    1. حرکت سینمایی آفلاین روی عکس (`OFFLINE_KEN_BURNS` با `Media3 MatrixTransformation`) با پهنای‌باند صفر؛
+    2. کلیپ موشن‌گرافیک ۵۶ قالبه آفلاین (`OFFLINE_MOTION_TEMPLATE` با `MotionVideoExporter(saveToGallery = false)`)؛
+    3. اسپیس رایگان ویدئوی HuggingFace (`HF_FREE_VIDEO_SPACE`: `LTX-Video / Wan2.1`) با عبور اختیاری/خودکار از رله داده‌یار؛
+    4. سرور GPU رایگان شخصی گوگل Colab یا Kaggle (`COLAB_KAGGLE_GPU`) به همراه نوت‌بوک آماده **`notebooks/Dadeyar_Free_GPU_Video_Server.ipynb`** (فشرده‌سازی تصویر مرجع تا `1024px` و اتصال مستقیم پیش‌فرض برای بهینه‌سازی ترافیک رله سرور)، و کانال پولی `VIDEO_API` با محافظ سهمیه و **Fallback هوشمند** در صورت خطا.
+  - افزودن **تولید مستقیم تصویر با AI (`AiImageGeneratorService.kt`)** داخل استودیوهای کاراکتر (`CharacterStudioScreen.kt`)، محصول (`ProductStudioScreen.kt`) و محیط (`EnvironmentStudioScreen.kt`) بدون نیاز به کپی پرامپت در Flow.
+  - ایجاد **سیستم راهنمای سه‌لایه و غیرتخصصی فارسی (`StudioHelpSystem.kt`)** شامل آیکون‌های راهنمای متنی (`HelpInfoButton`) در ۱۰ موضوع در کل اپ، **پنجره شروع سریع (`QuickStartHelpDialog`)** در صفحه خانه (`HomeScreen.kt`) و برچسب‌های شفاف هزینه/خطا.
+  - پاس کامل **۴۳/۴۳ تست واحد** در ۹ سوئیت (`MultiChannelAndVideoGenTests` با ۵ تست جدید)، بیلد **`DadeyarStudio.apk`** (`110,257,059` بایت) و بروزرسانی `graphify` (`1630 nodes, 6308 edges, 63 communities`).
 - **v1.3.1 — برندسازی جدید، لوگوی اختصاصی، منوی مستقل «درباره ما» و تصویر سینمایی سازنده (2026-12-05):**
   - جایگزینی کامل **لوگوی جدید استودیو داده‌یار (`DY` / `DADEYAR STUDIO` / `استودیو داده یار`)** در اسپلش‌اسکرین (`splash_brand_logo.jpg`)، بنر عریض درباره (`brand_logo_wide.jpg`)، آیکون تطبیقی لانچر (`ic_launcher_foreground.png`)، سایدبار ناوبری و کارت‌های پایانی Outro.
   - به‌روزرسانی کامل نام برند به **«راهکار های داده یار»**، نام شرکت به **«راهکار های نوین داده یار»** و آدرس وب‌سایت به **`https://www.dadeyarsolutions.ir`** در تنظیمات، کارت‌های پایانی (به‌همراه مهاجرت خودکار در `StudioStorage.getSettings()`) و بخش درباره.

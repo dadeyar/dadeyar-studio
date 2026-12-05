@@ -1,5 +1,8 @@
 package com.dadeyar.studio.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,9 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.NetworkCheck
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
@@ -39,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,13 +67,20 @@ import com.dadeyar.studio.data.AiTtsMode
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.SceneTransitionStyle
+import com.dadeyar.studio.data.VideoGenSource
+import com.dadeyar.studio.network.AiImageGeneratorService
 import com.dadeyar.studio.network.AiProviderService
+import com.dadeyar.studio.network.ApiChannelResolver
 import com.dadeyar.studio.network.GatewayRelayConfig
+import com.dadeyar.studio.network.MultiSourceVideoGenerator
 import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.quality.BaleAndEmailReporter
 import com.dadeyar.studio.quality.StudioQualityMonitor
 import com.dadeyar.studio.security.LicenseDuration
 import com.dadeyar.studio.security.LicenseStatus
+import com.dadeyar.studio.ui.components.HelpInfoButton
+import com.dadeyar.studio.ui.components.HelpTopic
+import com.dadeyar.studio.ui.screens.commercial.COLAB_NOTEBOOK_URL
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -110,6 +123,23 @@ fun SettingsScreen(
     var relayStatusMsg by remember { mutableStateOf<String?>(null) }
     var relayStatusOk by remember { mutableStateOf(false) }
     var showRelayKey by remember { mutableStateOf(false) }
+
+    var freePresetAppliedToast by remember { mutableStateOf(false) }
+    var testingColab by remember { mutableStateOf(false) }
+    var colabTestMsg by remember { mutableStateOf<String?>(null) }
+    var colabTestOk by remember { mutableStateOf(false) }
+
+    var testingVideoApi by remember { mutableStateOf(false) }
+    var videoApiMsg by remember { mutableStateOf<String?>(null) }
+    var videoApiOk by remember { mutableStateOf(false) }
+    var showVideoApiKey by remember { mutableStateOf(false) }
+
+    var testingImageApi by remember { mutableStateOf(false) }
+    var imageApiMsg by remember { mutableStateOf<String?>(null) }
+    var imageApiOk by remember { mutableStateOf(false) }
+    var showImageApiKey by remember { mutableStateOf(false) }
+
+    var showAudioApiKey by remember { mutableStateOf(false) }
 
     var savedToast by remember { mutableStateOf(false) }
 
@@ -158,6 +188,53 @@ fun SettingsScreen(
                 )
             }
 
+            // Quick-Start Free Setup Card (1-Tap Zero-Key Defaults)
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text("راه‌اندازی سریع با سرویس‌های رایگان (بدون کلید)", style = MaterialTheme.typography.titleMedium)
+                        }
+                        HelpInfoButton(HelpTopic.FREE_QUICK_SETUP)
+                    }
+                    Text(
+                        "این دکمه آدرس ۵ سرویس رایگان بدون نیاز به کلید API (دوبله OmniVoice، تغییر صدا Seed-VC، ساخت ویدئوی LTX/Wan، ساخت تصویر FLUX و تبدیل گفتار به متن Whisper) را بدون دست زدن به کلید اصلی بخش ۱ خودکار پر و ذخیره می‌کند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            draft = ApiChannelResolver.applyFreeDefaultsPreset(draft)
+                            onSaveSettings(draft)
+                            freePresetAppliedToast = true
+                            savedToast = true
+                        }
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("پر کردن خودکار آدرس‌های رایگان پیش‌فرض")
+                    }
+                    if (freePresetAppliedToast) {
+                        Text(
+                            "تمام آدرس‌های رایگان پیش‌فرض (OmniVoice / Seed-VC / LTX / FLUX / Whisper) بدون دست زدن به کلید اصلی ذخیره شدند ✅",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF34D399)
+                        )
+                    }
+                }
+            }
+
             // 1. AI API Settings
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -167,7 +244,14 @@ fun SettingsScreen(
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("۱. کلید و مدل هوش مصنوعی", style = MaterialTheme.typography.titleLarge)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("۱. کلید و مدل هوش مصنوعی (کانال اصلی)", style = MaterialTheme.typography.titleLarge)
+                        HelpInfoButton(HelpTopic.API_CHANNELS_OVERVIEW)
+                    }
                     Text(
                         "می‌توانید به گیت‌وی اختصاصی داده‌یار، گوگل جمنای، OpenAI، Claude، OpenRouter یا هر سرویس سازگار متصل شوید.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -261,7 +345,13 @@ fun SettingsScreen(
                     }
 
                     // Effort selector (Auto / Low / Medium / High)
-                    Text("میزان تلاش استدلال مدل (Effort / Thinking):", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("میزان تلاش استدلال مدل (Effort / Thinking):", style = MaterialTheme.typography.labelLarge)
+                        HelpInfoButton(HelpTopic.THINKING_EFFORT)
+                    }
                     Text(
                         "در حالت «پیش‌فرض مدل» هیچ محدودیتی ارسال نمی‌شود؛ سطوح کم، متوسط و زیاد برای کنترل عمق تحلیل و سرعت است (اگر مدلی پشتیبانی نکند، استودیو خودکار بدون آن ادامه می‌دهد).",
                         style = MaterialTheme.typography.bodySmall,
@@ -453,9 +543,16 @@ fun SettingsScreen(
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("۱-ب. حالت بدون فیلترشکن — رله امن گیت‌وی (Relay)", style = MaterialTheme.typography.titleLarge)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text("۱-ب. حالت بدون فیلترشکن — رله امن گیت‌وی (Relay)", style = MaterialTheme.typography.titleLarge)
+                        }
+                        HelpInfoButton(HelpTopic.GATEWAY_RELAY)
                     }
                     Text(
                         "با فعال‌سازی این گزینه، تمام سرویس‌های کلون صدا (OmniVoice / Seed-VC)، کشف سرور HuggingFace، آپلود موقت مدیا و انتشار اینستاگرام از طریق رله گیت‌وی داده‌یار بدون نیاز به VPN کار می‌کنند. (صرفاً پنجره مرورگر وب Google Flow در Split-Screen مستقیم روی دستگاه باز می‌شود.)",
@@ -548,6 +645,433 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (relayStatusOk) Color(0xFF34D399) else MaterialTheme.colorScheme.error
                             )
+                        }
+                    }
+                }
+            }
+
+            // 1-C. Separable API Channels & Free Colab/Kaggle GPU Server
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("۱-ج. کانال‌های مجزای API (ویدئو، تصویر، صوت) و Colab/Kaggle", style = MaterialTheme.typography.titleLarge)
+                        HelpInfoButton(HelpTopic.API_CHANNELS_OVERVIEW)
+                    }
+                    Text(
+                        "به‌صورت پیش‌فرض تمام ابزارها از همان کلید و آدرس اصلی بخش ۱ ارث‌بری می‌کنند. هر زمان خواستید می‌توانید برای ویدئو، تصویر یا صوت کلید/سرویس کاملاً مجزا ست کنید یا از سرور GPU رایگان شخصی (Colab / Kaggle) استفاده کنید.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    // Colab / Kaggle GPU Server sub-panel
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("سرور GPU رایگان شخصی (Google Colab / Kaggle)", style = MaterialTheme.typography.titleSmall)
+                                HelpInfoButton(HelpTopic.COLAB_KAGGLE_30SEC)
+                            }
+                            Text(
+                                "نوت‌بوک آماده Dadeyar را در گوگل Colab یا Kaggle اجرا کنید و فقط لینک https تولیدشده را این‌جا بگذارید تا ویدئوی نامحدود و رایگان بسازید.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = draft.colabVideoServerUrl,
+                                    onValueChange = { draft = draft.copy(colabVideoServerUrl = it); savedToast = false },
+                                    label = { Text("آدرس سرور GPU فعال (Tunnel URL)") },
+                                    placeholder = { Text("https://xxxx.trycloudflare.com") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(COLAB_NOTEBOOK_URL)))
+                                        }
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("باز کردن نوت‌بوک آماده Colab")
+                                }
+                                OutlinedButton(
+                                    enabled = !testingColab && draft.colabVideoServerUrl.isNotBlank(),
+                                    onClick = {
+                                        scope.launch {
+                                            testingColab = true
+                                            colabTestMsg = null
+                                            val res = MultiSourceVideoGenerator().testColabServer(draft.colabVideoServerUrl)
+                                            testingColab = false
+                                            colabTestOk = res.isSuccess
+                                            colabTestMsg = res.getOrElse { it.localizedMessage ?: "خطا در اتصال" }
+                                        }
+                                    }
+                                ) {
+                                    if (testingColab) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("تست لینک Colab")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "عبور Colab از رله داده‌یار (فقط در صورت فیلتر بودن trycloudflare؛ برای کاهش مصرف سرور پیش‌فرض خاموش است)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Switch(
+                                    checked = draft.colabUseGatewayRelay,
+                                    onCheckedChange = { draft = draft.copy(colabUseGatewayRelay = it); savedToast = false }
+                                )
+                            }
+                            colabTestMsg?.let { msg ->
+                                Text(
+                                    msg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (colabTestOk) Color(0xFF34D399) else MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+
+                    // Video Generation Channel
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("کانال ساخت ویدئو (Video API / HF)", style = MaterialTheme.typography.titleSmall)
+                                HelpInfoButton(HelpTopic.VIDEO_4_METHODS)
+                            }
+                            Text("روش پیش‌فرض ساخت شات در استودیو:", style = MaterialTheme.typography.labelMedium)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                VideoGenSource.entries.forEach { src ->
+                                    FilterChip(
+                                        selected = draft.defaultVideoGenSource == src,
+                                        onClick = { draft = draft.copy(defaultVideoGenSource = src); savedToast = false },
+                                        label = { Text(src.titleFa) }
+                                    )
+                                }
+                            }
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = draft.hfVideoSpaceUrl,
+                                    onValueChange = { draft = draft.copy(hfVideoSpaceUrl = it); savedToast = false },
+                                    label = { Text("آدرس HuggingFace Space ساخت ویدئو (اختیاری)") },
+                                    placeholder = { Text("https://lightricks-ltx-video-distilled.hf.space") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("استفاده از API مجزای ویدئو (Veo / Kling / Wan)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = draft.useSeparateVideoApi,
+                                    onCheckedChange = { draft = draft.copy(useSeparateVideoApi = it); savedToast = false }
+                                )
+                            }
+                            if (draft.useSeparateVideoApi) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    OutlinedTextField(
+                                        value = draft.videoApiBaseUrl,
+                                        onValueChange = { draft = draft.copy(videoApiBaseUrl = it); savedToast = false },
+                                        label = { Text("Endpoint کانال ویدئو (پیش‌فرض: همان بخش ۱)") },
+                                        placeholder = { Text("https://api.dadeyar.ir/v1") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.videoApiKey,
+                                        onValueChange = { draft = draft.copy(videoApiKey = it); savedToast = false },
+                                        label = { Text("کلید API اختصاصی ویدئو (پیش‌فرض: بخش ۱)") },
+                                        singleLine = true,
+                                        visualTransformation = if (showVideoApiKey) {
+                                            androidx.compose.ui.text.input.VisualTransformation.None
+                                        } else {
+                                            androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                        },
+                                        trailingIcon = {
+                                            IconButton(onClick = { showVideoApiKey = !showVideoApiKey }) {
+                                                Icon(
+                                                    if (showVideoApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                    contentDescription = null
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.videoApiModelName,
+                                        onValueChange = { draft = draft.copy(videoApiModelName = it); savedToast = false },
+                                        label = { Text("نام مدل ویدئو (مثلاً veo-3.1, kling-v2, wan-2.1)") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("veo-3.1-fast-generate-preview", "kling-v2-master", "wan-2.1-i2v", "ltx-video-0.9.8").forEach { m ->
+                                        AssistChip(
+                                            onClick = { draft = draft.copy(videoApiModelName = m); savedToast = false },
+                                            label = { Text(m) }
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    enabled = !testingVideoApi,
+                                    onClick = {
+                                        scope.launch {
+                                            testingVideoApi = true
+                                            videoApiMsg = null
+                                            val res = MultiSourceVideoGenerator().testVideoApiChannel(draft)
+                                            testingVideoApi = false
+                                            videoApiOk = res.isSuccess
+                                            videoApiMsg = res.getOrElse { it.localizedMessage ?: "خطا در تست کانال ویدئو" }
+                                        }
+                                    }
+                                ) {
+                                    if (testingVideoApi) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("تست کانال Video API")
+                                }
+                                videoApiMsg?.let { msg ->
+                                    Text(
+                                        msg,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (videoApiOk) Color(0xFF34D399) else MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Image Generation Channel
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("کانال ساخت تصویر مستقیم (برای کاراکتر، محصول و محیط)", style = MaterialTheme.typography.titleSmall)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("اولویت با FLUX رایگان HuggingFace (بدون کلید)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = draft.preferFreeHfImageGen,
+                                    onCheckedChange = { draft = draft.copy(preferFreeHfImageGen = it); savedToast = false }
+                                )
+                            }
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = draft.hfImageSpaceUrl,
+                                    onValueChange = { draft = draft.copy(hfImageSpaceUrl = it); savedToast = false },
+                                    label = { Text("آدرس HuggingFace Space ساخت تصویر (اختیاری)") },
+                                    placeholder = { Text("https://black-forest-labs-flux-1-schnell.hf.space") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("استفاده از API مجزای تصویر (DALL-E / Imagen / Flux Pro)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = draft.useSeparateImageApi,
+                                    onCheckedChange = { draft = draft.copy(useSeparateImageApi = it); savedToast = false }
+                                )
+                            }
+                            if (draft.useSeparateImageApi) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    OutlinedTextField(
+                                        value = draft.imageApiBaseUrl,
+                                        onValueChange = { draft = draft.copy(imageApiBaseUrl = it); savedToast = false },
+                                        label = { Text("Endpoint کانال تصویر (پیش‌فرض: همان بخش ۱)") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.imageApiKey,
+                                        onValueChange = { draft = draft.copy(imageApiKey = it); savedToast = false },
+                                        label = { Text("کلید API اختصاصی تصویر (پیش‌فرض: بخش ۱)") },
+                                        singleLine = true,
+                                        visualTransformation = if (showImageApiKey) {
+                                            androidx.compose.ui.text.input.VisualTransformation.None
+                                        } else {
+                                            androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                        },
+                                        trailingIcon = {
+                                            IconButton(onClick = { showImageApiKey = !showImageApiKey }) {
+                                                Icon(
+                                                    if (showImageApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                    contentDescription = null
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.imageApiModelName,
+                                        onValueChange = { draft = draft.copy(imageApiModelName = it); savedToast = false },
+                                        label = { Text("نام مدل تصویر (مثلاً gpt-image-1 یا flux-1.1-pro)") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                enabled = !testingImageApi,
+                                onClick = {
+                                    scope.launch {
+                                        testingImageApi = true
+                                        imageApiMsg = null
+                                        val res = AiImageGeneratorService().testImageApiChannel(draft)
+                                        testingImageApi = false
+                                        imageApiOk = res.isSuccess
+                                        imageApiMsg = res.getOrElse { it.localizedMessage ?: "خطا در تست کانال تصویر" }
+                                    }
+                                }
+                            ) {
+                                if (testingImageApi) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text("تست کانال ساخت تصویر")
+                            }
+                            imageApiMsg?.let { msg ->
+                                Text(
+                                    msg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (imageApiOk) Color(0xFF34D399) else MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+
+                    // Audio / Whisper STT Channel
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("کانال صوت و تبدیل گفتار به متن (STT / TTS)", style = MaterialTheme.typography.titleSmall)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("اولویت با Whisper رایگان HuggingFace (بدون کلید)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = draft.preferFreeHfWhisperStt,
+                                    onCheckedChange = { draft = draft.copy(preferFreeHfWhisperStt = it); savedToast = false }
+                                )
+                            }
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = draft.hfWhisperSpaceUrl,
+                                    onValueChange = { draft = draft.copy(hfWhisperSpaceUrl = it); savedToast = false },
+                                    label = { Text("آدرس HuggingFace Space برای Whisper (اختیاری)") },
+                                    placeholder = { Text("https://openai-whisper.hf.space") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("استفاده از API مجزای صوت (STT / TTS)", style = MaterialTheme.typography.bodyMedium)
+                                Switch(
+                                    checked = draft.useSeparateAudioApi,
+                                    onCheckedChange = { draft = draft.copy(useSeparateAudioApi = it); savedToast = false }
+                                )
+                            }
+                            if (draft.useSeparateAudioApi) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    OutlinedTextField(
+                                        value = draft.audioApiBaseUrl,
+                                        onValueChange = { draft = draft.copy(audioApiBaseUrl = it); savedToast = false },
+                                        label = { Text("Endpoint کانال صوت (پیش‌فرض: بخش ۱)") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = draft.audioApiKey,
+                                        onValueChange = { draft = draft.copy(audioApiKey = it); savedToast = false },
+                                        label = { Text("کلید API اختصاصی صوت (پیش‌فرض: بخش ۱)") },
+                                        singleLine = true,
+                                        visualTransformation = if (showAudioApiKey) {
+                                            androidx.compose.ui.text.input.VisualTransformation.None
+                                        } else {
+                                            androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                        },
+                                        trailingIcon = {
+                                            IconButton(onClick = { showAudioApiKey = !showAudioApiKey }) {
+                                                Icon(
+                                                    if (showAudioApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                    contentDescription = null
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -50,6 +50,7 @@ class MotionVideoExporter(private val context: Context) {
         brandOutro: BrandOutroConfig = BrandOutroConfig(enabled = false),
         brandLogoBitmap: Bitmap? = null,
         alsoSaveLocalCopy: File? = null,
+        saveToGallery: Boolean = true,
         onProgress: (Float, String) -> Unit
     ): Result<ExportResult> = withContext(Dispatchers.Default) {
         val tempFile = File(context.cacheDir, "motion_export_${System.currentTimeMillis()}.mp4")
@@ -108,7 +109,7 @@ class MotionVideoExporter(private val context: Context) {
             onProgress(0.96f, "ذخیره در گالری تبلت...")
             val safeTitle = project.title.replace(Regex("[^\\p{L}\\p{N}_-]+"), "_").trim('_').ifBlank { "DadeyarMotion" }
             val fileName = "${safeTitle}_${System.currentTimeMillis() / 1000}.mp4"
-            val savedUri = saveMp4ToGallery(tempFile, fileName)
+            val savedUri = if (saveToGallery) saveMp4ToGallery(tempFile, fileName) else null
             if (alsoSaveLocalCopy != null) {
                 alsoSaveLocalCopy.parentFile?.mkdirs()
                 tempFile.copyTo(alsoSaveLocalCopy, overwrite = true)

@@ -71,6 +71,8 @@ import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.network.OmniVoiceSpaceService
 import com.dadeyar.studio.network.StudioAiWorkflows
 import com.dadeyar.studio.network.VoiceStudioService
+import com.dadeyar.studio.ui.components.HelpInfoButton
+import com.dadeyar.studio.ui.components.HelpTopic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -221,10 +223,16 @@ fun VoiceCloneScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
-                Text(
-                    "مخزن صداهای کلون‌شده (${voiceProfiles.size})",
-                    style = MaterialTheme.typography.titleMedium
-                )
+                Row(
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "مخزن صداهای کلون‌شده (${voiceProfiles.size})",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    HelpInfoButton(HelpTopic.VOICE_CLONE_VAULT)
+                }
                 if (selectedVaultProfileId.isNotBlank()) {
                     androidx.compose.material3.TextButton(
                         onClick = { selectedVaultProfileId = "" }

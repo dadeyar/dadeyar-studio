@@ -44,6 +44,8 @@ import com.dadeyar.studio.quality.QualityReportCategory
 import com.dadeyar.studio.quality.QualitySeverity
 import com.dadeyar.studio.quality.QualityTelemetryStorage
 import com.dadeyar.studio.quality.StudioQualityMonitor
+import com.dadeyar.studio.ui.components.HelpInfoButton
+import com.dadeyar.studio.ui.components.HelpTopic
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -83,7 +85,14 @@ fun QualityControlScreen(
     ) {
         // 1. Summary & Instant Channel Status
         ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)) {
-            Text("۱. وضعیت ارسال خودکار و جمع‌بندی", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("۱. وضعیت ارسال خودکار و جمع‌بندی", style = MaterialTheme.typography.titleMedium)
+                HelpInfoButton(HelpTopic.QUALITY_CONTROL)
+            }
             Text(
                 "• ربات بله (ارسال لحظه‌ای): " +
                     if (settings.baleInstantReportsEnabled && settings.baleChatId.isNotBlank())

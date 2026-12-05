@@ -54,29 +54,32 @@ class GeminiTtsService {
         voiceConfig: VoiceConfig,
         outWavFile: File
     ): Result<Float> = withContext(Dispatchers.IO) {
-        val cleanKey = settings.aiApiKey.trim()
+        val channel = ApiChannelResolver.resolveAudioChannel(settings)
+        val cleanKey = channel.apiKey.trim()
         if (cleanKey.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("کلید API هوش مصنوعی در تنظیمات وارد نشده است."))
+            return@withContext Result.failure(IllegalArgumentException("کلید API صوت/اصلی در تنظیمات وارد نشده است."))
         }
         if (text.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("متن نریشن سکانس خالی است."))
         }
 
+        val effectiveBase = channel.baseUrl.ifBlank { settings.aiCustomBaseUrl }
         val useOpenAiSpeech = when (settings.aiTtsMode) {
             AiTtsMode.OPENAI_SPEECH -> true
             AiTtsMode.GEMINI_TTS -> false
-            AiTtsMode.AUTO -> settings.aiProviderType == AiProviderType.OPENAI_COMPATIBLE
+            AiTtsMode.AUTO -> settings.aiProviderType == AiProviderType.OPENAI_COMPATIBLE || channel.isSeparate
         }
 
         if (useOpenAiSpeech) {
-            synthesizeViaOpenAiSpeech(settings, cleanKey, text, voiceConfig, outWavFile)
+            synthesizeViaOpenAiSpeech(settings, effectiveBase, cleanKey, text, voiceConfig, outWavFile)
         } else {
-            synthesizeViaGeminiRest(settings, cleanKey, text, voiceConfig, outWavFile)
+            synthesizeViaGeminiRest(settings, effectiveBase, cleanKey, text, voiceConfig, outWavFile)
         }
     }
 
     private suspend fun synthesizeViaGeminiRest(
         settings: AppSettings,
+        baseUrl: String,
         cleanKey: String,
         text: String,
         voiceConfig: VoiceConfig,
@@ -108,7 +111,7 @@ class GeminiTtsService {
 
         var lastError = "خطا در تولید صدای جمنای."
         for (model in modelCandidates) {
-            val url = AiProviderService.buildGeminiEndpoint(model, cleanKey, settings.aiCustomBaseUrl)
+            val url = AiProviderService.buildGeminiEndpoint(model, cleanKey, baseUrl)
             val req = Request.Builder()
                 .url(url)
                 .header("x-goog-api-key", cleanKey)
@@ -159,13 +162,14 @@ class GeminiTtsService {
 
     private fun synthesizeViaOpenAiSpeech(
         settings: AppSettings,
+        baseUrl: String,
         cleanKey: String,
         text: String,
         voiceConfig: VoiceConfig,
         outWavFile: File
     ): Result<Float> {
         val ttsModel = settings.aiTtsModelName.trim().ifBlank { "tts-1" }
-        val endpoint = AiProviderService.buildOpenAiSpeechEndpoint(settings.aiCustomBaseUrl)
+        val endpoint = AiProviderService.buildOpenAiSpeechEndpoint(baseUrl)
         val openAiVoice = mapToOpenAiVoice(voiceConfig.geminiVoice)
         val payload = buildOpenAiSpeechPayload(
             model = ttsModel,

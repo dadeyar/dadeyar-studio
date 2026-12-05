@@ -213,6 +213,7 @@ fun StudioTimelineBoard(
                         leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(15.dp)) },
                         label = { Text("چندلایه") }
                     )
+                    HelpInfoButton(HelpTopic.TIMELINE_BEGINNER)
                 }
             }
 

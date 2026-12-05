@@ -221,16 +221,17 @@ class AiProviderService {
         language: String = "fa",
         promptHint: String = ""
     ): Result<String> = withContext(Dispatchers.IO) {
-        val cleanKey = settings.aiApiKey.trim()
+        val channel = ApiChannelResolver.resolveAudioChannel(settings)
+        val cleanKey = channel.apiKey.trim()
         if (cleanKey.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("کلید API وارد نشده است."))
+            return@withContext Result.failure(IllegalArgumentException("کلید API صوت/اصلی وارد نشده است."))
         }
         if (!audioFile.exists()) {
             return@withContext Result.failure(IllegalArgumentException("فایل صوتی یافت نشد."))
         }
 
-        val sttModel = settings.aiSttModelName.trim().ifBlank { "whisper-1" }
-        val endpoint = buildOpenAiTranscriptionsEndpoint(settings.aiCustomBaseUrl)
+        val sttModel = channel.model.ifBlank { "whisper-1" }
+        val endpoint = buildOpenAiTranscriptionsEndpoint(channel.baseUrl)
         val mime = when {
             audioFile.name.endsWith(".mp3", ignoreCase = true) -> "audio/mpeg"
             audioFile.name.endsWith(".m4a", ignoreCase = true) -> "audio/mp4"
@@ -281,6 +282,100 @@ class AiProviderService {
             }
             Result.failure(RuntimeException("خطای ارتباط با سرویس STT: ${e.localizedMessage ?: "نامشخص"}", e))
         }
+    }
+
+    /**
+     * Free zero-key speech-to-text using HuggingFace Whisper Spaces (routed via Gateway Relay in Iran).
+     */
+    suspend fun transcribeViaFreeHfWhisper(
+        settings: AppSettings,
+        wavFile16k: File
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (!wavFile16k.exists() || wavFile16k.length() < 100) {
+            return@withContext Result.failure(IllegalArgumentException("فایل صوتی معتبر یافت نشد."))
+        }
+        val relay = GatewayRelayConfig.fromSettings(settings)
+        val resolver = HuggingFaceSpaceResolver()
+        val resolved = resolver.resolveWorkingSpace(
+            searchQuery = "whisper-large-v3",
+            preferredUrl = settings.hfWhisperSpaceUrl,
+            fallbackUrls = listOf(
+                ApiChannelResolver.DEFAULT_HF_WHISPER_SPACE,
+                "https://abidlabs-whisper-large-v3.hf.space"
+            ),
+            preferredEndpoints = listOf("/transcribe", "/predict"),
+            relayConfig = relay
+        ).getOrElse { return@withContext Result.failure(it) }
+
+        try {
+            val uploadUrl = "${resolved.baseUrl}/gradio_api/upload"
+            val upBody = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("files", wavFile16k.name, wavFile16k.asRequestBody("audio/wav".toMediaType()))
+                .build()
+            val upReq = Request.Builder().url(uploadUrl).post(upBody)
+            relay.applyAuthIfNeeded(upReq, uploadUrl)
+            val uploadedPath = client.newCall(upReq.build()).execute().use { resp ->
+                val txt = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("آپلود صوت به Whisper ناموفق بود (${resp.code})")
+                json.parseToJsonElement(txt).jsonArray[0].jsonPrimitive.content
+            }
+
+            val endpointName = resolved.apiName.trimStart('/')
+            val argsList = mutableListOf("""{"path": ${jsonEscape(uploadedPath)}, "meta": {"_type": "gradio.FileData"}}""", """"transcribe"""")
+            val count = resolved.parameterCount.coerceIn(1, 3)
+            val payload = """{"data": [${argsList.take(count).joinToString(", ")}]}"""
+            val callUrl = "${resolved.baseUrl}/gradio_api/call/$endpointName"
+            val callReq = Request.Builder().url(callUrl).post(payload.toRequestBody(jsonMediaType))
+            relay.applyAuthIfNeeded(callReq, callUrl)
+            val eventId = client.newCall(callReq.build()).execute().use { resp ->
+                val b = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("خطای شروع Whisper (${resp.code})")
+                json.parseToJsonElement(b).jsonObject["event_id"]?.jsonPrimitive?.contentOrNull
+                    ?: error("شناسه پردازش Whisper دریافت نشد.")
+            }
+
+            val sseUrl = "${resolved.baseUrl}/gradio_api/call/$endpointName/$eventId"
+            val sseReq = Request.Builder().url(sseUrl).get()
+            relay.applyAuthIfNeeded(sseReq, sseUrl)
+            val sseBody = client.newCall(sseReq.build()).execute().use { resp ->
+                val txt = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("خطای دریافت خروجی Whisper (${resp.code})")
+                txt
+            }
+            val transcript = parseGradioCompleteText(sseBody)
+                ?: error("متنی از Whisper رایگان دریافت نشد.")
+            Result.success(transcript)
+        } catch (e: Exception) {
+            if (e !is kotlinx.coroutines.CancellationException) {
+                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                    category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                    component = "AiProviderService(HF-Whisper)",
+                    title = "خطای سرویس رایگان Whisper",
+                    throwable = e
+                )
+            }
+            Result.failure(RuntimeException("خطای Whisper رایگان: ${e.localizedMessage ?: "نامشخص"}", e))
+        }
+    }
+
+    private fun parseGradioCompleteText(sseBody: String): String? {
+        var lastEvent = ""
+        for (line in sseBody.lines()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("event:")) {
+                lastEvent = trimmed.removePrefix("event:").trim()
+            } else if (trimmed.startsWith("data:") && (lastEvent == "complete" || lastEvent.isEmpty())) {
+                val dataStr = trimmed.removePrefix("data:").trim()
+                if (!dataStr.startsWith("[")) continue
+                val arr = runCatching { json.parseToJsonElement(dataStr).jsonArray }.getOrNull() ?: continue
+                val first = arr.firstOrNull()
+                val text = (first as? JsonPrimitive)?.contentOrNull
+                    ?: (first as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
+                if (!text.isNullOrBlank()) return text.trim()
+            }
+        }
+        return null
     }
 
     private fun callGeminiRest(

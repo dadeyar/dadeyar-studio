@@ -44,6 +44,18 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         if (!wavFile16k.exists()) {
             return Result.failure(IllegalArgumentException("فایل صوتی برای تبدیل به متن یافت نشد."))
         }
+        if (settings.preferFreeHfWhisperStt || ApiChannelResolver.resolveAudioChannel(settings).apiKey.isBlank()) {
+            val hfRes = aiService.transcribeViaFreeHfWhisper(settings, wavFile16k)
+            if (hfRes.isSuccess) {
+                val rawTranscript = hfRes.getOrThrow()
+                if (!addPersianDiacritics || settings.aiApiKey.isBlank()) return Result.success(rawTranscript)
+                val diacritized = diacritizePersianForSpeech(settings, rawTranscript).getOrNull()
+                return Result.success(diacritized?.takeIf { it.isNotBlank() } ?: rawTranscript)
+            }
+            if (ApiChannelResolver.resolveAudioChannel(settings).apiKey.isBlank()) {
+                return hfRes
+            }
+        }
         if (settings.aiProviderType == AiProviderType.OPENAI_COMPATIBLE) {
             val sttRes = aiService.transcribeAudioFile(
                 settings = settings,

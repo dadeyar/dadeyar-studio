@@ -388,7 +388,7 @@ object CommercialVideoMerger {
         return mono
     }
 
-    private suspend fun runTransformerSequence(
+    internal suspend fun runTransformerSequence(
         context: Context,
         items: List<EditedMediaItem>,
         outFile: File,

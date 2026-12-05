@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -45,11 +46,13 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.EnvironmentPreset
 import com.dadeyar.studio.data.ProductAsset
 import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.engine.ProductImageEnhancer
+import com.dadeyar.studio.network.AiImageGeneratorService
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -60,6 +63,7 @@ fun ProductStudioScreen(
     products: List<ProductAsset>,
     environments: List<EnvironmentPreset>,
     defaultRatio: AspectRatio,
+    settings: AppSettings = AppSettings(),
     onProductsChanged: (List<ProductAsset>) -> Unit,
     onBack: () -> Unit
 ) {
@@ -82,8 +86,9 @@ fun ProductStudioScreen(
     var enhancedFile by remember { mutableStateOf<File?>(null) }
     var isBusy by remember { mutableStateOf(false) }
 
-    // Level 2 Flow Studio Result Upload
+    // Level 2 Flow Studio Result Upload or Direct AI Image Gen
     var flowStudioImagePath by remember { mutableStateOf("") }
+    var generatingProductImg by remember { mutableStateOf(false) }
 
     val multiAnglePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -239,7 +244,37 @@ fun ProductStudioScreen(
                 label = { Text("پرامپت آماده برای کپی در Google Flow") },
                 modifier = Modifier.fillMaxWidth()
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    enabled = !generatingProductImg,
+                    onClick = {
+                        scope.launch {
+                            generatingProductImg = true
+                            val outFile = File(storage.mediaDir("products"), "ai_product_${System.currentTimeMillis()}.jpg")
+                            val res = AiImageGeneratorService().generateImage(
+                                settings = settings,
+                                promptEn = generatedFlowPrompt,
+                                aspectRatio = selectedRatio,
+                                outImageFile = outFile
+                            )
+                            generatingProductImg = false
+                            res.onSuccess { f ->
+                                flowStudioImagePath = f.absolutePath
+                                snackbar.showSnackbar("عکس تبلیغاتی محصول با AI ساخته شد ✅")
+                            }.onFailure { err ->
+                                snackbar.showSnackbar(err.localizedMessage ?: "خطا در تولید عکس محصول")
+                            }
+                        }
+                    }
+                ) {
+                    if (generatingProductImg) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text("تولید مستقیم تصویر محصول با AI")
+                }
                 OutlinedButton(onClick = {
                     clipboard.setText(AnnotatedString(generatedFlowPrompt))
                     scope.launch { snackbar.showSnackbar("پرامپت محصول کپی شد ✅") }
@@ -249,7 +284,7 @@ fun ProductStudioScreen(
                     Text("کپی پرامپت Flow")
                 }
                 OutlinedButton(onClick = { flowResultPicker.launch("image/*") }) {
-                    Text(if (flowStudioImagePath.isBlank()) "بارگذاری خروجی Flow" else "خروجی Flow بارگذاری شد ✅")
+                    Text(if (flowStudioImagePath.isBlank()) "بارگذاری خروجی Flow" else "خروجی آماده شد ✅")
                 }
             }
 

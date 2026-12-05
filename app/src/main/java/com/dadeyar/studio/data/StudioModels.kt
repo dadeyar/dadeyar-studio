@@ -30,6 +30,23 @@ enum class AiTtsMode(val titleFa: String) {
 }
 
 @Serializable
+enum class VideoGenSource(val titleFa: String, val badgeFa: String) {
+    OFFLINE_KEN_BURNS("آفلاین از عکس (حرکت سینمایی)", "آفلاین • فوری ⚡"),
+    OFFLINE_MOTION_TEMPLATE("آفلاین با قالب موشن‌گرافیک", "آفلاین • ۵۶ قالب ✨"),
+    HF_FREE_VIDEO_SPACE("HuggingFace رایگان (Wan2.1 / LTX)", "رایگان بدون کلید 🆓"),
+    COLAB_KAGGLE_GPU("Google Colab / Kaggle GPU رایگان", "GPU رایگان 🚀"),
+    VIDEO_API("موتور Video API (Veo / Kling / Wan)", "حرفه‌ای • کلیددار 🎬")
+}
+
+@Serializable
+enum class KenBurnsStyle(val titleFa: String) {
+    ZOOM_IN("زوم آرام به جلو (Push-In)"),
+    ZOOM_OUT("عقب‌کشیدن سینمایی (Pull-Out)"),
+    PAN_LEFT_TO_RIGHT("حرکت افقی چپ به راست"),
+    PAN_RIGHT_TO_LEFT("حرکت افقی راست به چپ")
+}
+
+@Serializable
 enum class AspectRatio(val labelFa: String, val width: Int, val height: Int, val promptTag: String) {
     PORTRAIT_9_16("عمودی ۹:۱۶ (ریلز و استوری)", 1080, 1920, "vertical 9:16"),
     LANDSCAPE_16_9("افقی ۱۶:۹ (یوتیوب و نمایشگر)", 1920, 1080, "horizontal 16:9 widescreen")
@@ -325,6 +342,26 @@ data class AppSettings(
     val useGatewayRelay: Boolean = false,
     val relayBaseUrl: String = "",
     val relayApiKey: String = "",
+    val hfVideoSpaceUrl: String = "https://lightricks-ltx-video-distilled.hf.space",
+    val hfImageSpaceUrl: String = "https://black-forest-labs-flux-1-schnell.hf.space",
+    val hfWhisperSpaceUrl: String = "https://hf-audio-whisper-large-v3-turbo.hf.space",
+    val colabVideoServerUrl: String = "",
+    val colabHistoryUrls: List<String> = emptyList(),
+    val colabUseGatewayRelay: Boolean = false,
+    val useSeparateVideoApi: Boolean = false,
+    val videoApiBaseUrl: String = "",
+    val videoApiKey: String = "",
+    val videoApiModelName: String = "veo-2.0-generate-001",
+    val defaultVideoGenSource: VideoGenSource = VideoGenSource.OFFLINE_KEN_BURNS,
+    val useSeparateImageApi: Boolean = false,
+    val imageApiBaseUrl: String = "",
+    val imageApiKey: String = "",
+    val imageApiModelName: String = "gpt-image-1",
+    val preferFreeHfImageGen: Boolean = true,
+    val useSeparateAudioApi: Boolean = false,
+    val audioApiBaseUrl: String = "",
+    val audioApiKey: String = "",
+    val preferFreeHfWhisperStt: Boolean = false,
     val voiceStudioUrl: String = "http://192.168.1.100:3900",
     val voiceStudioApiKey: String = "",
     val omniVoiceSpaceUrl: String = "https://k2-fsa-omnivoice.hf.space",

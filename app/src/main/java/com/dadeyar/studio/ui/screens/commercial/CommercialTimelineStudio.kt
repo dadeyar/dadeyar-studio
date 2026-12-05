@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MovieCreation
@@ -69,6 +70,8 @@ import androidx.core.content.FileProvider
 import androidx.media3.common.util.UnstableApi
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.BgmStyle
+import com.dadeyar.studio.data.CharacterPreset
+import com.dadeyar.studio.data.EnvironmentPreset
 import com.dadeyar.studio.data.ProductAsset
 import com.dadeyar.studio.data.ProjectStage
 import com.dadeyar.studio.data.SavedVoiceProfile
@@ -82,6 +85,8 @@ import com.dadeyar.studio.engine.VideoAnalyzer
 import com.dadeyar.studio.engine.VideoAudioMuxer
 import com.dadeyar.studio.timeline.TimelineBlockKind
 import com.dadeyar.studio.timeline.TimelineLayoutEngine
+import com.dadeyar.studio.ui.components.HelpInfoButton
+import com.dadeyar.studio.ui.components.HelpTopic
 import com.dadeyar.studio.ui.components.StudioTimelineBoard
 import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +102,8 @@ fun CommercialTimelineStudio(
     settings: AppSettings,
     storage: StudioStorage,
     project: StudioProject,
+    character: CharacterPreset? = null,
+    environment: EnvironmentPreset? = null,
     product: ProductAsset?,
     voiceProfiles: List<SavedVoiceProfile>,
     lipSyncReplacer: LipSyncVoiceReplacer,
@@ -112,6 +119,7 @@ fun CommercialTimelineStudio(
     var isPlaying by remember(project.id) { mutableStateOf(false) }
     var selectedBlockId by remember(project.id) { mutableStateOf<String?>(null) }
     var showBgmDialog by remember { mutableStateOf(false) }
+    var shotGenTargetIdx by remember { mutableStateOf<Int?>(null) }
 
     var clipDurations by remember(project.id) { mutableStateOf<Map<String, Float>>(emptyMap()) }
     var blockThumbnails by remember(project.id) { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
@@ -389,20 +397,27 @@ fun CommercialTimelineStudio(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("ویرایش سریع شات ${selSceneIdx + 1}", style = MaterialTheme.typography.titleMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("ویرایش سریع شات ${selSceneIdx + 1}", style = MaterialTheme.typography.titleMedium)
+                                HelpInfoButton(HelpTopic.VIDEO_4_METHODS)
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 TextButton(onClick = { onOpenWizardStep(5) }) { Text("گام ۶ (Flow)") }
                                 TextButton(onClick = { onOpenWizardStep(6) }) { Text("گام ۷ (صدا)") }
                             }
                         }
 
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { clipPicker.launch(arrayOf("video/*")) }) {
-                                Icon(Icons.Rounded.VideoLibrary, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { shotGenTargetIdx = selSceneIdx }) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("ساخت ویدئوی شات (بدون Flow)", color = Color.Black)
+                            }
+                            OutlinedButton(onClick = { clipPicker.launch(arrayOf("video/*")) }) {
+                                Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    if (selectedScene.renderedClipPath.isNotBlank()) "تعویض ویدئوی این شات" else "انتخاب ویدئو (MP4)",
-                                    color = Color.Black
+                                    if (selectedScene.renderedClipPath.isNotBlank()) "تعویض ویدئوی این شات" else "انتخاب ویدئو (MP4)"
                                 )
                             }
                             if (curStart > 0.05f || curEnd < rawDur - 0.05f) {
@@ -724,5 +739,32 @@ fun CommercialTimelineStudio(
                 TextButton(onClick = { showBgmDialog = false }) { Text("بستن") }
             }
         )
+    }
+
+    shotGenTargetIdx?.let { targetIdx ->
+        project.scenes.getOrNull(targetIdx)?.let { targetScene ->
+            CommercialShotGeneratorDialog(
+                settings = settings,
+                storage = storage,
+                project = project,
+                scene = targetScene,
+                character = character,
+                environment = environment,
+                product = product,
+                onDismiss = { shotGenTargetIdx = null },
+                onVideoGenerated = { mp4File, methodLabelFa ->
+                    val list = project.scenes.toMutableList().also {
+                        it[targetIdx] = it[targetIdx].copy(
+                            renderedClipPath = mp4File.absolutePath,
+                            isCompletedInFlow = true
+                        )
+                    }
+                    onUpdate(project.copy(scenes = list, stage = ProjectStage.FLOW_IN_PROGRESS))
+                    shotGenTargetIdx = null
+                    onShowMessage("شات ${targetIdx + 1} با روش «$methodLabelFa» ساخته و روی تایم‌لاین قرار گرفت ✅")
+                },
+                onSettingsAutoUpdated = onSettingsAutoUpdated
+            )
+        }
     }
 }

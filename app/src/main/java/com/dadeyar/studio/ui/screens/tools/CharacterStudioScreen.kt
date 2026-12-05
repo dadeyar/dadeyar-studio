@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AppSettings
+import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.CharacterOutfitPresets
 import com.dadeyar.studio.data.CharacterPreset
 import com.dadeyar.studio.data.SavedVoiceProfile
@@ -62,7 +63,10 @@ import com.dadeyar.studio.data.VoiceGender
 import com.dadeyar.studio.engine.ImageTargetPreset
 import com.dadeyar.studio.engine.ProductImageEnhancer
 import com.dadeyar.studio.engine.VideoAnalyzer
+import com.dadeyar.studio.network.AiImageGeneratorService
 import com.dadeyar.studio.network.StudioAiWorkflows
+import com.dadeyar.studio.ui.components.HelpInfoButton
+import com.dadeyar.studio.ui.components.HelpTopic
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -98,6 +102,8 @@ fun CharacterStudioScreen(
     var generatedSummary by remember { mutableStateOf("") }
     var generatedPortraitPrompt by remember { mutableStateOf("") }
     var generatedBodyPrompt by remember { mutableStateOf("") }
+    var generatedPortraitImagePath by remember { mutableStateOf("") }
+    var generatingPortraitImg by remember { mutableStateOf(false) }
 
     // Tab 1 fields (3-Angle Turnaround Sheet)
     var refPhotoPath by remember { mutableStateOf("") }
@@ -204,7 +210,13 @@ fun CharacterStudioScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("پوشش / لباس پیش‌فرض کاراکتر (قابل تغییر در هر پروژه):", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("پوشش / لباس پیش‌فرض کاراکتر (قابل تغییر در هر پروژه):", style = MaterialTheme.typography.labelLarge)
+                        HelpInfoButton(HelpTopic.CHARACTER_IDENTITY_OUTFIT)
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         CharacterOutfitPresets.ALL.forEach { op ->
                             FilterChip(
@@ -296,7 +308,37 @@ fun CharacterStudioScreen(
                             label = { Text("پرامپت تمام‌قد (Create body)") },
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                enabled = !generatingPortraitImg,
+                                onClick = {
+                                    scope.launch {
+                                        generatingPortraitImg = true
+                                        val outFile = File(storage.mediaDir("characters"), "ai_portrait_${System.currentTimeMillis()}.jpg")
+                                        val res = AiImageGeneratorService().generateImage(
+                                            settings = settings,
+                                            promptEn = "$generatedPortraitPrompt, clean photorealistic studio portrait, 8k",
+                                            aspectRatio = settings.defaultAspectRatio,
+                                            outImageFile = outFile
+                                        )
+                                        generatingPortraitImg = false
+                                        res.onSuccess { f ->
+                                            generatedPortraitImagePath = f.absolutePath
+                                            snackbar.showSnackbar("عکس پرتره کاراکتر با AI ساخته شد ✅ (آماده ذخیره در کتابخانه)")
+                                        }.onFailure { err ->
+                                            snackbar.showSnackbar(err.localizedMessage ?: "خطا در تولید تصویر کاراکتر")
+                                        }
+                                    }
+                                }
+                            ) {
+                                if (generatingPortraitImg) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (generatedPortraitImagePath.isBlank()) "تولید مستقیم عکس پرتره با AI" else "عکس پرتره ساخته شد ✅ (تولید مجدد)")
+                            }
                             OutlinedButton(onClick = {
                                 clipboard.setText(AnnotatedString(generatedPortraitPrompt))
                                 scope.launch { snackbar.showSnackbar("پرامپت پرتره کپی شد.") }
@@ -312,6 +354,7 @@ fun CharacterStudioScreen(
                                     appearanceSummaryFa = generatedSummary.ifBlank { styleDesc },
                                     flowPromptEn = "$generatedPortraitPrompt\n[BODY]: $generatedBodyPrompt",
                                     lockedVisualDnaEn = generatedPortraitPrompt,
+                                    portraitImagePath = generatedPortraitImagePath,
                                     defaultOutfitFa = outfitFa,
                                     defaultOutfitEn = outfitEn,
                                     linkedVoiceProfileId = linkedVoiceId,

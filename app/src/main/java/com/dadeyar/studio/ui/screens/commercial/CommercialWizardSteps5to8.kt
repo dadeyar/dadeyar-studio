@@ -84,6 +84,8 @@ import com.dadeyar.studio.engine.RecentDeviceVideo
 import com.dadeyar.studio.engine.VideoAudioMuxer
 import com.dadeyar.studio.network.CommercialScenarioEngine
 import com.dadeyar.studio.network.StudioAiWorkflows
+import com.dadeyar.studio.ui.components.HelpInfoButton
+import com.dadeyar.studio.ui.components.HelpTopic
 import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
 import kotlinx.coroutines.launch
 import java.io.File
@@ -323,6 +325,7 @@ fun WizardStep5Scenario(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WizardStep6FlowShots(
     settings: AppSettings,
@@ -332,6 +335,7 @@ fun WizardStep6FlowShots(
     environment: EnvironmentPreset?,
     product: ProductAsset?,
     scenarioEngine: CommercialScenarioEngine,
+    onSettingsAutoUpdated: (AppSettings) -> Unit = {},
     onUpdate: (StudioProject) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -341,6 +345,7 @@ fun WizardStep6FlowShots(
 
     var pickingSceneIdx by remember { mutableStateOf<Int?>(null) }
     var recentDownloadsDialogForIdx by remember { mutableStateOf<Int?>(null) }
+    var shotGenTargetIdx by remember { mutableStateOf<Int?>(null) }
     var recentVideos by remember { mutableStateOf<List<RecentDeviceVideo>>(emptyList()) }
     var checkingQualityIdx by remember { mutableStateOf<Int?>(null) }
 
@@ -361,20 +366,27 @@ fun WizardStep6FlowShots(
     }
 
     ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) {
-        Text("گام ۶: ساخت کلیپ‌ها در Google Flow و دریافت خروجی", style = MaterialTheme.typography.titleLarge)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("گام ۶: ساخت کلیپ شات‌ها (Flow یا ۴ روش مستقل)", style = MaterialTheme.typography.titleLarge)
+            HelpInfoButton(HelpTopic.VIDEO_4_METHODS)
+        }
         Text(
-            "روی تبلت در حالت Split-Screen: پرامپت هر شات را کپی و در Google Flow با کاراکتر و عکس محصول بسازید، دانلود کنید و اینجا به شات وصل کنید.",
+            "می‌توانید از Google Flow کلیپ بسازید یا مستقیماً زیر هر شات دکمه «ساخت ویدئو بدون Flow» (آفلاین حرکتی، HuggingFace رایگان، Colab/Kaggle شخصی یا Video API) را بزنید.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Button(onClick = {
+        OutlinedButton(onClick = {
             runCatching {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://flow.google.com")))
             }.onFailure { onShowMessage("مرورگر باز نشد.") }
         }) {
-            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, tint = Color.Black)
+            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null)
             Spacer(Modifier.width(6.dp))
-            Text("باز کردن سایت Google Flow", color = Color.Black)
+            Text("باز کردن سایت Google Flow (اختیاری)")
         }
     }
 
@@ -415,25 +427,31 @@ fun WizardStep6FlowShots(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { shotGenTargetIdx = idx }) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("ساخت ویدئو بدون Flow (آفلاین / AI رایگان)", color = Color.Black)
+                }
+
                 OutlinedButton(onClick = {
                     clipboard.setText(AnnotatedString(prompt))
                     onShowMessage("پرامپت شات ${idx + 1} کپی شد ✅")
                 }) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("کپی پرامپت")
+                    Text("کپی پرامپت Flow")
                 }
 
-                Button(onClick = {
+                OutlinedButton(onClick = {
                     scope.launch {
                         recentVideos = FlowDownloadsHelper.getRecentVideos(context, limit = 10)
                         recentDownloadsDialogForIdx = idx
                     }
                 }) {
-                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("انتخاب از دانلودها", color = Color.Black)
+                    Text("انتخاب از دانلودها")
                 }
 
                 OutlinedButton(onClick = {
@@ -535,6 +553,33 @@ fun WizardStep6FlowShots(
                 TextButton(onClick = { recentDownloadsDialogForIdx = null }) { Text("بستن") }
             }
         )
+    }
+
+    shotGenTargetIdx?.let { targetIdx ->
+        project.scenes.getOrNull(targetIdx)?.let { targetScene ->
+            CommercialShotGeneratorDialog(
+                settings = settings,
+                storage = storage,
+                project = project,
+                scene = targetScene,
+                character = character,
+                environment = environment,
+                product = product,
+                onDismiss = { shotGenTargetIdx = null },
+                onVideoGenerated = { mp4File, methodLabelFa ->
+                    val list = project.scenes.toMutableList().also {
+                        it[targetIdx] = it[targetIdx].copy(
+                            renderedClipPath = mp4File.absolutePath,
+                            isCompletedInFlow = true
+                        )
+                    }
+                    onUpdate(project.copy(scenes = list, stage = ProjectStage.FLOW_IN_PROGRESS))
+                    shotGenTargetIdx = null
+                    onShowMessage("کلیپ شات ${targetIdx + 1} با «$methodLabelFa» ساخته و ذخیره شد ✅")
+                },
+                onSettingsAutoUpdated = onSettingsAutoUpdated
+            )
+        }
     }
 }
 

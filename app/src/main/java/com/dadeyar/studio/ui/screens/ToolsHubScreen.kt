@@ -194,6 +194,7 @@ fun ToolsHubScreen(
                 products = products,
                 environments = environments,
                 defaultRatio = settings.defaultAspectRatio,
+                settings = settings,
                 onProductsChanged = onProductsChanged,
                 onBack = { activeRoute = null }
             )

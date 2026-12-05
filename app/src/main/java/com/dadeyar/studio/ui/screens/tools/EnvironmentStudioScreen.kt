@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -52,10 +55,12 @@ import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.engine.ProductImageEnhancer
 import com.dadeyar.studio.engine.SubjectCompositor
 import com.dadeyar.studio.engine.VideoAnalyzer
+import com.dadeyar.studio.network.AiImageGeneratorService
 import com.dadeyar.studio.network.StudioAiWorkflows
 import kotlinx.coroutines.launch
 import java.io.File
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EnvironmentStudioScreen(
     settings: AppSettings,
@@ -78,6 +83,7 @@ fun EnvironmentStudioScreen(
     var bizDesc by remember { mutableStateOf("") }
     var bizMediaPath by remember { mutableStateOf("") }
     var bizIsVideo by remember { mutableStateOf(false) }
+    var generatingEnvImg by remember { mutableStateOf(false) }
 
     // Tab 1: Extract from Sample Video
     var videoHint by remember { mutableStateOf("") }
@@ -171,10 +177,44 @@ fun EnvironmentStudioScreen(
                         label = { Text("توضیح محیط و نورپردازی") },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedButton(onClick = { bizMediaPicker.launch(arrayOf("image/*", "video/*")) }) {
-                        Icon(Icons.Rounded.Image, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (bizMediaPath.isBlank()) "انتخاب عکس یا ویدئوی محیط" else "فایل محیط بارگذاری شد ✅")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = !generatingEnvImg,
+                            onClick = {
+                                scope.launch {
+                                    generatingEnvImg = true
+                                    val promptEn = "Photorealistic interior studio / commercial background: ${bizName.ifBlank { "luxury modern showroom" }}, ${bizDesc.ifBlank { "warm architectural lighting, depth of field, zero people" }}"
+                                    val outFile = File(storage.mediaDir("environments"), "ai_env_${System.currentTimeMillis()}.jpg")
+                                    val res = AiImageGeneratorService().generateImage(
+                                        settings = settings,
+                                        promptEn = promptEn,
+                                        aspectRatio = settings.defaultAspectRatio,
+                                        outImageFile = outFile
+                                    )
+                                    generatingEnvImg = false
+                                    res.onSuccess { f ->
+                                        bizMediaPath = f.absolutePath
+                                        bizIsVideo = false
+                                        snackbar.showSnackbar("تصویر محیط با AI ساخته شد ✅")
+                                    }.onFailure { err ->
+                                        snackbar.showSnackbar(err.localizedMessage ?: "خطا در تولید تصویر محیط")
+                                    }
+                                }
+                            }
+                        ) {
+                            if (generatingEnvImg) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text("تولید مستقیم تصویر محیط با AI")
+                        }
+                        OutlinedButton(onClick = { bizMediaPicker.launch(arrayOf("image/*", "video/*")) }) {
+                            Icon(Icons.Rounded.Image, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (bizMediaPath.isBlank()) "انتخاب عکس یا ویدئوی محیط" else "فایل محیط بارگذاری شد ✅")
+                        }
                     }
                     Button(
                         enabled = bizMediaPath.isNotBlank(),

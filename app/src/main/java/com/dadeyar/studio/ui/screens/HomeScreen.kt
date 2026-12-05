@@ -78,6 +78,7 @@ fun HomeScreen(
     onGoTools: () -> Unit
 ) {
     var showCreateDialog by remember { mutableStateOf<ProjectType?>(null) }
+    var showQuickHelp by remember { mutableStateOf(false) }
 
     val licenseBadgeText = when (licenseStatus) {
         is LicenseStatus.Active -> if (licenseStatus.duration == LicenseDuration.LIFETIME) {
@@ -103,22 +104,27 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("خوش آمدید به داده‌یار استادیو", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "نسخه ۱.۰ • استودیوی کامل تبلیغات و موشن‌گرافیک (Xiaomi Pad 7)",
+                        "نسخه ${com.dadeyar.studio.BuildConfig.VERSION_NAME} • استودیوی جامع تبلیغات و موشن‌گرافیک (راهکار های داده یار)",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                AssistChip(
-                    onClick = onGoSettings,
-                    label = { Text(licenseBadgeText) },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.Verified, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(18.dp))
-                    },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = Color(0xFF064E3B).copy(alpha = 0.4f),
-                        labelColor = Color(0xFF6EE7B7)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { showQuickHelp = true }) {
+                        Text("راهنمای سریع ❓")
+                    }
+                    AssistChip(
+                        onClick = onGoSettings,
+                        label = { Text(licenseBadgeText) },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(18.dp))
+                        },
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = Color(0xFF064E3B).copy(alpha = 0.4f),
+                            labelColor = Color(0xFF6EE7B7)
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -254,6 +260,14 @@ fun HomeScreen(
                 )
             }
         }
+    }
+
+    if (showQuickHelp) {
+        com.dadeyar.studio.ui.components.QuickStartHelpDialog(
+            onDismiss = { showQuickHelp = false },
+            onGoSettings = onGoSettings,
+            onGoTools = onGoTools
+        )
     }
 
     if (showCreateDialog != null) {
