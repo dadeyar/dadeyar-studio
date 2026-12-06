@@ -297,13 +297,13 @@ class AiProviderService {
         val relay = GatewayRelayConfig.fromSettings(settings)
         val resolver = HuggingFaceSpaceResolver()
         val resolved = resolver.resolveWorkingSpace(
-            searchQuery = "whisper-large-v3",
+            searchQuery = "openai-whisper",
             preferredUrl = settings.hfWhisperSpaceUrl,
             fallbackUrls = listOf(
                 ApiChannelResolver.DEFAULT_HF_WHISPER_SPACE,
-                "https://abidlabs-whisper-large-v3.hf.space"
+                "https://sanchit-gandhi-whisper-jax.hf.space"
             ),
-            preferredEndpoints = listOf("/transcribe", "/predict"),
+            preferredEndpoints = listOf("/predict", "/transcribe"),
             relayConfig = relay
         ).getOrElse { return@withContext Result.failure(it) }
 
@@ -343,7 +343,9 @@ class AiProviderService {
                 if (!resp.isSuccessful) error("خطای دریافت خروجی Whisper (${resp.code})")
                 txt
             }
-            val transcript = parseGradioCompleteText(sseBody)
+            val parsed = GradioSseParser.parseGradioSse(sseBody, resolved.baseUrl)
+            if (parsed.errorMessage != null) error(parsed.errorMessage)
+            val transcript = parsed.textValue ?: parseGradioCompleteText(sseBody)
                 ?: error("متنی از Whisper رایگان دریافت نشد.")
             Result.success(transcript)
         } catch (e: Exception) {
@@ -383,7 +385,8 @@ class AiProviderService {
         model: String,
         customBaseUrl: String,
         payload: String,
-        fallbackPayloadWithoutEffort: String? = null
+        fallbackPayloadWithoutEffort: String? = null,
+        retryAfter429: Boolean = true
     ): Result<String> {
         val url = buildGeminiEndpoint(model, apiKey, customBaseUrl)
         val req = Request.Builder()
@@ -396,13 +399,24 @@ class AiProviderService {
                 val bodyStr = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) {
                     Result.success(extractGeminiCandidateText(bodyStr))
+                } else if (resp.code == 429 && retryAfter429) {
+                    Thread.sleep(2500L)
+                    callGeminiRest(
+                        apiKey = apiKey,
+                        model = model,
+                        customBaseUrl = customBaseUrl,
+                        payload = payload,
+                        fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
+                        retryAfter429 = false
+                    )
                 } else if (resp.code == 400 && fallbackPayloadWithoutEffort != null) {
                     callGeminiRest(
                         apiKey = apiKey,
                         model = model,
                         customBaseUrl = customBaseUrl,
                         payload = fallbackPayloadWithoutEffort,
-                        fallbackPayloadWithoutEffort = null
+                        fallbackPayloadWithoutEffort = null,
+                        retryAfter429 = retryAfter429
                     )
                 } else {
                     val friendly = friendlyHttpError(resp.code, bodyStr)
@@ -437,7 +451,8 @@ class AiProviderService {
         model: String,
         customBaseUrl: String,
         payload: String,
-        fallbackPayloadWithoutEffort: String? = null
+        fallbackPayloadWithoutEffort: String? = null,
+        retryAfter429: Boolean = true
     ): Result<String> {
         val url = buildOpenAiEndpoint(customBaseUrl)
         val req = Request.Builder()
@@ -450,13 +465,24 @@ class AiProviderService {
                 val bodyStr = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) {
                     Result.success(extractOpenAiMessageText(bodyStr))
+                } else if (resp.code == 429 && retryAfter429) {
+                    Thread.sleep(2500L)
+                    callOpenAiCompatible(
+                        apiKey = apiKey,
+                        model = model,
+                        customBaseUrl = customBaseUrl,
+                        payload = payload,
+                        fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
+                        retryAfter429 = false
+                    )
                 } else if (resp.code == 400 && fallbackPayloadWithoutEffort != null) {
                     callOpenAiCompatible(
                         apiKey = apiKey,
                         model = model,
                         customBaseUrl = customBaseUrl,
                         payload = fallbackPayloadWithoutEffort,
-                        fallbackPayloadWithoutEffort = null
+                        fallbackPayloadWithoutEffort = null,
+                        retryAfter429 = retryAfter429
                     )
                 } else {
                     val friendly = friendlyHttpError(resp.code, bodyStr)
@@ -487,6 +513,14 @@ class AiProviderService {
     }
 
     companion object {
+        fun isBinaryUnsupportedError(message: String?): Boolean {
+            val m = message.orEmpty()
+            return m.contains("422") ||
+                m.contains("باینری") ||
+                m.contains("Antigravity CLI", ignoreCase = true) ||
+                m.contains("پشتیبانی نمی‌کند")
+        }
+
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
         private val VERSIONED_TAIL_REGEX = Regex(""".*/v\d+$""", RegexOption.IGNORE_CASE)
         private val GEMINI_VERSION_TAIL_REGEX = Regex(""".*/v1(beta)?$""", RegexOption.IGNORE_CASE)

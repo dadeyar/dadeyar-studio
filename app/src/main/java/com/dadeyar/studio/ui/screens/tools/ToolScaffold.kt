@@ -32,7 +32,13 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.dadeyar.studio.ui.components.ImageZoomModal
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -128,15 +134,21 @@ fun ToolSectionCard(
 fun LocalThumbnailImage(
     path: String,
     contentDescription: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    enableZoomModal: Boolean = true
 ) {
+    var openZoom by remember { mutableStateOf(false) }
     val bmpState = produceState<ImageBitmap?>(initialValue = null, key1 = path) {
         value = withContext(Dispatchers.IO) {
             val f = File(path)
             if (!f.exists()) null
             else runCatching {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                BitmapFactory.decodeFile(f.absolutePath, opts)?.asImageBitmap()
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(f.absolutePath, opts)
+                var sample = 1
+                while (opts.outWidth / sample > 1200 || opts.outHeight / sample > 1200) sample *= 2
+                BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
             }.getOrNull()
         }
     }
@@ -145,8 +157,13 @@ fun LocalThumbnailImage(
         Image(
             bitmap = img,
             contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            modifier = modifier.clip(RoundedCornerShape(14.dp))
+            contentScale = contentScale,
+            modifier = modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF0A1220))
+                .then(
+                    if (enableZoomModal) Modifier.clickable { openZoom = true } else Modifier
+                )
         )
     } else {
         Box(
@@ -158,5 +175,12 @@ fun LocalThumbnailImage(
         ) {
             Text("تصویر", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
         }
+    }
+    if (openZoom && path.isNotBlank()) {
+        ImageZoomModal(
+            imagePath = path,
+            titleFa = contentDescription ?: "نمای کامل و زوم تصویر",
+            onDismiss = { openZoom = false }
+        )
     }
 }

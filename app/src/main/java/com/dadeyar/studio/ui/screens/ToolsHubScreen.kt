@@ -91,6 +91,8 @@ fun ToolsHubScreen(
     storage: StudioStorage,
     settings: AppSettings,
     deviceId: String = "",
+    initialRoute: ToolRoute? = null,
+    onBackToCaller: (() -> Unit)? = null,
     projects: List<StudioProject>,
     characters: List<CharacterPreset>,
     environments: List<EnvironmentPreset>,
@@ -106,8 +108,15 @@ fun ToolsHubScreen(
     onProductsChanged: (List<ProductAsset>) -> Unit,
     onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit = {}
 ) {
-    var activeRoute by remember { mutableStateOf<ToolRoute?>(null) }
+    var activeRoute by remember(initialRoute) { mutableStateOf<ToolRoute?>(initialRoute) }
     val workflows = remember(aiService) { StudioAiWorkflows(aiService) }
+    val handleChildBack: () -> Unit = {
+        if (onBackToCaller != null && initialRoute != null) {
+            onBackToCaller()
+        } else {
+            activeRoute = null
+        }
+    }
 
     when (activeRoute) {
         ToolRoute.IMAGE_UPSCALE -> {
@@ -116,7 +125,7 @@ fun ToolsHubScreen(
                 defaultPreset = ImageTargetPreset.fromAspectRatio(settings.defaultAspectRatio),
                 onProductsChanged = onProductsChanged,
                 onEnvironmentsChanged = onEnvironmentsChanged,
-                onBack = { activeRoute = null }
+                onBack = handleChildBack
             )
             return
         }
@@ -127,7 +136,7 @@ fun ToolsHubScreen(
                 projects = projects,
                 workflows = workflows,
                 onProjectsChanged = onProjectsChanged,
-                onBack = { activeRoute = null }
+                onBack = handleChildBack
             )
             return
         }
@@ -135,7 +144,7 @@ fun ToolsHubScreen(
             com.dadeyar.studio.ui.screens.tools.QualityControlScreen(
                 settings = settings,
                 deviceId = deviceId,
-                onBack = { activeRoute = null }
+                onBack = handleChildBack
             )
             return
         }
@@ -150,7 +159,7 @@ fun ToolsHubScreen(
                 voiceStudioService = voiceStudioService,
                 onProjectsChanged = onProjectsChanged,
                 onVoiceProfilesChanged = onVoiceProfilesChanged,
-                onBack = { activeRoute = null }
+                onBack = handleChildBack
             )
             return
         }
@@ -161,7 +170,7 @@ fun ToolsHubScreen(
                 workflows = workflows,
                 omniVoiceService = omniVoiceService,
                 geminiTtsService = geminiTtsService,
-                onBack = { activeRoute = null }
+                onBack = handleChildBack
             )
             return
         }
@@ -173,7 +182,7 @@ fun ToolsHubScreen(
                 voiceProfiles = voiceProfiles,
                 workflows = workflows,
                 onCharactersChanged = onCharactersChanged,
-                onBack = { activeRoute = null }
+                onBack = handleChildBack
             )
             return
         }
@@ -184,7 +193,7 @@ fun ToolsHubScreen(
                 environments = environments,
                 workflows = workflows,
                 onEnvironmentsChanged = onEnvironmentsChanged,
-                onBack = { activeRoute = null }
+                onBack = handleChildBack
             )
             return
         }
@@ -196,7 +205,7 @@ fun ToolsHubScreen(
                 defaultRatio = settings.defaultAspectRatio,
                 settings = settings,
                 onProductsChanged = onProductsChanged,
-                onBack = { activeRoute = null }
+                onBack = handleChildBack
             )
             return
         }

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaPlayer
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -180,6 +182,14 @@ fun MotionStudioScreen(
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var exportMsg by remember { mutableStateOf<String?>(null) }
     var lastExportedFile by remember { mutableStateOf<File?>(null) }
+    val motionAudioPlayer = remember { MediaPlayer() }
+    var activeMotionAudioPath by remember { mutableStateOf("") }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { motionAudioPlayer.stop() }
+            runCatching { motionAudioPlayer.release() }
+        }
+    }
 
     val brandOutro = remember(settings) {
         BrandOutroConfig(
@@ -224,6 +234,91 @@ fun MotionStudioScreen(
 
     val showMsg: (String) -> Unit = { m -> scope.launch { snackbar.showSnackbar(m) } }
 
+    // Synchronized Motion Studio audio preview during play
+    val playingEntry = remember(playTimeSec, timeline) { timeline.entryAt(playTimeSec) }
+    LaunchedEffect(isPlaying, playingEntry?.scene?.id, activeProject.id) {
+        if (!isPlaying || playingEntry == null) {
+            runCatching { if (motionAudioPlayer.isPlaying) motionAudioPlayer.pause() }
+            return@LaunchedEffect
+        }
+        val audioFile = motionStorage.sceneAudioFile(activeProject.id, playingEntry.scene.id)
+        if (!audioFile.exists() || audioFile.length() < 44) {
+            runCatching { if (motionAudioPlayer.isPlaying) motionAudioPlayer.pause() }
+            return@LaunchedEffect
+        }
+        val path = audioFile.absolutePath
+        val offsetMs = ((playTimeSec - playingEntry.startSec).coerceAtLeast(0f) * 1000f).toInt()
+        runCatching {
+            if (activeMotionAudioPath != path) {
+                motionAudioPlayer.reset()
+                motionAudioPlayer.setDataSource(path)
+                motionAudioPlayer.prepare()
+                activeMotionAudioPath = path
+            }
+            motionAudioPlayer.seekTo(offsetMs.coerceIn(0, (motionAudioPlayer.duration - 80).coerceAtLeast(0)))
+            if (!motionAudioPlayer.isPlaying) motionAudioPlayer.start()
+        }
+    }
+
+    val startMotionExport: () -> Unit = {
+        exportJob?.cancel()
+        exportJob = scope.launch {
+            exportProgress = 0.04f
+            exportMsg = "آماده‌سازی رندر..."
+            val audioMap = activeProject.scenes.associate {
+                it.id to motionStorage.sceneAudioFile(activeProject.id, it.id)
+            }.toMutableMap()
+            audioMap[ProjectSceneAssembler.CTA_SCENE_ID] =
+                motionStorage.sceneAudioFile(activeProject.id, ProjectSceneAssembler.CTA_SCENE_ID)
+            audioMap[ProjectSceneAssembler.BRAND_OUTRO_SCENE_ID] =
+                motionStorage.brandOutroAudioFile()
+
+            val outCopy = File(
+                motionStorage.scheduledExportFile("manual_${System.currentTimeMillis()}").parentFile,
+                "DadeyarMotion_${System.currentTimeMillis()}.mp4"
+            )
+            val res = exporter.exportToGallery(
+                project = activeProject,
+                sceneAudioFiles = audioMap,
+                rawVideoFiles = motionStorage.collectRawVideoFiles(activeProject),
+                sceneOverlayImageFiles = motionStorage.collectSceneOverlayImageFiles(activeProject),
+                brandOutro = brandOutro,
+                brandLogoBitmap = brandLogoBitmap,
+                alsoSaveLocalCopy = outCopy,
+                onProgress = { p, msg ->
+                    exportProgress = p
+                    exportMsg = msg
+                }
+            )
+            exportJob = null
+            res.onSuccess {
+                lastExportedFile = outCopy
+                showMsg("ویدئو در گالری (Movies/DadeyarStudio) ذخیره شد ✅")
+            }.onFailure { err ->
+                showMsg(err.localizedMessage ?: "خطا در رندر ویدئو")
+            }
+        }
+    }
+
+    val cancelMotionExport: () -> Unit = {
+        exportJob?.cancel()
+        exportJob = null
+        exportMsg = null
+        showMsg("رندر متوقف شد.")
+    }
+
+    val shareMotionExported: (File) -> Unit = { f ->
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "video/mp4"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری موشن‌گرافیک"))
+        }.onFailure { showMsg("خطا در اشتراک‌گذاری") }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) }
@@ -251,63 +346,10 @@ fun MotionStudioScreen(
                         onRestart = { playTimeSec = 0f; isPlaying = true },
                         onSeek = { playTimeSec = it },
                         onToggleRatio = { nextRatio -> persistProject(activeProject.copy(aspectRatio = nextRatio)) },
-                        onStartExport = {
-                            exportJob?.cancel()
-                            exportJob = scope.launch {
-                                exportProgress = 0.04f
-                                exportMsg = "آماده‌سازی رندر..."
-                                val audioMap = activeProject.scenes.associate {
-                                    it.id to motionStorage.sceneAudioFile(activeProject.id, it.id)
-                                }.toMutableMap()
-                                audioMap[ProjectSceneAssembler.CTA_SCENE_ID] =
-                                    motionStorage.sceneAudioFile(activeProject.id, ProjectSceneAssembler.CTA_SCENE_ID)
-                                audioMap[ProjectSceneAssembler.BRAND_OUTRO_SCENE_ID] =
-                                    motionStorage.brandOutroAudioFile()
-
-                                val outCopy = File(
-                                    motionStorage.scheduledExportFile("manual_${System.currentTimeMillis()}").parentFile,
-                                    "DadeyarMotion_${System.currentTimeMillis()}.mp4"
-                                )
-                                val res = exporter.exportToGallery(
-                                    project = activeProject,
-                                    sceneAudioFiles = audioMap,
-                                    rawVideoFiles = motionStorage.collectRawVideoFiles(activeProject),
-                                    sceneOverlayImageFiles = motionStorage.collectSceneOverlayImageFiles(activeProject),
-                                    brandOutro = brandOutro,
-                                    brandLogoBitmap = brandLogoBitmap,
-                                    alsoSaveLocalCopy = outCopy,
-                                    onProgress = { p, msg ->
-                                        exportProgress = p
-                                        exportMsg = msg
-                                    }
-                                )
-                                exportJob = null
-                                res.onSuccess {
-                                    lastExportedFile = outCopy
-                                    showMsg("ویدئو در گالری (Movies/DadeyarStudio) ذخیره شد ✅")
-                                }.onFailure { err ->
-                                    showMsg(err.localizedMessage ?: "خطا در رندر ویدئو")
-                                }
-                            }
-                        },
-                        onCancelExport = {
-                            exportJob?.cancel()
-                            exportJob = null
-                            exportMsg = null
-                            showMsg("رندر متوقف شد.")
-                        },
-                        onShareExported = { f ->
-                            runCatching {
-                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "video/mp4"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری موشن‌گرافیک"))
-                            }.onFailure { showMsg("خطا در اشتراک‌گذاری") }
-                        },
-                        modifier = Modifier.width(340.dp).fillMaxHeight()
+                        onStartExport = startMotionExport,
+                        onCancelExport = cancelMotionExport,
+                        onShareExported = shareMotionExported,
+                        modifier = Modifier.width(340.dp).fillMaxHeight().verticalScroll(rememberScrollState())
                     )
 
                     Column(
@@ -339,6 +381,13 @@ fun MotionStudioScreen(
                                 playTimeSec = playTimeSec,
                                 isPlaying = isPlaying,
                                 selectedSceneIdx = selectedSceneIdx,
+                                isExporting = exportJob != null,
+                                exportProgress = exportProgress,
+                                exportMsg = exportMsg,
+                                lastExportedFile = lastExportedFile,
+                                onStartExport = startMotionExport,
+                                onCancelExport = cancelMotionExport,
+                                onShareExported = shareMotionExported,
                                 onSelectScene = { selectedSceneIdx = it },
                                 onTogglePlay = { isPlaying = !isPlaying },
                                 onSeek = { playTimeSec = it },
@@ -388,6 +437,13 @@ fun MotionStudioScreen(
                                 audioPlayer = audioPlayer,
                                 scheduledPosts = scheduledPosts,
                                 onSchedulesChanged = { scheduledPosts = it },
+                                isExporting = exportJob != null,
+                                exportProgress = exportProgress,
+                                exportMsg = exportMsg,
+                                lastExportedFile = lastExportedFile,
+                                onStartExport = startMotionExport,
+                                onCancelExport = cancelMotionExport,
+                                onShareExported = shareMotionExported,
                                 onShowMessage = showMsg
                             )
                         }
@@ -414,61 +470,9 @@ fun MotionStudioScreen(
                         onRestart = { playTimeSec = 0f; isPlaying = true },
                         onSeek = { playTimeSec = it },
                         onToggleRatio = { nextRatio -> persistProject(activeProject.copy(aspectRatio = nextRatio)) },
-                        onStartExport = {
-                            exportJob?.cancel()
-                            exportJob = scope.launch {
-                                exportProgress = 0.04f
-                                exportMsg = "آماده‌سازی رندر..."
-                                val audioMap = activeProject.scenes.associate {
-                                    it.id to motionStorage.sceneAudioFile(activeProject.id, it.id)
-                                }.toMutableMap()
-                                audioMap[ProjectSceneAssembler.CTA_SCENE_ID] =
-                                    motionStorage.sceneAudioFile(activeProject.id, ProjectSceneAssembler.CTA_SCENE_ID)
-                                audioMap[ProjectSceneAssembler.BRAND_OUTRO_SCENE_ID] =
-                                    motionStorage.brandOutroAudioFile()
-
-                                val outCopy = File(
-                                    motionStorage.scheduledExportFile("manual_${System.currentTimeMillis()}").parentFile,
-                                    "DadeyarMotion_${System.currentTimeMillis()}.mp4"
-                                )
-                                val res = exporter.exportToGallery(
-                                    project = activeProject,
-                                    sceneAudioFiles = audioMap,
-                                    rawVideoFiles = motionStorage.collectRawVideoFiles(activeProject),
-                                    sceneOverlayImageFiles = motionStorage.collectSceneOverlayImageFiles(activeProject),
-                                    brandOutro = brandOutro,
-                                    brandLogoBitmap = brandLogoBitmap,
-                                    alsoSaveLocalCopy = outCopy,
-                                    onProgress = { p, msg ->
-                                        exportProgress = p
-                                        exportMsg = msg
-                                    }
-                                )
-                                exportJob = null
-                                res.onSuccess {
-                                    lastExportedFile = outCopy
-                                    showMsg("ویدئو در گالری ذخیره شد ✅")
-                                }.onFailure { err ->
-                                    showMsg(err.localizedMessage ?: "خطا در رندر ویدئو")
-                                }
-                            }
-                        },
-                        onCancelExport = {
-                            exportJob?.cancel()
-                            exportJob = null
-                            exportMsg = null
-                        },
-                        onShareExported = { f ->
-                            runCatching {
-                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "video/mp4"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری موشن‌گرافیک"))
-                            }
-                        },
+                        onStartExport = startMotionExport,
+                        onCancelExport = cancelMotionExport,
+                        onShareExported = shareMotionExported,
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -497,6 +501,13 @@ fun MotionStudioScreen(
                             playTimeSec = playTimeSec,
                             isPlaying = isPlaying,
                             selectedSceneIdx = selectedSceneIdx,
+                            isExporting = exportJob != null,
+                            exportProgress = exportProgress,
+                            exportMsg = exportMsg,
+                            lastExportedFile = lastExportedFile,
+                            onStartExport = startMotionExport,
+                            onCancelExport = cancelMotionExport,
+                            onShareExported = shareMotionExported,
                             onSelectScene = { selectedSceneIdx = it },
                             onTogglePlay = { isPlaying = !isPlaying },
                             onSeek = { playTimeSec = it },
@@ -545,6 +556,13 @@ fun MotionStudioScreen(
                             audioPlayer = audioPlayer,
                             scheduledPosts = scheduledPosts,
                             onSchedulesChanged = { scheduledPosts = it },
+                            isExporting = exportJob != null,
+                            exportProgress = exportProgress,
+                            exportMsg = exportMsg,
+                            lastExportedFile = lastExportedFile,
+                            onStartExport = startMotionExport,
+                            onCancelExport = cancelMotionExport,
+                            onShareExported = shareMotionExported,
                             onShowMessage = showMsg
                         )
                     }
@@ -604,6 +622,7 @@ private fun MotionPreviewColumn(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = 310.dp)
                 .aspectRatio(previewAspect)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color.Black)
@@ -668,6 +687,11 @@ private fun MotionPreviewColumn(
         }
 
         if (lastExportedFile != null && lastExportedFile.exists()) {
+            com.dadeyar.studio.ui.components.InlineVideoPreviewCard(
+                videoPath = lastExportedFile.absolutePath,
+                titleFa = "پیش‌نمایش خروجی نهایی موشن‌گرافیک",
+                onRegenerate = onStartExport
+            )
             OutlinedButton(onClick = { onShareExported(lastExportedFile) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.Share, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
@@ -702,6 +726,13 @@ private fun MotionEditorColumn(
     audioPlayer: PreviewAudioPlayer,
     scheduledPosts: List<ScheduledPostItemAlias>,
     onSchedulesChanged: (List<ScheduledPostItemAlias>) -> Unit,
+    isExporting: Boolean = false,
+    exportProgress: Float = 0f,
+    exportMsg: String? = null,
+    lastExportedFile: File? = null,
+    onStartExport: () -> Unit = {},
+    onCancelExport: () -> Unit = {},
+    onShareExported: (File) -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     val tabTitles = listOf("پروژه و AI", "۱۲ تم و ترنزیشن", "سکانس و ۵۶ قالب", "CTA و زمان‌بندی")
@@ -762,6 +793,13 @@ private fun MotionEditorColumn(
                     scheduledPosts = scheduledPosts,
                     onUpdateProject = onUpdateProject,
                     onSchedulesChanged = onSchedulesChanged,
+                    isExporting = isExporting,
+                    exportProgress = exportProgress,
+                    exportMsg = exportMsg,
+                    lastExportedFile = lastExportedFile,
+                    onStartExport = onStartExport,
+                    onCancelExport = onCancelExport,
+                    onShareExported = onShareExported,
                     onShowMessage = onShowMessage
                 )
             }
@@ -1251,18 +1289,30 @@ private fun MotionScenesAndTemplatesTab(
                         scope.launch {
                             synthesizingVoice = true
                             val result: Result<Float> = when (project.voiceSource) {
-                                MotionVoiceSource.GEMINI_TTS -> geminiTtsService.synthesizeSpeech(
-                                    settings = settings,
-                                    text = scene.narrationText,
-                                    voiceConfig = VoiceConfig(),
-                                    outWavFile = sceneWav
-                                )
+                                MotionVoiceSource.GEMINI_TTS -> {
+                                    val apiRes = geminiTtsService.synthesizeSpeech(
+                                        settings = settings,
+                                        text = scene.narrationText,
+                                        voiceConfig = VoiceConfig(),
+                                        outWavFile = sceneWav
+                                    )
+                                    if (apiRes.isSuccess) apiRes
+                                    else com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
+                                        context = context,
+                                        text = scene.narrationText,
+                                        outWavFile = sceneWav
+                                    )
+                                }
                                 MotionVoiceSource.OMNIVOICE_FREE_CLONE -> {
                                     val prof = voiceProfiles.firstOrNull { it.id == selectedCloneProfileId }
                                     if (prof == null || !File(prof.refAudioPath).exists()) {
-                                        Result.failure(IllegalArgumentException("ابتدا در ابزار «کلون صدا» یک نمونه صدا ذخیره کنید."))
+                                        com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
+                                            context = context,
+                                            text = scene.narrationText,
+                                            outWavFile = sceneWav
+                                        )
                                     } else {
-                                        omniVoiceService.cloneAndSynthesize(
+                                        val omniRes = omniVoiceService.cloneAndSynthesize(
                                             spaceBaseUrl = settings.omniVoiceSpaceUrl,
                                             targetText = scene.narrationText,
                                             refAudioFile = File(prof.refAudioPath),
@@ -1271,8 +1321,19 @@ private fun MotionScenesAndTemplatesTab(
                                             outWavFile = sceneWav,
                                             relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
                                         )
+                                        if (omniRes.isSuccess) omniRes
+                                        else com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
+                                            context = context,
+                                            text = scene.narrationText,
+                                            outWavFile = sceneWav
+                                        )
                                     }
                                 }
+                                MotionVoiceSource.OFFLINE_ANDROID_TTS -> com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
+                                    context = context,
+                                    text = scene.narrationText,
+                                    outWavFile = sceneWav
+                                )
                                 MotionVoiceSource.VOICESTUDIO_CLONE -> {
                                     val voices = voiceStudioService.listVoices(settings.voiceStudioUrl, settings.voiceStudioApiKey).getOrNull().orEmpty()
                                     val vid = voices.firstOrNull()?.id.orEmpty()

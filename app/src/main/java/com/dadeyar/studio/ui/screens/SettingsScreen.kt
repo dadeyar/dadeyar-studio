@@ -23,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -57,8 +59,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AiProviderType
@@ -68,6 +72,7 @@ import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.data.VideoGenSource
+import com.dadeyar.studio.engine.ColabNotebookHelper
 import com.dadeyar.studio.network.AiImageGeneratorService
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.ApiChannelResolver
@@ -95,6 +100,7 @@ fun SettingsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
 
     var draft by remember(settings) { mutableStateOf(settings) }
     var showApiKey by remember { mutableStateOf(false) }
@@ -704,17 +710,37 @@ fun SettingsScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = {
+                                        ColabNotebookHelper.exportNotebookAndShare(context)
+                                            .onSuccess {
+                                                colabTestOk = true
+                                                colabTestMsg = "فایل نوت‌بوک (.ipynb) در Downloads/DadeyarStudio ذخیره شد ✅"
+                                            }
+                                            .onFailure {
+                                                colabTestOk = false
+                                                colabTestMsg = it.localizedMessage ?: "خطا در ذخیره فایل نوت‌بوک"
+                                            }
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("ارسال / ذخیره نوت‌بوک (.ipynb)")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(ColabNotebookHelper.getOneCellColabScript()))
+                                        colabTestOk = true
+                                        colabTestMsg = "کد آماده کپی شد ✅ فقط در Colab جدید Paste و اجرا کنید."
                                         runCatching {
                                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(COLAB_NOTEBOOK_URL)))
                                         }
                                     }
                                 ) {
-                                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("باز کردن نوت‌بوک آماده Colab")
+                                    Text("کپی کد ۱-سلولی + Colab جدید")
                                 }
                                 OutlinedButton(
                                     enabled = !testingColab && draft.colabVideoServerUrl.isNotBlank(),

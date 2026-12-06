@@ -2,6 +2,7 @@ package com.dadeyar.studio.engine
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Camera
 import android.graphics.Canvas
 import android.graphics.Matrix
@@ -10,7 +11,6 @@ import android.graphics.Rect
 import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.Segmentation
-import com.google.mlkit.vision.segmentation.SegmentationMask
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -19,14 +19,23 @@ import java.io.File
 import java.io.FileOutputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Offline on-device human subject segmentation & perspective background compositor
- * using bundled ML Kit Selfie Segmentation (zero Google Play Services needed).
+ * using bundled ML Kit Selfie Segmentation (with safe buffer snapshot before close +
+ * automatic clean edge matte fallback if no human silhouette is detected).
  */
 object SubjectCompositor {
+
+    private data class MaskSnapshot(
+        val width: Int,
+        val height: Int,
+        val confidences: FloatArray
+    )
 
     suspend fun segmentAndComposite(
         context: Context,
@@ -39,23 +48,40 @@ object SubjectCompositor {
         tiltDegrees: Float = 0f,
         featherThreshold: Float = 0.45f
     ): Result<File> = withContext(Dispatchers.IO) {
+        val cacheSubj = File(context.cacheDir, "cutout_subj_${System.currentTimeMillis()}.tmp")
+        val cacheBg = File(context.cacheDir, "cutout_bg_${System.currentTimeMillis()}.tmp")
         try {
-            val subjectRaw = ProductImageEnhancer.decodeScaledBitmap(context, subjectUri, maxSide = 1280)
-                ?: return@withContext Result.failure(IllegalArgumentException("امکان خواندن تصویر سوژه وجود ندارد."))
-            val bgRaw = ProductImageEnhancer.decodeScaledBitmap(context, backgroundUri, maxSide = 1440)
+            // Copy URIs to local cache once so Android 15 scoped URI grants never expire on 2nd stream open
+            context.contentResolver.openInputStream(subjectUri)?.use { inp ->
+                FileOutputStream(cacheSubj).use { out -> inp.copyTo(out) }
+            } ?: return@withContext Result.failure(IllegalArgumentException("امکان خواندن تصویر سوژه وجود ندارد."))
+
+            context.contentResolver.openInputStream(backgroundUri)?.use { inp ->
+                FileOutputStream(cacheBg).use { out -> inp.copyTo(out) }
+            } ?: return@withContext Result.failure(IllegalArgumentException("امکان خواندن تصویر پس‌زمینه وجود ندارد."))
+
+            val subjectRaw = decodeScaledFileBitmap(cacheSubj, maxSide = 1280)
+                ?: return@withContext Result.failure(IllegalArgumentException("فایل تصویر سوژه قابل رمزگشایی نیست."))
+            val bgRaw = decodeScaledFileBitmap(cacheBg, maxSide = 1440)
                 ?: run {
                     subjectRaw.recycle()
-                    return@withContext Result.failure(IllegalArgumentException("امکان خواندن تصویر پس‌زمینه وجود ندارد."))
+                    return@withContext Result.failure(IllegalArgumentException("فایل تصویر پس‌زمینه قابل رمزگشایی نیست."))
                 }
 
             val subjectArgb = subjectRaw.copy(Bitmap.Config.ARGB_8888, true)
             if (subjectRaw !== subjectArgb) subjectRaw.recycle()
 
             val cutout = runCatching {
-                val mask = runMlKitSegmentation(subjectArgb)
-                applySegmentationMask(subjectArgb, mask, featherThreshold)
+                val mask = runMlKitSegmentationSnapshot(subjectArgb)
+                val fgRatio = mask.confidences.count { it >= featherThreshold }.toFloat() / max(1, mask.confidences.size)
+                if (fgRatio >= 0.03f) {
+                    applySegmentationMask(subjectArgb, mask, featherThreshold)
+                } else {
+                    // Non-human object / tight shot: apply soft border background matte
+                    applySoftBorderRemoval(subjectArgb)
+                }
             }.getOrElse {
-                subjectArgb
+                applySoftBorderRemoval(subjectArgb)
             }
 
             val outW = bgRaw.width.coerceAtLeast(720)
@@ -100,10 +126,28 @@ object SubjectCompositor {
             Result.success(outFile)
         } catch (e: Exception) {
             Result.failure(RuntimeException("خطا در جداسازی و ترکیب سوژه: ${e.localizedMessage ?: "نامشخص"}", e))
+        } finally {
+            cacheSubj.delete()
+            cacheBg.delete()
         }
     }
 
-    private suspend fun runMlKitSegmentation(bitmap: Bitmap): SegmentationMask =
+    private fun decodeScaledFileBitmap(file: File, maxSide: Int): Bitmap? {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, opts)
+        var sample = 1
+        while (opts.outWidth / sample > maxSide || opts.outHeight / sample > maxSide) {
+            sample *= 2
+        }
+        val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeFile(file.absolutePath, decOpts)
+    }
+
+    /**
+     * Reads the ML Kit SegmentationMask width, height, and float confidence array
+     * BEFORE calling `segmenter.close()` — prevents native buffer UAF crash.
+     */
+    private suspend fun runMlKitSegmentationSnapshot(bitmap: Bitmap): MaskSnapshot =
         suspendCancellableCoroutine { cont ->
             val options = SelfieSegmenterOptions.Builder()
                 .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
@@ -113,8 +157,20 @@ object SubjectCompositor {
             val image = InputImage.fromBitmap(bitmap, 0)
             segmenter.process(image)
                 .addOnSuccessListener { mask ->
+                    val snap = runCatching {
+                        val mw = mask.width
+                        val mh = mask.height
+                        val buf = mask.buffer
+                        buf.rewind()
+                        val arr = FloatArray(mw * mh)
+                        for (i in arr.indices) arr[i] = buf.float
+                        MaskSnapshot(mw, mh, arr)
+                    }
                     runCatching { segmenter.close() }
-                    if (cont.isActive) cont.resume(mask)
+                    if (cont.isActive) {
+                        snap.onSuccess { cont.resume(it) }
+                            .onFailure { cont.resumeWithException(it) }
+                    }
                 }
                 .addOnFailureListener { err ->
                     runCatching { segmenter.close() }
@@ -122,17 +178,12 @@ object SubjectCompositor {
                 }
         }
 
-    private fun applySegmentationMask(source: Bitmap, mask: SegmentationMask, threshold: Float): Bitmap {
+    private fun applySegmentationMask(source: Bitmap, mask: MaskSnapshot, threshold: Float): Bitmap {
         val w = source.width
         val h = source.height
         val mw = mask.width
         val mh = mask.height
-        val buf = mask.buffer
-        buf.rewind()
-        val confidences = FloatArray(mw * mh)
-        for (i in confidences.indices) {
-            confidences[i] = buf.float
-        }
+        val confidences = mask.confidences
 
         val pixels = IntArray(w * h)
         source.getPixels(pixels, 0, w, 0, 0, w, h)
@@ -160,6 +211,39 @@ object SubjectCompositor {
             }
         }
 
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    /**
+     * Border-color distance matte fallback when ML Kit finds no human selfie subject
+     * (useful for objects/products on a uniform backdrop).
+     */
+    private fun applySoftBorderRemoval(source: Bitmap): Bitmap {
+        val w = source.width
+        val h = source.height
+        val pixels = IntArray(w * h)
+        source.getPixels(pixels, 0, w, 0, 0, w, h)
+        // Average 4 corner pixels as background color estimate
+        val corners = listOf(pixels[0], pixels[w - 1], pixels[(h - 1) * w], pixels[h * w - 1])
+        val bgR = corners.map { (it ushr 16) and 0xFF }.average()
+        val bgG = corners.map { (it ushr 8) and 0xFF }.average()
+        val bgB = corners.map { it and 0xFF }.average()
+
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val r = (p ushr 16) and 0xFF
+            val g = (p ushr 8) and 0xFF
+            val b = p and 0xFF
+            val dist = sqrt((r - bgR) * (r - bgR) + (g - bgG) * (g - bgG) + (b - bgB) * (b - bgB))
+            val alpha = when {
+                dist < 24.0 -> 0
+                dist > 56.0 -> 255
+                else -> (((dist - 24.0) / 32.0) * 255.0).roundToInt()
+            }
+            pixels[i] = (alpha shl 24) or (p and 0x00FFFFFF)
+        }
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(pixels, 0, w, 0, 0, w, h)
         return out

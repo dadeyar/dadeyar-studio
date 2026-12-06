@@ -81,7 +81,27 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
             $diacriticRule
             Return ONLY the transcribed text, with no markdown or extra commentary.
         """.trimIndent()
-        return aiService.generateMultimodal(settings, prompt, "audio/wav", b64)
+        val multimodalRes = aiService.generateMultimodal(settings, prompt, "audio/wav", b64)
+        if (multimodalRes.isSuccess) return multimodalRes
+
+        // Fallback cleanly to free HuggingFace Whisper when AI provider is text-only (422) or fails
+        val errMsg = multimodalRes.exceptionOrNull()?.localizedMessage
+        val hfFallback = aiService.transcribeViaFreeHfWhisper(settings, wavFile16k)
+        if (hfFallback.isSuccess) {
+            val rawTranscript = hfFallback.getOrThrow()
+            if (!addPersianDiacritics || settings.aiApiKey.isBlank()) return Result.success(rawTranscript)
+            val diacritized = diacritizePersianForSpeech(settings, rawTranscript).getOrNull()
+            return Result.success(diacritized?.takeIf { it.isNotBlank() } ?: rawTranscript)
+        }
+        return if (AiProviderService.isBinaryUnsupportedError(errMsg)) {
+            Result.failure(
+                RuntimeException(
+                    "مدل متنی فعلی از ارسال فایل صوتی پشتیبانی نمی‌کند (۴۲۲) و سرویس رایگان Whisper هم موقتاً شلوغ بود: ${hfFallback.exceptionOrNull()?.localizedMessage ?: ""}"
+                )
+            )
+        } else {
+            multimodalRes
+        }
     }
 
     suspend fun transcribeAndTranslateForDubbing(
@@ -92,37 +112,43 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         if (!wavFile16k.exists()) {
             return Result.failure(IllegalArgumentException("فایل صوتی ویدئو یافت نشد."))
         }
-        val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
-        val prompt = """
-            Listen carefully to this video audio track and break all spoken dialogue into natural timed segments.
-            Translate each segment into: ${targetLanguage.promptInstruction}.
-            Keep each translated segment concise so it fits cleanly inside (endSec - startSec) when spoken aloud!
-            If target language is Persian, avoid "اسم+ی+صفت" and use "یِک + اسمِ + صفت" with accurate Persian diacritics.
-            Output STRICT JSON array only (no markdown explanation):
-            [
-              {"startSec": 0.5, "endSec": 4.2, "originalText": "...", "translatedText": "..."}
-            ]
-        """.trimIndent()
-        val directRes = aiService.generateMultimodal(settings, prompt, "audio/wav", b64)
-        if (directRes.isSuccess) {
-            val parsed = runCatching {
-                val segs = parseDubSegmentsJson(directRes.getOrThrow())
-                if (segs.isEmpty()) throw IllegalStateException("گفتاری در صوت ویدئو تشخیص داده نشد.")
-                segs
+        var multimodalFailure: Throwable? = null
+        if (!settings.preferFreeHfWhisperStt) {
+            val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
+            val prompt = """
+                Listen carefully to this video audio track and break all spoken dialogue into natural timed segments.
+                Translate each segment into: ${targetLanguage.promptInstruction}.
+                Keep each translated segment concise so it fits cleanly inside (endSec - startSec) when spoken aloud!
+                If target language is Persian, avoid "اسم+ی+صفت" and use "یِک + اسمِ + صفت" with accurate Persian diacritics.
+                Output STRICT JSON array only (no markdown explanation):
+                [
+                  {"startSec": 0.5, "endSec": 4.2, "originalText": "...", "translatedText": "..."}
+                ]
+            """.trimIndent()
+            val directRes = aiService.generateMultimodal(settings, prompt, "audio/wav", b64)
+            if (directRes.isSuccess) {
+                val parsed = runCatching {
+                    val segs = parseDubSegmentsJson(directRes.getOrThrow())
+                    if (segs.isEmpty()) throw IllegalStateException("گفتاری در صوت ویدئو تشخیص داده نشد.")
+                    segs
+                }
+                if (parsed.isSuccess) return parsed
             }
-            if (parsed.isSuccess || settings.aiProviderType == AiProviderType.GEMINI) {
-                return parsed
-            }
-        } else if (settings.aiProviderType == AiProviderType.GEMINI) {
-            return directRes.mapCatching { emptyList() }
+            multimodalFailure = directRes.exceptionOrNull()
         }
 
-        // OpenAI-compatible 2-stage fallback: /v1/audio/transcriptions + active chat model segmentation
-        val sttRes = aiService.transcribeAudioFile(settings, wavFile16k, language = "")
+        // 2-stage resilient pipeline: Free HF Whisper (or OpenAI /v1/audio/transcriptions) + active LLM translation
+        val sttRes = if (settings.preferFreeHfWhisperStt || AiProviderService.isBinaryUnsupportedError(multimodalFailure?.localizedMessage)) {
+            val hfStt = aiService.transcribeViaFreeHfWhisper(settings, wavFile16k)
+            if (hfStt.isSuccess) hfStt else aiService.transcribeAudioFile(settings, wavFile16k, language = "")
+        } else {
+            val apiStt = aiService.transcribeAudioFile(settings, wavFile16k, language = "")
+            if (apiStt.isSuccess) apiStt else aiService.transcribeViaFreeHfWhisper(settings, wavFile16k)
+        }
         if (sttRes.isFailure) {
             return Result.failure(
-                directRes.exceptionOrNull()
-                    ?: sttRes.exceptionOrNull()
+                sttRes.exceptionOrNull()
+                    ?: multimodalFailure
                     ?: RuntimeException("تبدیل و بخش‌بندی صوت ناموفق بود.")
             )
         }
@@ -164,9 +190,27 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
               "flowPromptEn": "Detailed reusable English environment & lighting description for Google Flow commercial prompts (no people mentioned)"
             }
         """.trimIndent()
-        return aiService.generateMultimodalParts(settings, prompt, mediaParts).mapCatching { raw ->
-            parseEnvironmentExtractJson(raw, thumbnailPath)
+        val mmRes = aiService.generateMultimodalParts(settings, prompt, mediaParts)
+        if (mmRes.isSuccess) {
+            return mmRes.mapCatching { raw -> parseEnvironmentExtractJson(raw, thumbnailPath) }
         }
+        val err = mmRes.exceptionOrNull()
+        if (!AiProviderService.isBinaryUnsupportedError(err?.localizedMessage)) {
+            return Result.failure(err ?: RuntimeException("خطا در استخراج محیط"))
+        }
+        // Fallback when provider is text-only (422): generate rich structured preset from user's note
+        val textPrompt = """
+            Create a commercial video background environment preset based on this client description:
+            "${userHintFa.ifBlank { "Modern bright Iranian luxury retail boutique with natural daylight" }}"
+            Output STRICT JSON object only:
+            {
+              "name": "نام کوتاه و گویای محیط به فارسی",
+              "descriptionFa": "توضیح کوتاه محیط و نورپردازی به فارسی (توجه: مدل متنی بود، از روی توضیح شما ساخته شد)",
+              "flowPromptEn": "Detailed reusable English environment & lighting description for commercial prompts (no people mentioned)"
+            }
+        """.trimIndent()
+        return aiService.generateText(settings, "You are a commercial set designer.", textPrompt)
+            .mapCatching { raw -> parseEnvironmentExtractJson(raw, thumbnailPath) }
     }
 
     suspend fun extractCharacterFromKeyframes(
@@ -188,9 +232,28 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
               "suggestedFlowVoice": "Despina or Aoede or Kore or Puck or Charon or Orion"
             }
         """.trimIndent()
-        return aiService.generateMultimodalParts(settings, prompt, mediaParts).mapCatching { raw ->
-            parseCharacterExtractJson(raw, thumbnailPath)
+        val mmRes = aiService.generateMultimodalParts(settings, prompt, mediaParts)
+        if (mmRes.isSuccess) {
+            return mmRes.mapCatching { raw -> parseCharacterExtractJson(raw, thumbnailPath) }
         }
+        val err = mmRes.exceptionOrNull()
+        if (!AiProviderService.isBinaryUnsupportedError(err?.localizedMessage)) {
+            return Result.failure(err ?: RuntimeException("خطا در استخراج کاراکتر"))
+        }
+        val textPrompt = """
+            Create a consistent Iranian commercial presenter character preset based on this description:
+            "${userHintFa.ifBlank { "Stylish warm Iranian presenter around 30 years old in smart studio outfit" }}"
+            Output STRICT JSON object only:
+            {
+              "name": "نام کوتاه کاراکتر به فارسی",
+              "gender": "FEMALE or MALE",
+              "appearanceSummaryFa": "خلاصه ظاهر و پوشش کاراکتر به فارسی (توجه: مدل فعلی متنی بود، بر اساس توضیح شما ساخته شد)",
+              "flowPromptEn": "Ultra-realistic front-facing studio portrait photo prompt describing this presenter clearly, 85mm lens, plain light-grey background",
+              "suggestedFlowVoice": "Despina or Charon"
+            }
+        """.trimIndent()
+        return aiService.generateText(settings, "You are a commercial casting director.", textPrompt)
+            .mapCatching { raw -> parseCharacterExtractJson(raw, thumbnailPath) }
     }
 
     suspend fun generateCharacterPrompts(

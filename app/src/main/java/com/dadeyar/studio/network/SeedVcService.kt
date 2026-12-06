@@ -60,7 +60,7 @@ class SeedVcService(
                 "https://plachta-seed-vc.hf.space",
                 "https://plachta-seed-vc-v2.hf.space"
             ),
-            preferredEndpoints = listOf("/predict", "/predict_v1", "/convert_voice", "/predict_1"),
+            preferredEndpoints = listOf("/predict_1", "/predict", "/predict_v1", "/convert_voice"),
             relayConfig = relayConfig
         )
         val space = resolvedRes.getOrElse { err ->
@@ -104,7 +104,9 @@ class SeedVcService(
                 txt
             }
 
-            val rawAudioUrl = OmniVoiceSpaceService.parseSseCompleteAudioUrl(sseBody, space.baseUrl)
+            val parsed = GradioSseParser.parseGradioSse(sseBody, space.baseUrl)
+            if (parsed.errorMessage != null) throw IllegalStateException(parsed.errorMessage)
+            val rawAudioUrl = parsed.mediaUrl
                 ?: throw IllegalStateException("فایل صوتی تبدیل‌شده از Seed-VC دریافت نشد.")
             val audioUrl = relayConfig?.rewriteHfSpaceUrl(rawAudioUrl) ?: rawAudioUrl
 
@@ -161,20 +163,33 @@ class SeedVcService(
     private fun buildSeedVcPayload(srcPath: String, refPath: String, paramCount: Int): String {
         val srcObj = """{"path": ${jsonEscape(srcPath)}, "meta": {"_type": "gradio.FileData"}}"""
         val refObj = """{"path": ${jsonEscape(refPath)}, "meta": {"_type": "gradio.FileData"}}"""
-        val baseArgs = mutableListOf(
+        // Matches live plachta-seed-vc schemas: /predict (11 params) and /predict_1 (8 params)
+        val args11 = listOf(
             srcObj,
             refObj,
-            "25",     // diffusion steps
-            "1.0",    // length adjust
-            "0.7",    // inference cfg rate
-            "true",   // f0 condition / auto adjust
-            "true",   // auto_f0_adjust
-            "0"       // pitch shift
+            "25",    // diffusion_steps
+            "1.0",   // length_adjust
+            "0.0",   // intelligibility_cfg_rate
+            "0.7",   // similarity_cfg_rate
+            "0.9",   // top_p
+            "1.0",   // temperature
+            "1.0",   // repetition_penalty
+            "false", // convert_style
+            "false"  // anonymization_only
         )
-        val count = if (paramCount in 2..10) paramCount else 6
-        while (baseArgs.size < count) baseArgs.add("null")
-        val finalArgs = baseArgs.take(count).joinToString(", ")
-        return """{"data": [$finalArgs]}"""
+        val args8 = listOf(
+            srcObj,
+            refObj,
+            "10",    // diffusion_steps
+            "1.0",   // length_adjust
+            "0.7",   // inference_cfg_rate
+            "false", // f0_condition (speech stays natural)
+            "true",  // auto_f0_adjust
+            "0"      // pitch_shift
+        )
+        val chosen = if (paramCount >= 10) args11 else args8
+        val count = if (paramCount in 2..chosen.size) paramCount else chosen.size
+        return """{"data": [${chosen.take(count).joinToString(", ")}]}"""
     }
 
     private fun jsonEscape(value: String): String =

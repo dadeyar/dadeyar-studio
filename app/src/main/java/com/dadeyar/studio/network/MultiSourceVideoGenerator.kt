@@ -207,6 +207,7 @@ class MultiSourceVideoGenerator {
         onProgress(0.08f, "جست‌وجوی فضای آنلاین رایگان ویدئو در HuggingFace...")
         val relay = GatewayRelayConfig.fromSettings(settings)
         val resolver = HuggingFaceSpaceResolver()
+        val isImgToVideo = referenceImageFile != null && referenceImageFile.exists()
         val resolved = resolver.resolveWorkingSpace(
             searchQuery = "ltx-video",
             preferredUrl = settings.hfVideoSpaceUrl,
@@ -215,7 +216,11 @@ class MultiSourceVideoGenerator {
                 "https://wan-ai-wan2-1.hf.space",
                 "https://wan-ai-wan-2-2.hf.space"
             ),
-            preferredEndpoints = listOf("/generate", "/predict", "/text_to_video", "/image_to_video"),
+            preferredEndpoints = if (isImgToVideo) {
+                listOf("/image_to_video", "/text_to_video", "/generate", "/predict")
+            } else {
+                listOf("/text_to_video", "/image_to_video", "/generate", "/predict")
+            },
             relayConfig = relay
         ).getOrElse { return@withContext Result.failure(it) }
 
@@ -240,16 +245,38 @@ class MultiSourceVideoGenerator {
             }
 
             onProgress(0.35f, "ارسال دستور ساخت ویدئو به GPU رایگان...")
-            val (w, h) = if (ratio == AspectRatio.PORTRAIT_9_16) 512 to 768 else 768 to 512
+            val (w, h) = if (ratio == AspectRatio.PORTRAIT_9_16) 512 to 704 else 704 to 512
             val ep = resolved.apiName.trimStart('/')
             val imgArg = uploadedRefPath?.let { """{"path": ${jsonEscape(it)}, "meta": {"_type": "gradio.FileData"}}""" } ?: "null"
-            val args = if (uploadedRefPath != null) {
-                listOf(jsonEscape(promptEn), imgArg, h.toString(), w.toString(), "5", "42")
+            val payload = if (resolved.parameterCount >= 12) {
+                // Exact 13-parameter LTX-Video-Distilled signature:
+                // [prompt, negative_prompt, input_image_filepath, input_video_filepath, height_ui, width_ui, mode, duration_ui, ui_frames_to_use, seed_ui, randomize_seed, ui_guidance_scale, improve_texture_flag]
+                val modeStr = if (uploadedRefPath != null) "image-to-video" else "text-to-video"
+                val ltxArgs = listOf(
+                    jsonEscape(promptEn),
+                    jsonEscape("worst quality, inconsistent motion, blurry, jittery, distorted"),
+                    imgArg,
+                    "null",
+                    h.toString(),
+                    w.toString(),
+                    jsonEscape(modeStr),
+                    "3",
+                    "9",
+                    "42",
+                    "true",
+                    "1",
+                    "true"
+                )
+                """{"data": [${ltxArgs.take(resolved.parameterCount.coerceAtMost(ltxArgs.size)).joinToString(", ")}]}"""
             } else {
-                listOf(jsonEscape(promptEn), h.toString(), w.toString(), "5", "42")
+                val args = if (uploadedRefPath != null) {
+                    listOf(jsonEscape(promptEn), imgArg, h.toString(), w.toString(), "5", "42")
+                } else {
+                    listOf(jsonEscape(promptEn), h.toString(), w.toString(), "5", "42")
+                }
+                val count = resolved.parameterCount.coerceIn(1, args.size)
+                """{"data": [${args.take(count).joinToString(", ")}]}"""
             }
-            val count = resolved.parameterCount.coerceIn(1, args.size)
-            val payload = """{"data": [${args.take(count).joinToString(", ")}]}"""
 
             val callUrl = "${resolved.baseUrl}/gradio_api/call/$ep"
             val callReq = Request.Builder().url(callUrl).post(payload.toRequestBody(jsonMediaType))
@@ -270,7 +297,9 @@ class MultiSourceVideoGenerator {
                 if (!resp.isSuccessful) error("خطای دریافت خروجی ویدئو (${resp.code})")
                 txt
             }
-            val rawVideoUrl = parseGradioVideoUrl(sseBody, resolved.baseUrl)
+            val parsedSse = GradioSseParser.parseGradioSse(sseBody, resolved.baseUrl)
+            if (parsedSse.errorMessage != null) error(parsedSse.errorMessage)
+            val rawVideoUrl = parsedSse.mediaUrl
                 ?: error("فایل ویدئوی خروجی در پاسخ HuggingFace یافت نشد.")
             val videoUrl = relay.rewriteHfSpaceUrl(rawVideoUrl)
 
@@ -451,7 +480,12 @@ class MultiSourceVideoGenerator {
 
             val firstBody = client.newCall(req).execute().use { resp ->
                 val str = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) error("خطای سرویس Video API (${resp.code}): ${str.take(150)}")
+                if (!resp.isSuccessful) {
+                    if (resp.code == 404) {
+                        error("گیت‌وی یا سرور فعلی مسیر ساخت ویدئوی پولی (/v1/videos/generations) را ارائه نمی‌دهد (404). برای این روش باید در تنظیمات بخش ۱-ج «API مجزای ویدئو» (مثلاً Fal / Kling / Veo) را تنظیم کنید، یا از ۳ روش رایگان آفلاین / Colab / HuggingFace استفاده کنید.")
+                    }
+                    error("خطای سرویس Video API (${resp.code}): ${str.take(150)}")
+                }
                 str
             }
             var parsed = parseVideoApiResponse(firstBody)
@@ -551,27 +585,8 @@ class MultiSourceVideoGenerator {
             return ParsedVideoResponse(taskId = tid, videoUrl = vidUrl, base64Video = b64)
         }
 
-        fun parseGradioVideoUrl(sseBody: String, baseUrl: String): String? {
-            val cleanBase = baseUrl.trimEnd('/')
-            var lastEvent = ""
-            for (line in sseBody.lines()) {
-                val trimmed = line.trim()
-                if (trimmed.startsWith("event:")) {
-                    lastEvent = trimmed.removePrefix("event:").trim()
-                } else if (trimmed.startsWith("data:") && (lastEvent == "complete" || lastEvent.isEmpty())) {
-                    val dataStr = trimmed.removePrefix("data:").trim()
-                    if (!dataStr.startsWith("[")) continue
-                    val arr = runCatching { json.parseToJsonElement(dataStr).jsonArray }.getOrNull() ?: continue
-                    val first = arr.firstOrNull() as? JsonObject ?: continue
-                    val videoNested = first["video"] as? JsonObject ?: first
-                    val direct = (videoNested["url"] as? JsonPrimitive)?.contentOrNull
-                    if (!direct.isNullOrBlank()) return direct
-                    val path = (videoNested["path"] as? JsonPrimitive)?.contentOrNull
-                    if (!path.isNullOrBlank()) return "$cleanBase/gradio_api/file=$path"
-                }
-            }
-            return null
-        }
+        fun parseGradioVideoUrl(sseBody: String, baseUrl: String): String? =
+            GradioSseParser.parseGradioSse(sseBody, baseUrl).mediaUrl
 
         private fun jsonEscape(value: String): String =
             "\"" + value

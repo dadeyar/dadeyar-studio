@@ -42,6 +42,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,6 +75,7 @@ import com.dadeyar.studio.data.SceneItem
 import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
+import com.dadeyar.studio.data.VoiceEffectPreset
 import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.CommercialVideoMerger
 import com.dadeyar.studio.engine.FlowDownloadsHelper
@@ -82,10 +84,12 @@ import com.dadeyar.studio.engine.PreviewAudioPlayer
 import com.dadeyar.studio.engine.ProductImageEnhancer
 import com.dadeyar.studio.engine.RecentDeviceVideo
 import com.dadeyar.studio.engine.VideoAudioMuxer
+import com.dadeyar.studio.engine.VoiceEffectsProcessor
 import com.dadeyar.studio.network.CommercialScenarioEngine
 import com.dadeyar.studio.network.StudioAiWorkflows
 import com.dadeyar.studio.ui.components.HelpInfoButton
 import com.dadeyar.studio.ui.components.HelpTopic
+import com.dadeyar.studio.ui.components.InlineVideoPreviewCard
 import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
 import kotlinx.coroutines.launch
 import java.io.File
@@ -371,11 +375,11 @@ fun WizardStep6FlowShots(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("گام ۶: ساخت کلیپ شات‌ها (Flow یا ۴ روش مستقل)", style = MaterialTheme.typography.titleLarge)
+            Text("گام ۶: ساخت کلیپ‌های شات (آفلاین / AI رایگان یا Flow)", style = MaterialTheme.typography.titleLarge)
             HelpInfoButton(HelpTopic.VIDEO_4_METHODS)
         }
         Text(
-            "می‌توانید از Google Flow کلیپ بسازید یا مستقیماً زیر هر شات دکمه «ساخت ویدئو بدون Flow» (آفلاین حرکتی، HuggingFace رایگان، Colab/Kaggle شخصی یا Video API) را بزنید.",
+            "می‌توانید مستقیم با دکمه «ساخت ویدئو بدون Flow» هر شات را با ۴ روش بسازید و پیش‌نمایش و زوم آن را همین‌جا ببینید، یا از Google Flow کلیپ وارد کنید.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -463,6 +467,23 @@ fun WizardStep6FlowShots(
             }
 
             if (hasClip) {
+                InlineVideoPreviewCard(
+                    videoPath = scene.renderedClipPath,
+                    titleFa = "پیش‌نمایش شات ${idx + 1}: ${scene.title}",
+                    onRegenerate = { shotGenTargetIdx = idx },
+                    onDelete = {
+                        val list = project.scenes.toMutableList().also {
+                            it[idx] = it[idx].copy(
+                                renderedClipPath = "",
+                                isCompletedInFlow = false,
+                                qualityPassed = null,
+                                qualityCheckNote = ""
+                            )
+                        }
+                        onUpdate(project.copy(scenes = list))
+                        onShowMessage("کلیپ شات ${idx + 1} حذف شد.")
+                    }
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -470,7 +491,7 @@ fun WizardStep6FlowShots(
                 ) {
                     Text(
                         "کلیپ متصل شد: ${File(scene.renderedClipPath).name}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF34D399),
                         modifier = Modifier.weight(1f)
                     )
@@ -700,7 +721,8 @@ fun WizardStep7AudioAndLipSync(
                                 targetVoiceSampleWav = File(prof.refAudioPath),
                                 targetVoiceRefText = prof.refText,
                                 workDir = storage.mediaDir("lip_sync_work"),
-                                outWavFile = outWav
+                                outWavFile = outWav,
+                                useSeparateVoiceover = (scene.audioChoice == SceneAudioChoice.CUSTOM_VOICEOVER)
                             )
                             convertingSceneIdx = null
                             res.onSuccess { r ->
@@ -736,18 +758,42 @@ fun WizardStep7AudioAndLipSync(
                     if (convertingSceneIdx == idx) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
                         Spacer(Modifier.width(8.dp))
-                        Text("در حال کشف سرور و تبدیل صدای لب‌خوانی...", color = Color.Black)
+                        Text("در حال کشف سرور و تبدیل صدا...", color = Color.Black)
                     } else {
                         Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.Black)
                         Spacer(Modifier.width(6.dp))
-                        Text("تبدیل صدای این شات به صدای کلون‌شده (حفظ لب‌خوانی)", color = Color.Black)
+                        Text(
+                            if (scene.audioChoice == SceneAudioChoice.CUSTOM_VOICEOVER) {
+                                "ساخت صدای گوینده جداگانه با صدای کلون‌شده"
+                            } else {
+                                "تبدیل صدای این شات به صدای کلون‌شده (حفظ لب‌خوانی)"
+                            },
+                            color = Color.Black
+                        )
                     }
                 }
             }
 
             if (hasConverted) {
+                var editSpeed by remember(scene.id, scene.voiceSpeed) { mutableFloatStateOf(scene.voiceSpeed) }
+                var editEffect by remember(scene.id, scene.voiceEffect) { mutableStateOf(scene.voiceEffect) }
+
                 Text("روش انجام‌شده: ${scene.convertedVoiceMethodFa}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF34D399))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("سرعت پخش صدا: ${"%.2f".format(editSpeed)}x", style = MaterialTheme.typography.bodySmall)
+                Slider(value = editSpeed, onValueChange = { editSpeed = it }, valueRange = 0.75f..1.50f)
+
+                Text("افکت صوتی شات:", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VoiceEffectPreset.entries.forEach { fx ->
+                        FilterChip(
+                            selected = editEffect == fx,
+                            onClick = { editEffect = fx },
+                            label = { Text(fx.titleFa) }
+                        )
+                    }
+                }
+
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val tagConv = "conv_$idx"
                     OutlinedButton(onClick = {
                         if (playingTag == tagConv) {
@@ -760,7 +806,34 @@ fun WizardStep7AudioAndLipSync(
                     }) {
                         Icon(if (playingTag == tagConv) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("پخش صدای کلون‌شده")
+                        Text(if (playingTag == tagConv) "توقف پخش" else "پخش صدای کلون‌شده")
+                    }
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            val fxOut = File(storage.mediaDir("lip_sync_voice"), "fx_${idx}_${System.currentTimeMillis()}.wav")
+                            VoiceEffectsProcessor.applySpeedAndEffect(
+                                inputWav = File(scene.convertedVoiceWavPath),
+                                outWav = fxOut,
+                                speed = editSpeed,
+                                effect = editEffect
+                            ).onSuccess {
+                                val list = project.scenes.toMutableList().also {
+                                    it[idx] = scene.copy(
+                                        convertedVoiceWavPath = fxOut.absolutePath,
+                                        voiceSpeed = editSpeed,
+                                        voiceEffect = editEffect
+                                    )
+                                }
+                                onUpdate(project.copy(scenes = list))
+                                onShowMessage("سرعت و افکت «${editEffect.titleFa}» اعمال شد ✅")
+                            }.onFailure { err ->
+                                onShowMessage(err.localizedMessage ?: "خطا در پردازش افکت")
+                            }
+                        }
+                    }) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("اعمال سرعت و افکت")
                     }
                 }
             }

@@ -19,6 +19,25 @@ object TimeSyncAudioEngine {
 
     const val SAMPLE_RATE = 44100
 
+    fun hasSpeech(mono44k: ShortArray): Boolean {
+        if (mono44k.isEmpty()) return false
+        val frameSize = SAMPLE_RATE / 40
+        val frameCount = mono44k.size / frameSize
+        if (frameCount <= 0) return false
+        var peakRms = 0f
+        for (f in 0 until frameCount) {
+            val base = f * frameSize
+            var sum = 0.0
+            for (i in 0 until frameSize) {
+                val v = mono44k[base + i] / 32768.0
+                sum += v * v
+            }
+            val rms = sqrt(sum / frameSize).toFloat()
+            if (rms > peakRms) peakRms = rms
+        }
+        return peakRms >= 0.01f
+    }
+
     fun detectSpeechWindow(mono44k: ShortArray): Pair<Float, Float> {
         if (mono44k.isEmpty()) return 0f to 0f
         val frameSize = SAMPLE_RATE / 40 // 25ms
@@ -136,12 +155,47 @@ object TimeSyncAudioEngine {
             return newSpeechMono.size.toFloat() / SAMPLE_RATE
         }
 
-        val (startSec, endSec) = detectSpeechWindow(originalFlowMono)
-        val startIdx = (startSec * SAMPLE_RATE).roundToInt().coerceIn(0, originalFlowMono.size - 1)
-        val endIdx = (endSec * SAMPLE_RATE).roundToInt().coerceIn(startIdx + 1, originalFlowMono.size)
-        val windowLen = endIdx - startIdx
-
         val trimmedNew = trimSilence(newSpeechMono)
+
+        // When the source clip has no spoken voice (e.g. silent offline or image-to-video clip),
+        // NEVER time-stretch short speech across the full 8s clip — play it cleanly at natural 1.0x pace!
+        if (!hasSpeech(originalFlowMono)) {
+            val outLen = max(originalFlowMono.size, trimmedNew.size + (SAMPLE_RATE / 2))
+            val result = ShortArray(outLen)
+            val startOffset = min((SAMPLE_RATE * 0.25f).roundToInt(), max(0, outLen - trimmedNew.size))
+            val fadeLen = min(880, trimmedNew.size / 8)
+            for (i in trimmedNew.indices) {
+                val env = when {
+                    fadeLen > 0 && i < fadeLen -> i.toFloat() / fadeLen
+                    fadeLen > 0 && i >= trimmedNew.size - fadeLen -> (trimmedNew.size - 1 - i).toFloat().coerceAtLeast(0f) / fadeLen
+                    else -> 1f
+                }
+                val bgBed = if (startOffset + i < originalFlowMono.size) originalFlowMono[startOffset + i] * 0.35f else 0f
+                if (startOffset + i < result.size) {
+                    result[startOffset + i] = (trimmedNew[i] * env + bgBed)
+                        .roundToInt()
+                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                        .toShort()
+                }
+            }
+            WavUtils.writeWav(outWav, WavUtils.normalizeAndSoftLimit(result), SAMPLE_RATE, 1)
+            return result.size.toFloat() / SAMPLE_RATE
+        }
+
+        val (startSec, endSec) = detectSpeechWindow(originalFlowMono)
+        val rawStartIdx = (startSec * SAMPLE_RATE).roundToInt().coerceIn(0, originalFlowMono.size - 1)
+        val rawEndIdx = (endSec * SAMPLE_RATE).roundToInt().coerceIn(rawStartIdx + 1, originalFlowMono.size)
+        val rawWindowLen = rawEndIdx - rawStartIdx
+
+        // Clamp WSOLA time-stretch strictly within 0.82x..1.28x of natural speech so voices never sound slow-motion
+        val minNaturalLen = (trimmedNew.size * 0.78f).roundToInt().coerceAtLeast(4410)
+        val maxNaturalLen = (trimmedNew.size * 1.22f).roundToInt().coerceAtLeast(minNaturalLen)
+        val windowLen = rawWindowLen.coerceIn(minNaturalLen, maxNaturalLen)
+            .coerceAtMost(originalFlowMono.size - rawStartIdx)
+            .coerceAtLeast(1)
+        val endIdx = (rawStartIdx + windowLen).coerceAtMost(originalFlowMono.size)
+        val startIdx = rawStartIdx
+
         val stretchedNew = timeStretchWsola(trimmedNew, windowLen)
 
         val result = ShortArray(originalFlowMono.size)

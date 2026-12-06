@@ -21,6 +21,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -47,7 +49,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AppSettings
@@ -59,6 +63,7 @@ import com.dadeyar.studio.data.SceneItem
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.data.VideoGenSource
+import com.dadeyar.studio.engine.ColabNotebookHelper
 import com.dadeyar.studio.engine.ProductImageEnhancer
 import com.dadeyar.studio.motion.model.ColorTheme
 import com.dadeyar.studio.motion.model.SceneTemplate
@@ -66,12 +71,13 @@ import com.dadeyar.studio.network.ApiChannelResolver
 import com.dadeyar.studio.network.MultiSourceVideoGenerator
 import com.dadeyar.studio.ui.components.HelpInfoButton
 import com.dadeyar.studio.ui.components.HelpTopic
+import com.dadeyar.studio.ui.components.InlineVideoPreviewCard
 import com.dadeyar.studio.ui.screens.motion.MotionTemplatePickerDialog
 import kotlinx.coroutines.launch
 import java.io.File
 
 const val COLAB_NOTEBOOK_URL =
-    "https://colab.research.google.com/github/dadeyar/dadeyar-studio/blob/master/notebooks/Dadeyar_Free_GPU_Video_Server.ipynb"
+    "https://colab.research.google.com/#create=true"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -88,8 +94,10 @@ fun CommercialShotGeneratorDialog(
     onSettingsAutoUpdated: (AppSettings) -> Unit
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val videoGen = remember { MultiSourceVideoGenerator() }
+    var generatedVideoResult by remember { mutableStateOf<Pair<File, String>?>(null) }
 
     var selectedSource by remember { mutableStateOf(settings.defaultVideoGenSource) }
     var promptText by remember(scene.id) {
@@ -196,7 +204,7 @@ fun CommercialShotGeneratorDialog(
                         onSettingsAutoUpdated(effSettings.copy(hfVideoSpaceUrl = url))
                     }
                 }
-                onVideoGenerated(r.mp4File, r.methodBadgeFa)
+                generatedVideoResult = r.mp4File to r.methodBadgeFa
             }.onFailure { err ->
                 errorMsg = err.localizedMessage ?: "ساخت ویدئو ناموفق بود."
             }
@@ -343,15 +351,30 @@ fun CommercialShotGeneratorDialog(
                             Text("اتصال به GPU رایگان Colab / Kaggle", style = MaterialTheme.typography.labelLarge)
                             HelpInfoButton(HelpTopic.COLAB_KAGGLE_30SEC)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = {
+                                ColabNotebookHelper.exportNotebookAndShare(context)
+                                    .onSuccess {
+                                        colabTestNote = "فایل نوت‌بوک (.ipynb) در Downloads/DadeyarStudio ذخیره و برای ارسال آماده شد ✅"
+                                    }
+                                    .onFailure {
+                                        colabTestNote = it.localizedMessage ?: "خطا در آماده‌سازی فایل نوت‌بوک"
+                                    }
+                            }) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("فایل نوت‌بوک (.ipynb)")
+                            }
+                            OutlinedButton(onClick = {
+                                clipboard.setText(AnnotatedString(ColabNotebookHelper.getOneCellColabScript()))
+                                colabTestNote = "کد آماده کپی شد ✅ فقط در Colab جدید Paste و Run کنید (یا اگر باز نشد فیلترشکن روشن کنید)."
                                 runCatching {
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(COLAB_NOTEBOOK_URL)))
                                 }
                             }) {
-                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("باز کردن نوت‌بوک آماده Colab")
+                                Text("کپی کد + Colab جدید")
                             }
                             AssistChip(
                                 onClick = {
@@ -466,22 +489,59 @@ fun CommercialShotGeneratorDialog(
                             }
                         }
                     }
+                    generatedVideoResult?.let { (vidFile, badgeFa) ->
+                        if (vidFile.exists()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xFF062C22),
+                                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.65f))
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "ویدئوی شات ساخته شد ($badgeFa) ✅ — پیش‌نمایش و زوم:",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color(0xFF6EE7B7)
+                                    )
+                                    InlineVideoPreviewCard(
+                                        videoPath = vidFile.absolutePath,
+                                        titleFa = "پیش‌نمایش ${scene.title} ($badgeFa)",
+                                        onRegenerate = {
+                                            generatedVideoResult = null
+                                            launchGeneration(selectedSource)
+                                        },
+                                        onDelete = {
+                                            generatedVideoResult = null
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         },
         confirmButton = {
-            Button(
-                enabled = !isGenerating && (selectedSource != VideoGenSource.VIDEO_API || confirmPaidVideoApi),
-                onClick = { launchGeneration(selectedSource) }
-            ) {
-                if (isGenerating) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.Black)
-                    Spacer(Modifier.width(6.dp))
-                    Text("در حال ساخت...", color = Color.Black)
-                } else {
+            val ready = generatedVideoResult
+            if (ready != null && ready.first.exists() && !isGenerating) {
+                Button(onClick = { onVideoGenerated(ready.first, ready.second) }) {
                     Icon(Icons.Rounded.MovieCreation, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("ساخت ویدئوی این شات", color = Color.Black)
+                    Text("تایید و قرار دادن در شات ✅", color = Color.Black)
+                }
+            } else {
+                Button(
+                    enabled = !isGenerating && (selectedSource != VideoGenSource.VIDEO_API || confirmPaidVideoApi),
+                    onClick = { launchGeneration(selectedSource) }
+                ) {
+                    if (isGenerating) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.Black)
+                        Spacer(Modifier.width(6.dp))
+                        Text("در حال ساخت...", color = Color.Black)
+                    } else {
+                        Icon(Icons.Rounded.MovieCreation, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("ساخت ویدئوی این شات", color = Color.Black)
+                    }
                 }
             }
         },

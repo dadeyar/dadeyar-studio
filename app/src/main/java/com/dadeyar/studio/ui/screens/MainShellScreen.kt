@@ -81,6 +81,8 @@ fun MainShellScreen(
     geminiTtsService: GeminiTtsService
 ) {
     var destination by remember { mutableStateOf(StudioDestination.HOME) }
+    var directToolRoute by remember { mutableStateOf<ToolRoute?>(null) }
+    var returnDestinationAfterTool by remember { mutableStateOf<StudioDestination?>(null) }
     var settings by remember { mutableStateOf(storage.getSettings()) }
     var projects by remember { mutableStateOf(storage.getProjects()) }
     var characters by remember { mutableStateOf(storage.getCharacters()) }
@@ -210,7 +212,23 @@ fun MainShellScreen(
                             storage.saveSettings(next)
                             settings = next
                         },
-                        onNavigate = { destination = it }
+                        onNavigate = { nextDest ->
+                            directToolRoute = null
+                            returnDestinationAfterTool = null
+                            destination = nextDest
+                        },
+                        directToolRoute = directToolRoute,
+                        onOpenDirectTool = { route ->
+                            returnDestinationAfterTool = destination
+                            directToolRoute = route
+                            destination = StudioDestination.TOOLS
+                        },
+                        onBackFromDirectTool = {
+                            val backTo = returnDestinationAfterTool
+                            directToolRoute = null
+                            returnDestinationAfterTool = null
+                            if (backTo != null) destination = backTo
+                        }
                     )
                 }
             }
@@ -223,7 +241,11 @@ fun MainShellScreen(
                         StudioDestination.entries.forEach { item ->
                             NavigationBarItem(
                                 selected = destination == item,
-                                onClick = { destination = item },
+                                onClick = {
+                                    directToolRoute = null
+                                    returnDestinationAfterTool = null
+                                    destination = item
+                                },
                                 icon = { Icon(item.icon, contentDescription = item.labelFa) },
                                 label = { Text(item.labelFa, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             )
@@ -268,7 +290,23 @@ fun MainShellScreen(
                             storage.saveSettings(next)
                             settings = next
                         },
-                        onNavigate = { destination = it }
+                        onNavigate = { nextDest ->
+                            directToolRoute = null
+                            returnDestinationAfterTool = null
+                            destination = nextDest
+                        },
+                        directToolRoute = directToolRoute,
+                        onOpenDirectTool = { route ->
+                            returnDestinationAfterTool = destination
+                            directToolRoute = route
+                            destination = StudioDestination.TOOLS
+                        },
+                        onBackFromDirectTool = {
+                            val backTo = returnDestinationAfterTool
+                            directToolRoute = null
+                            returnDestinationAfterTool = null
+                            if (backTo != null) destination = backTo
+                        }
                     )
                 }
             }
@@ -303,7 +341,10 @@ private fun DestinationContent(
     onProductsChanged: (List<ProductAsset>) -> Unit,
     onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit,
     onSaveSettings: (AppSettings) -> Unit,
-    onNavigate: (StudioDestination) -> Unit
+    onNavigate: (StudioDestination) -> Unit,
+    directToolRoute: ToolRoute? = null,
+    onOpenDirectTool: (ToolRoute) -> Unit = {},
+    onBackFromDirectTool: () -> Unit = {}
 ) {
     when (destination) {
         StudioDestination.HOME -> HomeScreen(
@@ -337,7 +378,8 @@ private fun DestinationContent(
             onEnvironmentsChanged = onEnvironmentsChanged,
             onVoiceProfilesChanged = onVoiceProfilesChanged,
             onSettingsAutoUpdated = onSaveSettings,
-            onGoTools = { onNavigate(StudioDestination.TOOLS) }
+            onGoTools = { onNavigate(StudioDestination.TOOLS) },
+            onOpenDirectTool = onOpenDirectTool
         )
         StudioDestination.MOTION -> MotionStudioScreen(
             settings = settings,
@@ -351,6 +393,8 @@ private fun DestinationContent(
             storage = storage,
             settings = settings,
             deviceId = deviceId,
+            initialRoute = directToolRoute,
+            onBackToCaller = onBackFromDirectTool,
             projects = projects,
             characters = characters,
             environments = environments,

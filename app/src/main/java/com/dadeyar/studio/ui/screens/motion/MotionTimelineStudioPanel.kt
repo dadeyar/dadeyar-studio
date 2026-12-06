@@ -17,14 +17,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -81,6 +85,13 @@ fun MotionTimelineStudioPanel(
     playTimeSec: Float,
     isPlaying: Boolean,
     selectedSceneIdx: Int,
+    isExporting: Boolean = false,
+    exportProgress: Float = 0f,
+    exportMsg: String? = null,
+    lastExportedFile: File? = null,
+    onStartExport: () -> Unit = {},
+    onCancelExport: () -> Unit = {},
+    onShareExported: (File) -> Unit = {},
     onSelectScene: (Int) -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Float) -> Unit,
@@ -89,6 +100,7 @@ fun MotionTimelineStudioPanel(
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var audioRefreshTick by remember { mutableIntStateOf(0) }
     var selectedBlockId by remember(project.id) { mutableStateOf<String?>(null) }
@@ -311,19 +323,31 @@ fun MotionTimelineStudioPanel(
                                         synthesizingVoice = true
                                         val wavOut = motionStorage.sceneAudioFile(project.id, selectedScene.id)
                                         val res = when (project.voiceSource) {
-                                            MotionVoiceSource.GEMINI_TTS -> geminiTtsService.synthesizeSpeech(
-                                                settings = settings,
-                                                text = selectedScene.narrationText,
-                                                voiceConfig = VoiceConfig(),
-                                                outWavFile = wavOut
-                                            )
+                                            MotionVoiceSource.GEMINI_TTS -> {
+                                                val apiRes = geminiTtsService.synthesizeSpeech(
+                                                    settings = settings,
+                                                    text = selectedScene.narrationText,
+                                                    voiceConfig = VoiceConfig(),
+                                                    outWavFile = wavOut
+                                                )
+                                                if (apiRes.isSuccess) apiRes
+                                                else com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
+                                                    context = context,
+                                                    text = selectedScene.narrationText,
+                                                    outWavFile = wavOut
+                                                )
+                                            }
                                             MotionVoiceSource.OMNIVOICE_FREE_CLONE -> {
                                                 val prof = voiceProfiles.firstOrNull { it.id == project.selectedVoiceProfileId }
                                                     ?: voiceProfiles.firstOrNull()
                                                 if (prof == null || !File(prof.refAudioPath).exists()) {
-                                                    Result.failure(IllegalArgumentException("ابتدا در ابزار «کلون صدا» یک نمونه صدا در مخزن ذخیره کنید."))
+                                                    com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
+                                                        context = context,
+                                                        text = selectedScene.narrationText,
+                                                        outWavFile = wavOut
+                                                    )
                                                 } else {
-                                                    omniVoiceService.cloneAndSynthesize(
+                                                    val omniRes = omniVoiceService.cloneAndSynthesize(
                                                         spaceBaseUrl = settings.omniVoiceSpaceUrl,
                                                         targetText = selectedScene.narrationText,
                                                         refAudioFile = File(prof.refAudioPath),
@@ -332,8 +356,19 @@ fun MotionTimelineStudioPanel(
                                                         outWavFile = wavOut,
                                                         relayConfig = GatewayRelayConfig.fromSettings(settings)
                                                     )
+                                                    if (omniRes.isSuccess) omniRes
+                                                    else com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
+                                                        context = context,
+                                                        text = selectedScene.narrationText,
+                                                        outWavFile = wavOut
+                                                    )
                                                 }
                                             }
+                                            MotionVoiceSource.OFFLINE_ANDROID_TTS -> com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
+                                                context = context,
+                                                text = selectedScene.narrationText,
+                                                outWavFile = wavOut
+                                            )
                                             MotionVoiceSource.VOICESTUDIO_CLONE -> {
                                                 val voices = voiceStudioService.listVoices(settings.voiceStudioUrl, settings.voiceStudioApiKey).getOrNull().orEmpty()
                                                 val vid = voices.firstOrNull()?.id.orEmpty()
@@ -346,14 +381,11 @@ fun MotionTimelineStudioPanel(
                                                     outWavFile = wavOut
                                                 )
                                             }
-                                            MotionVoiceSource.MANUAL_MIC -> {
-                                                geminiTtsService.synthesizeSpeech(
-                                                    settings = settings,
-                                                    text = selectedScene.narrationText,
-                                                    voiceConfig = VoiceConfig(),
-                                                    outWavFile = wavOut
-                                                )
-                                            }
+                                            MotionVoiceSource.MANUAL_MIC -> com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
+                                                context = context,
+                                                text = selectedScene.narrationText,
+                                                outWavFile = wavOut
+                                            )
                                         }
                                         synthesizingVoice = false
                                         res.onSuccess { dur ->
@@ -426,6 +458,38 @@ fun MotionTimelineStudioPanel(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+        }
+
+        // Visible Export & Save to Gallery Card inside Timeline Studio
+        ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) {
+            Text("ساخت خروجی نهایی و ذخیره روی دستگاه (MP4)", style = MaterialTheme.typography.titleMedium)
+            if (isExporting) {
+                LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth())
+                Text(exportMsg ?: "در حال رندر ویدئو...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                OutlinedButton(onClick = onCancelExport, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Cancel, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("لغو فوری رندر")
+                }
+            } else {
+                Button(onClick = onStartExport, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.MovieCreation, contentDescription = null, tint = Color.Black)
+                    Spacer(Modifier.width(6.dp))
+                    Text("خروجی نهایی MP4 و ذخیره در گالری (${project.aspectRatio.width}×${project.aspectRatio.height})", color = Color.Black)
+                }
+            }
+            if (lastExportedFile != null && lastExportedFile.exists()) {
+                com.dadeyar.studio.ui.components.InlineVideoPreviewCard(
+                    videoPath = lastExportedFile.absolutePath,
+                    titleFa = "پیش‌نمایش خروجی نهایی موشن‌گرافیک",
+                    onRegenerate = onStartExport
+                )
+                OutlinedButton(onClick = { onShareExported(lastExportedFile) }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Share, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("اشتراک‌گذاری ویدئو")
                 }
             }
         }

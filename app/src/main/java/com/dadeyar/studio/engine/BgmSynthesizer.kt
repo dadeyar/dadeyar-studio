@@ -16,25 +16,52 @@ object BgmSynthesizer {
         if (style == BgmStyle.NONE) return out
 
         val bpm = when (style) {
-            BgmStyle.UPBEAT_COMMERCIAL -> 116.0
-            BgmStyle.MODERN_TECH -> 108.0
-            BgmStyle.LUXURY_WARM -> 86.0
+            BgmStyle.UPBEAT_COMMERCIAL -> 118.0
+            BgmStyle.MODERN_TECH -> 110.0
+            BgmStyle.LUXURY_WARM -> 84.0
+            BgmStyle.LOFI_CHILL -> 76.0
+            BgmStyle.EPIC_CINEMATIC -> 92.0
+            BgmStyle.ACOUSTIC_CAFE -> 96.0
+            BgmStyle.HIPHOP_URBAN -> 94.0
+            BgmStyle.PERSIAN_MODERN -> 100.0
+            BgmStyle.PIANO_EMOTIONAL -> 72.0
+            BgmStyle.ENERGETIC_FITNESS -> 128.0
+            BgmStyle.PODCAST_SOFT -> 82.0
             BgmStyle.NONE -> 100.0
         }
         val beatLen = 60.0 / bpm
 
         val chords = when (style) {
-            BgmStyle.UPBEAT_COMMERCIAL -> arrayOf(
+            BgmStyle.UPBEAT_COMMERCIAL, BgmStyle.ENERGETIC_FITNESS -> arrayOf(
                 doubleArrayOf(261.63, 329.63, 392.00, 493.88),
                 doubleArrayOf(220.00, 261.63, 329.63, 392.00),
                 doubleArrayOf(174.61, 220.00, 261.63, 329.63),
                 doubleArrayOf(196.00, 246.94, 293.66, 392.00)
             )
-            BgmStyle.MODERN_TECH -> arrayOf(
+            BgmStyle.MODERN_TECH, BgmStyle.HIPHOP_URBAN -> arrayOf(
                 doubleArrayOf(220.00, 261.63, 329.63, 440.00),
                 doubleArrayOf(196.00, 246.94, 293.66, 392.00),
                 doubleArrayOf(164.81, 196.00, 246.94, 329.63),
                 doubleArrayOf(174.61, 220.00, 261.63, 349.23)
+            )
+            BgmStyle.EPIC_CINEMATIC -> arrayOf(
+                doubleArrayOf(146.83, 220.00, 293.66, 349.23),
+                doubleArrayOf(130.81, 196.00, 261.63, 329.63),
+                doubleArrayOf(116.54, 174.61, 233.08, 293.66),
+                doubleArrayOf(130.81, 196.00, 261.63, 392.00)
+            )
+            BgmStyle.PERSIAN_MODERN -> arrayOf(
+                // Hijaz / Esfahan flavor intervals
+                doubleArrayOf(220.00, 233.08, 277.18, 329.63),
+                doubleArrayOf(196.00, 233.08, 293.66, 392.00),
+                doubleArrayOf(174.61, 220.00, 261.63, 349.23),
+                doubleArrayOf(164.81, 207.65, 246.94, 329.63)
+            )
+            BgmStyle.PIANO_EMOTIONAL, BgmStyle.LOFI_CHILL, BgmStyle.PODCAST_SOFT -> arrayOf(
+                doubleArrayOf(174.61, 220.00, 261.63, 329.63),
+                doubleArrayOf(196.00, 246.94, 293.66, 349.23),
+                doubleArrayOf(164.81, 196.00, 246.94, 293.66),
+                doubleArrayOf(220.00, 261.63, 329.63, 392.00)
             )
             else -> arrayOf(
                 doubleArrayOf(196.00, 246.94, 293.66, 392.00),
@@ -45,17 +72,23 @@ object BgmSynthesizer {
         }
 
         val arpNotes = when (style) {
-            BgmStyle.UPBEAT_COMMERCIAL -> arrayOf(
+            BgmStyle.UPBEAT_COMMERCIAL, BgmStyle.ENERGETIC_FITNESS -> arrayOf(
                 doubleArrayOf(523.25, 659.25, 783.99, 659.25),
                 doubleArrayOf(440.00, 523.25, 659.25, 523.25),
                 doubleArrayOf(349.23, 440.00, 523.25, 440.00),
                 doubleArrayOf(392.00, 493.88, 587.33, 493.88)
             )
-            BgmStyle.MODERN_TECH -> arrayOf(
+            BgmStyle.MODERN_TECH, BgmStyle.HIPHOP_URBAN -> arrayOf(
                 doubleArrayOf(440.00, 523.25, 659.25, 880.00),
                 doubleArrayOf(392.00, 493.88, 587.33, 783.99),
                 doubleArrayOf(329.63, 392.00, 493.88, 659.25),
                 doubleArrayOf(349.23, 440.00, 523.25, 698.46)
+            )
+            BgmStyle.PERSIAN_MODERN -> arrayOf(
+                doubleArrayOf(440.00, 466.16, 554.37, 659.25),
+                doubleArrayOf(392.00, 466.16, 587.33, 466.16),
+                doubleArrayOf(349.23, 440.00, 523.25, 440.00),
+                doubleArrayOf(329.63, 415.30, 493.88, 440.00)
             )
             else -> arrayOf(
                 doubleArrayOf(392.00, 493.88, 587.33, 493.88),
@@ -82,14 +115,19 @@ object BgmSynthesizer {
             pad *= sidechain
 
             val arpFreq = arpNotes[barIdx][eighthIdx]
-            val arpDecay = if (style == BgmStyle.LUXURY_WARM) 5.5 else 8.0
-            val arpAmp = (if (style == BgmStyle.LUXURY_WARM) 0.08 else 0.14) * exp(-eighthFrac * arpDecay)
+            val isSoftMood = style in setOf(BgmStyle.LUXURY_WARM, BgmStyle.LOFI_CHILL, BgmStyle.PIANO_EMOTIONAL, BgmStyle.PODCAST_SOFT)
+            val arpDecay = if (isSoftMood) 5.0 else 8.0
+            val arpAmp = (if (isSoftMood) 0.075 else 0.145) * exp(-eighthFrac * arpDecay)
             val arp = (sin(2.0 * PI * arpFreq * t) + 0.25 * sin(2.0 * PI * arpFreq * 2.0 * t)) * arpAmp
 
             val kickStrength = when (style) {
+                BgmStyle.ENERGETIC_FITNESS -> 0.32
                 BgmStyle.UPBEAT_COMMERCIAL -> 0.26
+                BgmStyle.HIPHOP_URBAN -> 0.28
                 BgmStyle.MODERN_TECH -> 0.20
-                else -> 0.07
+                BgmStyle.EPIC_CINEMATIC -> 0.22
+                BgmStyle.PERSIAN_MODERN, BgmStyle.ACOUSTIC_CAFE -> 0.13
+                else -> 0.05
             }
             val kick = sin(2.0 * PI * (48.0 + 85.0 * exp(-subBeat * 34.0)) * subBeat * beatLen) *
                 exp(-subBeat * 18.0) * kickStrength

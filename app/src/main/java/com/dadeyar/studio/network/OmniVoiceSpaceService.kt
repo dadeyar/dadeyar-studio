@@ -97,7 +97,11 @@ class OmniVoiceSpaceService {
                 txt
             }
 
-            val rawAudioUrl = parseSseCompleteAudioUrl(sseBody, base)
+            val parsed = GradioSseParser.parseGradioSse(sseBody, base)
+            if (parsed.errorMessage != null) {
+                throw IllegalStateException(parsed.errorMessage)
+            }
+            val rawAudioUrl = parsed.mediaUrl
                 ?: throw IllegalStateException("فایل صوتی کلون‌شده در پاسخ یافت نشد.")
             val audioUrl = relayConfig?.rewriteHfSpaceUrl(rawAudioUrl) ?: rawAudioUrl
 
@@ -184,33 +188,7 @@ class OmniVoiceSpaceService {
             return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "https://$trimmed"
         }
 
-        fun parseSseCompleteAudioUrl(sseBody: String, baseUrl: String): String? {
-            val cleanBase = baseUrl.trimEnd('/')
-            var lastEvent = ""
-            for (line in sseBody.lines()) {
-                val trimmed = line.trim()
-                if (trimmed.startsWith("event:")) {
-                    lastEvent = trimmed.removePrefix("event:").trim()
-                } else if (trimmed.startsWith("data:") && (lastEvent == "complete" || lastEvent.isEmpty())) {
-                    val dataStr = trimmed.removePrefix("data:").trim()
-                    if (dataStr == "null" || !dataStr.startsWith("[")) continue
-                    val arr = runCatching { json.parseToJsonElement(dataStr).jsonArray }.getOrNull() ?: continue
-                    val first = arr.firstOrNull() ?: continue
-                    if (first is JsonObject) {
-                        val directUrl = first["url"]?.jsonPrimitive?.content
-                        if (!directUrl.isNullOrBlank()) return directUrl
-                        val path = first["path"]?.jsonPrimitive?.content
-                        if (!path.isNullOrBlank()) return "$cleanBase/gradio_api/file=$path"
-                    } else if (first is JsonArray) {
-                        val obj = first.firstOrNull()?.jsonObject ?: continue
-                        val directUrl = obj["url"]?.jsonPrimitive?.content
-                        if (!directUrl.isNullOrBlank()) return directUrl
-                        val path = obj["path"]?.jsonPrimitive?.content
-                        if (!path.isNullOrBlank()) return "$cleanBase/gradio_api/file=$path"
-                    }
-                }
-            }
-            return null
-        }
+        fun parseSseCompleteAudioUrl(sseBody: String, baseUrl: String): String? =
+            GradioSseParser.parseGradioSse(sseBody, baseUrl).mediaUrl
     }
 }

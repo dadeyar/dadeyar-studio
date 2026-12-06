@@ -33,10 +33,11 @@ class LipSyncVoiceReplacer(
         targetVoiceSampleWav: File,
         targetVoiceRefText: String,
         workDir: File,
-        outWavFile: File
+        outWavFile: File,
+        useSeparateVoiceover: Boolean = false
     ): Result<VoiceReplacementResult> = withContext(Dispatchers.IO) {
         if (!flowClipFile.exists()) {
-            return@withContext Result.failure(IllegalArgumentException("ابتدا کلیپ خروجی Google Flow را برای این سکانس انتخاب کنید."))
+            return@withContext Result.failure(IllegalArgumentException("ابتدا کلیپ ویدئوی شات را برای این سکانس انتخاب یا تولید کنید."))
         }
         if (!targetVoiceSampleWav.exists()) {
             return@withContext Result.failure(IllegalArgumentException("فایل نمونه صدای کلون‌شده یافت نشد."))
@@ -45,39 +46,39 @@ class LipSyncVoiceReplacer(
         workDir.mkdirs()
         val extractedFlowWav = File(workDir, "flow_orig_${System.currentTimeMillis()}.wav")
         val decRes = AudioDecoder.decodeFileToMono44100Wav(flowClipFile, extractedFlowWav)
-        if (decRes.isFailure) {
-            return@withContext Result.failure(
-                decRes.exceptionOrNull() ?: RuntimeException("امکان استخراج صوت از ویدئوی Flow وجود ندارد.")
-            )
-        }
+        val hasAudioTrack = decRes.isSuccess && extractedFlowWav.exists() && extractedFlowWav.length() > 44
+        val origMonoOpt = if (hasAudioTrack) runCatching { WavUtils.toMono44100(WavUtils.readWav(extractedFlowWav)) }.getOrNull() else null
+        val clipHasSpeech = origMonoOpt != null && TimeSyncAudioEngine.hasSpeech(origMonoOpt)
 
         val relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
 
-        // Method 1: Auto-discovered Seed-VC (100% timing & intonation preservation)
-        val seedVcRes = seedVcService.convertVoicePreservingTiming(
-            preferredSpaceUrl = settings.seedVcSpaceUrl,
-            sourceSpeechWav = extractedFlowWav,
-            targetVoiceSampleWav = targetVoiceSampleWav,
-            outWavFile = outWavFile,
-            relayConfig = relayConfig
-        )
-        if (seedVcRes.isSuccess) {
-            val res = seedVcRes.getOrThrow()
-            extractedFlowWav.delete()
-            return@withContext Result.success(
-                VoiceReplacementResult(
-                    outputWavFile = outWavFile,
-                    methodLabelFa = "Seed-VC (حفظ ۱۰۰٪ لب‌خوانی و لحن)",
-                    discoveredSeedVcUrl = com.dadeyar.studio.network.GatewayRelayConfig.extractOriginalHfSubdomainUrl(res.usedSpaceUrl)
-                )
+        // Method 1: Auto-discovered Seed-VC only when clip actually has speech AND user asked for lip-sync replacement
+        if (!useSeparateVoiceover && hasAudioTrack && clipHasSpeech) {
+            val seedVcRes = seedVcService.convertVoicePreservingTiming(
+                preferredSpaceUrl = settings.seedVcSpaceUrl,
+                sourceSpeechWav = extractedFlowWav,
+                targetVoiceSampleWav = targetVoiceSampleWav,
+                outWavFile = outWavFile,
+                relayConfig = relayConfig
             )
+            if (seedVcRes.isSuccess) {
+                val res = seedVcRes.getOrThrow()
+                extractedFlowWav.delete()
+                return@withContext Result.success(
+                    VoiceReplacementResult(
+                        outputWavFile = outWavFile,
+                        methodLabelFa = "Seed-VC (حفظ ۱۰۰٪ لب‌خوانی و لحن)",
+                        discoveredSeedVcUrl = com.dadeyar.studio.network.GatewayRelayConfig.extractOriginalHfSubdomainUrl(res.usedSpaceUrl)
+                    )
+                )
+            }
         }
 
-        // Method 2: Seamless Fallback via OmniVoice + on-device WSOLA time-sync
+        // Method 2: Seamless Fallback via OmniVoice (synthetic natural pace + ambient bed)
         if (dialogueTextDiacritized.isBlank()) {
             extractedFlowWav.delete()
             return@withContext Result.failure(
-                RuntimeException("Seed-VC موقتاً در دسترس نبود و متن دیالوگ سکانس برای روش پشتیبان OmniVoice خالی است.")
+                RuntimeException("متن دیالوگ سکانس خالی است؛ برای تولید صدای گوینده، متن فارسی سکانس را در گام ۵ یا ۶ وارد کنید.")
             )
         }
 
@@ -107,13 +108,16 @@ class LipSyncVoiceReplacer(
             extractedFlowWav.delete()
             rawClonedSpeech.delete()
             return@withContext Result.failure(
-                omniRes.exceptionOrNull() ?: RuntimeException("تبدیل صدا در هر دو روش Seed-VC و OmniVoice ناموفق بود.")
+                omniRes.exceptionOrNull() ?: RuntimeException("تبدیل صدا با Seed-VC و OmniVoice ناموفق بود.")
             )
         }
 
-        val origMono = WavUtils.toMono44100(WavUtils.readWav(extractedFlowWav))
         val newMono = WavUtils.toMono44100(WavUtils.readWav(rawClonedSpeech))
-        TimeSyncAudioEngine.replaceSpeechWindowKeepingSfx(origMono, newMono, outWavFile)
+        if (origMonoOpt != null && origMonoOpt.isNotEmpty() && !useSeparateVoiceover) {
+            TimeSyncAudioEngine.replaceSpeechWindowKeepingSfx(origMonoOpt, newMono, outWavFile)
+        } else {
+            WavUtils.writeWav(outWavFile, WavUtils.normalizeAndSoftLimit(newMono), TimeSyncAudioEngine.SAMPLE_RATE, 1)
+        }
 
         extractedFlowWav.delete()
         rawClonedSpeech.delete()
@@ -121,7 +125,11 @@ class LipSyncVoiceReplacer(
         Result.success(
             VoiceReplacementResult(
                 outputWavFile = outWavFile,
-                methodLabelFa = "OmniVoice + همگام‌سازی زمانی WSOLA (حفظ افکت‌های محیط)",
+                methodLabelFa = if (useSeparateVoiceover || !clipHasSpeech) {
+                    "گوینده کلون‌شده OmniVoice (سرعت طبیعی)"
+                } else {
+                    "OmniVoice + همگام‌سازی زمانی WSOLA"
+                },
                 discoveredOmniVoiceUrl = com.dadeyar.studio.network.GatewayRelayConfig.extractOriginalHfSubdomainUrl(omniBase)
             )
         )

@@ -21,7 +21,7 @@ object ApiChannelResolver {
     const val DEFAULT_SEEDVC_SPACE = "https://plachta-seed-vc.hf.space"
     const val DEFAULT_HF_VIDEO_SPACE = "https://lightricks-ltx-video-distilled.hf.space"
     const val DEFAULT_HF_IMAGE_SPACE = "https://black-forest-labs-flux-1-schnell.hf.space"
-    const val DEFAULT_HF_WHISPER_SPACE = "https://hf-audio-whisper-large-v3-turbo.hf.space"
+    const val DEFAULT_HF_WHISPER_SPACE = "https://openai-whisper.hf.space"
 
     fun resolveVideoChannel(settings: AppSettings): ResolvedApiChannel {
         return if (settings.useSeparateVideoApi) {

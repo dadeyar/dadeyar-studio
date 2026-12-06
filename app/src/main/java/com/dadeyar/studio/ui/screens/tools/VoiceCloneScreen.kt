@@ -62,10 +62,12 @@ import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
+import com.dadeyar.studio.data.VoiceEffectPreset
 import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.PreviewAudioPlayer
 import com.dadeyar.studio.engine.VideoAnalyzer
 import com.dadeyar.studio.engine.VideoAudioMuxer
+import com.dadeyar.studio.engine.VoiceEffectsProcessor
 import com.dadeyar.studio.engine.VoiceRecorder
 import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.network.OmniVoiceSpaceService
@@ -582,9 +584,41 @@ fun VoiceCloneScreen(
         }
 
         if (clonedWavFile != null) {
+            var postSpeed by remember(clonedWavFile) { mutableFloatStateOf(1.0f) }
+            var postEffect by remember(clonedWavFile) { mutableStateOf(VoiceEffectPreset.NATURAL) }
             ToolSectionCard(accent = Color(0xFF10B981)) {
                 Text("۳. خروجی صدای کلون‌شده آماده است", style = MaterialTheme.typography.titleMedium, color = Color(0xFF34D399))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("تنظیم سرعت پخش و افکت صوتی (استودیویی / رادیویی / اکوی ملایم / تیزری):", style = MaterialTheme.typography.labelLarge)
+                Text("سرعت فعلی: ${"%.2f".format(postSpeed)}x", style = MaterialTheme.typography.bodySmall)
+                Slider(value = postSpeed, onValueChange = { postSpeed = it }, valueRange = 0.75f..1.50f)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VoiceEffectPreset.entries.forEach { eff ->
+                        FilterChip(
+                            selected = postEffect == eff,
+                            onClick = { postEffect = eff },
+                            label = { Text(eff.titleFa) }
+                        )
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        val src = clonedWavFile ?: return@OutlinedButton
+                        scope.launch {
+                            val outProcessed = File(storage.mediaDir("voice_clone"), "fx_${System.currentTimeMillis()}.wav")
+                            VoiceEffectsProcessor.applySpeedAndEffect(src, outProcessed, postSpeed, postEffect)
+                                .onSuccess { dur ->
+                                    clonedWavFile = outProcessed
+                                    snackbar.showSnackbar("سرعت و افکت «${postEffect.titleFa}» اعمال شد (${"%.1f".format(dur)}s) ✅")
+                                }
+                                .onFailure { err ->
+                                    snackbar.showSnackbar(err.localizedMessage ?: "خطا در اعمال افکت")
+                                }
+                        }
+                    }) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("اعمال سرعت و افکت")
+                    }
                     Button(onClick = {
                         if (isPlaying) {
                             player.stop()

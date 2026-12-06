@@ -3,6 +3,7 @@ package com.dadeyar.studio.ui.screens.commercial
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,16 +22,21 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,6 +54,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -79,15 +86,19 @@ import com.dadeyar.studio.data.SceneAudioChoice
 import com.dadeyar.studio.data.SceneItem
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
+import com.dadeyar.studio.engine.BgmSynthesizer
 import com.dadeyar.studio.engine.CommercialVideoMerger
 import com.dadeyar.studio.engine.LipSyncVoiceReplacer
+import com.dadeyar.studio.engine.PreviewAudioPlayer
 import com.dadeyar.studio.engine.VideoAnalyzer
 import com.dadeyar.studio.engine.VideoAudioMuxer
+import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.timeline.TimelineBlockKind
 import com.dadeyar.studio.timeline.TimelineLayoutEngine
 import com.dadeyar.studio.ui.components.HelpInfoButton
 import com.dadeyar.studio.ui.components.HelpTopic
 import com.dadeyar.studio.ui.components.StudioTimelineBoard
+import com.dadeyar.studio.ui.components.VideoPreviewModal
 import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -120,6 +131,17 @@ fun CommercialTimelineStudio(
     var selectedBlockId by remember(project.id) { mutableStateOf<String?>(null) }
     var showBgmDialog by remember { mutableStateOf(false) }
     var shotGenTargetIdx by remember { mutableStateOf<Int?>(null) }
+    var previewModalVideoPath by remember { mutableStateOf<String?>(null) }
+    val bgmPreviewPlayer = remember { PreviewAudioPlayer() }
+    val timelineAudioPlayer = remember { MediaPlayer() }
+    var activeAudioTrackPath by remember { mutableStateOf("") }
+    DisposableEffect(Unit) {
+        onDispose {
+            bgmPreviewPlayer.stop()
+            runCatching { timelineAudioPlayer.stop() }
+            runCatching { timelineAudioPlayer.release() }
+        }
+    }
 
     var clipDurations by remember(project.id) { mutableStateOf<Map<String, Float>>(emptyMap()) }
     var blockThumbnails by remember(project.id) { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
@@ -181,6 +203,41 @@ fun CommercialTimelineStudio(
     val selSceneIdx = activeBlock?.sceneIndex ?: -1
     val selectedScene = project.scenes.getOrNull(selSceneIdx)
 
+    // Real synchronized Timeline audio playback: plays each shot's cloned voice or clip audio during playback
+    val targetAudioInfo = remember(isPlaying, playingBlock?.id, project.scenes) {
+        if (!isPlaying || playingBlock == null || playingBlock.kind != TimelineBlockKind.SCENE_CLIP) {
+            null
+        } else {
+            val sc = project.scenes.getOrNull(playingBlock.sceneIndex)
+            val path = when {
+                sc == null -> ""
+                (sc.audioChoice == SceneAudioChoice.CLONED_SYNCED || sc.audioChoice == SceneAudioChoice.CUSTOM_VOICEOVER) &&
+                    sc.convertedVoiceWavPath.isNotBlank() && File(sc.convertedVoiceWavPath).exists() -> sc.convertedVoiceWavPath
+                sc.renderedClipPath.isNotBlank() && File(sc.renderedClipPath).exists() -> sc.renderedClipPath
+                else -> ""
+            }
+            if (path.isNotBlank()) Triple(path, playingBlock.startSec, sc?.trimStartSec ?: 0f) else null
+        }
+    }
+    LaunchedEffect(isPlaying, targetAudioInfo?.first, targetAudioInfo?.second) {
+        if (!isPlaying || targetAudioInfo == null) {
+            runCatching { if (timelineAudioPlayer.isPlaying) timelineAudioPlayer.pause() }
+            return@LaunchedEffect
+        }
+        val (path, blockStartSec, trimStart) = targetAudioInfo
+        val offsetMs = ((playTimeSec - blockStartSec + trimStart).coerceAtLeast(0f) * 1000f).toInt()
+        runCatching {
+            if (activeAudioTrackPath != path) {
+                timelineAudioPlayer.reset()
+                timelineAudioPlayer.setDataSource(path)
+                timelineAudioPlayer.prepare()
+                activeAudioTrackPath = path
+            }
+            timelineAudioPlayer.seekTo(offsetMs.coerceIn(0, (timelineAudioPlayer.duration - 100).coerceAtLeast(0)))
+            if (!timelineAudioPlayer.isPlaying) timelineAudioPlayer.start()
+        }
+    }
+
     val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null || selectedScene == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -234,7 +291,13 @@ fun CommercialTimelineStudio(
                     .fillMaxWidth()
                     .height(210.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF050A14)),
+                    .background(Color(0xFF050A14))
+                    .clickable {
+                        val playingClip = playingBlock?.takeIf { it.kind == TimelineBlockKind.SCENE_CLIP }
+                            ?.let { project.scenes.getOrNull(it.sceneIndex)?.renderedClipPath }
+                            ?.takeIf { it.isNotBlank() && File(it).exists() }
+                        if (playingClip != null) previewModalVideoPath = playingClip
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 val bmp = playingBlock?.id?.let { blockThumbnails[it] }
@@ -705,39 +768,83 @@ fun CommercialTimelineStudio(
     }
 
     if (showBgmDialog) {
+        var previewingBgm by remember { mutableStateOf<BgmStyle?>(null) }
         AlertDialog(
-            onDismissRequest = { showBgmDialog = false },
-            title = { Text("انتخاب موسیقی پس‌زمینه تبلیغات") },
+            onDismissRequest = {
+                bgmPreviewPlayer.stop()
+                previewingBgm = null
+                showBgmDialog = false
+            },
+            title = { Text("انتخاب موسیقی پس‌زمینه تبلیغات (${BgmStyle.entries.size} سبک)") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     BgmStyle.entries.forEach { bgm ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
+                                    bgmPreviewPlayer.stop()
                                     onUpdate(project.copy(bgmStyle = bgm))
                                     showBgmDialog = false
                                 }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             RadioButton(
                                 selected = project.bgmStyle == bgm,
                                 onClick = {
+                                    bgmPreviewPlayer.stop()
                                     onUpdate(project.copy(bgmStyle = bgm))
                                     showBgmDialog = false
                                 }
                             )
-                            Text(bgm.titleFa)
+                            Text(bgm.titleFa, modifier = Modifier.weight(1f))
+                            if (bgm != BgmStyle.NONE) {
+                                androidx.compose.material3.IconButton(onClick = {
+                                    if (previewingBgm == bgm) {
+                                        bgmPreviewPlayer.stop()
+                                        previewingBgm = null
+                                    } else {
+                                        previewingBgm = bgm
+                                        scope.launch {
+                                            val sampleWav = File(context.cacheDir, "bgm_prev_${bgm.name}.wav")
+                                            withContext(Dispatchers.IO) {
+                                                val pcm = BgmSynthesizer.generateMono44100(bgm, 4.5f)
+                                                WavUtils.writeWav(sampleWav, WavUtils.normalizeAndSoftLimit(pcm), 44100, 1)
+                                            }
+                                            bgmPreviewPlayer.play(sampleWav) { previewingBgm = null }
+                                        }
+                                    }
+                                }) {
+                                    Icon(
+                                        if (previewingBgm == bgm) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                        contentDescription = "پیش‌نمایش موزیک"
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showBgmDialog = false }) { Text("بستن") }
+                TextButton(onClick = {
+                    bgmPreviewPlayer.stop()
+                    showBgmDialog = false
+                }) { Text("بستن") }
             }
+        )
+    }
+
+    previewModalVideoPath?.let { path ->
+        VideoPreviewModal(
+            videoPath = path,
+            titleFa = playingBlock?.title ?: "پیش‌نمایش ویدئوی تایم‌لاین",
+            onDismiss = { previewModalVideoPath = null }
         )
     }
 

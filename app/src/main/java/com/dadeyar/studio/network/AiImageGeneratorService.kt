@@ -88,8 +88,7 @@ class AiImageGeneratorService {
         val useFreeHf = (!settings.useSeparateImageApi && settings.preferFreeHfImageGen) || channel.apiKey.isBlank()
 
         if (useFreeHf) {
-            val hfRes = generateViaFreeHfFlux(settings, promptEn, aspectRatio, outImageFile)
-            if (hfRes.isSuccess || channel.apiKey.isBlank()) return@withContext hfRes
+            return@withContext generateViaFreeHfFlux(settings, promptEn, aspectRatio, outImageFile)
         }
         generateViaImageApi(channel, promptEn, aspectRatio, outImageFile)
     }
@@ -145,7 +144,9 @@ class AiImageGeneratorService {
                 if (!resp.isSuccessful) error("خطای دریافت تصویر خروجی (${resp.code})")
                 t
             }
-            val parsedUrl = OmniVoiceSpaceService.parseSseCompleteAudioUrl(sseBody, space.baseUrl)
+            val parsedSse = GradioSseParser.parseGradioSse(sseBody, space.baseUrl)
+            if (parsedSse.errorMessage != null) error(parsedSse.errorMessage)
+            val parsedUrl = parsedSse.mediaUrl
                 ?: error("تصویر خروجی در پاسخ یافت نشد.")
             val finalUrl = relay.rewriteHfSpaceUrl(parsedUrl)
             val dlReq = Request.Builder().url(finalUrl).get()
@@ -201,6 +202,9 @@ class AiImageGeneratorService {
             client.newCall(req).execute().use { resp ->
                 val bodyStr = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
+                    if (resp.code == 404) {
+                        error("گیت‌وی یا سرویس فعلی فاقد مسیر تصویرسازی (/v1/images/generations) است (404). لطفاً در تنظیمات بخش ۱-ج گزینه «اولویت با FLUX رایگان HuggingFace» را روشن کنید یا API مجزای تصویر (مثل DALL-E / Flux) بدهید.")
+                    }
                     error("خطای سرویس تصویرسازی (${resp.code}): ${bodyStr.take(150)}")
                 }
                 val (b64, url) = extractImageResultFromJson(bodyStr)

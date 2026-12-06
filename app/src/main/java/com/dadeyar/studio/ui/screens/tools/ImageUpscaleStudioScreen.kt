@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -177,6 +178,7 @@ fun ImageUpscaleStudioScreen(
                 LocalThumbnailImage(
                     path = activePreviewPath,
                     contentDescription = "پیش‌نمایش تصویر",
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().height(260.dp)
                 )
             }
@@ -428,8 +430,9 @@ fun ImageUpscaleReframeDialog(
                 if (currentSource != null && currentSource!!.exists()) {
                     LocalThumbnailImage(
                         path = currentSource!!.absolutePath,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxWidth().height(130.dp)
+                        contentDescription = titleFa,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().height(210.dp)
                     )
                 }
 

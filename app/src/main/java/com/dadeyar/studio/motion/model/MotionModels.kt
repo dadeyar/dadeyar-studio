@@ -338,6 +338,7 @@ enum class MotionBgmStyle(val titleFa: String) {
 enum class MotionVoiceSource(val titleFa: String) {
     GEMINI_TTS("هوش مصنوعی جمنای (فارسی ایرانی)"),
     OMNIVOICE_FREE_CLONE("کلون رایگان صدا (OmniVoice آنلاین)"),
+    OFFLINE_ANDROID_TTS("گوینده آفلاین دستگاه (رایگان و همیشه فعال)"),
     VOICESTUDIO_CLONE("سرور محلی VoiceStudio (پورت 3900)"),
     MANUAL_MIC("ضبط با میکروفون یا انتخاب فایل صوتی")
 }

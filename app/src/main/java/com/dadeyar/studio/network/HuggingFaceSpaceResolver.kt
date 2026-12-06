@@ -5,6 +5,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -119,17 +121,22 @@ class HuggingFaceSpaceResolver {
             val out = mutableListOf<String>()
             for (elem in arr) {
                 val obj = elem as? JsonObject ?: continue
-                val sdk = obj["sdk"]?.jsonPrimitive?.content.orEmpty()
-                if (!sdk.equals("gradio", ignoreCase = true)) continue
-                val stage = obj["runtime"]?.jsonObject?.get("stage")?.jsonPrimitive?.content.orEmpty()
-                if (!stage.equals("RUNNING", ignoreCase = true)) continue
+                val sdk = obj["sdk"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (sdk.isNotBlank() && !sdk.equals("gradio", ignoreCase = true)) continue
+                val stage = obj["runtime"]?.jsonObject?.get("stage")?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (stage.isNotBlank() && !stage.equals("RUNNING", ignoreCase = true)) continue
 
-                val host = obj["host"]?.jsonPrimitive?.content.orEmpty()
+                val host = obj["host"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 if (host.startsWith("http://") || host.startsWith("https://")) {
                     out.add(host.trimEnd('/'))
                     continue
                 }
-                val id = obj["id"]?.jsonPrimitive?.content.orEmpty()
+                val directSubdomain = obj["subdomain"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                if (directSubdomain.isNotBlank()) {
+                    out.add("https://$directSubdomain.hf.space")
+                    continue
+                }
+                val id = obj["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val subdomain = spaceIdToHfSubdomain(id)
                 if (subdomain.isNotBlank()) {
                     out.add("https://$subdomain.hf.space")
@@ -158,6 +165,117 @@ class HuggingFaceSpaceResolver {
             val epObj = named[endpointName] as? JsonObject ?: return 0
             val params = epObj["parameters"] as? JsonArray ?: return 0
             return params.size
+        }
+    }
+}
+
+data class GradioSseResult(
+    val mediaUrl: String? = null,
+    val textValue: String? = null,
+    val errorMessage: String? = null
+)
+
+/**
+ * Shared parser for Gradio v4/v5 SSE event streams (`/gradio_api/call/<ep>/<event_id>`).
+ * Handles `event: error`, multi-output arrays (such as Seed-VC `[stream_audio, full_audio]`),
+ * nested `{"video": ...}` objects, and text outputs cleanly.
+ */
+object GradioSseParser {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    fun parseGradioSse(sseBody: String, baseUrl: String): GradioSseResult {
+        val cleanBase = baseUrl.trimEnd('/')
+        var lastEvent = ""
+        val foundMediaUrls = mutableListOf<String>()
+        var foundText: String? = null
+        var errorMessage: String? = null
+
+        for (line in sseBody.lines()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("event:")) {
+                lastEvent = trimmed.removePrefix("event:").trim().lowercase()
+            } else if (trimmed.startsWith("data:")) {
+                val dataStr = trimmed.removePrefix("data:").trim()
+                if (lastEvent == "error") {
+                    errorMessage = formatGradioErrorMessage(dataStr)
+                    continue
+                }
+                if (lastEvent != "complete" && lastEvent.isNotEmpty() && lastEvent != "generating") continue
+                if (dataStr.isBlank() || dataStr == "null" || !dataStr.startsWith("[")) continue
+                val arr = runCatching { json.parseToJsonElement(dataStr).jsonArray }.getOrNull() ?: continue
+                for (elem in arr) {
+                    extractMediaUrlsRecursive(elem, cleanBase, foundMediaUrls)
+                    if (foundText == null) {
+                        val txt = when (elem) {
+                            is JsonPrimitive -> elem.contentOrNull?.takeIf { it.isNotBlank() && !it.startsWith("http") }
+                            is JsonObject -> (elem["text"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                            else -> null
+                        }
+                        if (txt != null) foundText = txt.trim()
+                    }
+                }
+            }
+        }
+
+        val resolvedError = if (foundMediaUrls.isEmpty() && foundText == null) {
+            errorMessage
+        } else {
+            null
+        }
+        return GradioSseResult(
+            mediaUrl = foundMediaUrls.lastOrNull(),
+            textValue = foundText,
+            errorMessage = resolvedError
+        )
+    }
+
+    private fun extractMediaUrlsRecursive(elem: kotlinx.serialization.json.JsonElement, cleanBase: String, out: MutableList<String>) {
+        when (elem) {
+            is JsonObject -> {
+                val url = (elem["url"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                if (url != null) {
+                    out.add(normalizeUrlOrFile(url, cleanBase))
+                    return
+                }
+                val path = (elem["path"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+                if (path != null) {
+                    out.add(normalizeUrlOrFile(path, cleanBase))
+                    return
+                }
+                (elem["video"] as? JsonObject)?.let { extractMediaUrlsRecursive(it, cleanBase, out) }
+                (elem["audio"] as? JsonObject)?.let { extractMediaUrlsRecursive(it, cleanBase, out) }
+                (elem["image"] as? JsonObject)?.let { extractMediaUrlsRecursive(it, cleanBase, out) }
+            }
+            is JsonArray -> elem.forEach { extractMediaUrlsRecursive(it, cleanBase, out) }
+            else -> Unit
+        }
+    }
+
+    private fun normalizeUrlOrFile(raw: String, cleanBase: String): String {
+        val t = raw.trim()
+        return if (t.startsWith("http://", ignoreCase = true) || t.startsWith("https://", ignoreCase = true)) {
+            t
+        } else {
+            "$cleanBase/gradio_api/file=$t"
+        }
+    }
+
+    private fun formatGradioErrorMessage(rawData: String): String {
+        val parsedMsg = runCatching {
+            val el = json.parseToJsonElement(rawData)
+            when (el) {
+                is JsonPrimitive -> el.contentOrNull
+                is JsonObject -> (el["message"] as? JsonPrimitive)?.contentOrNull
+                    ?: (el["error"] as? JsonPrimitive)?.contentOrNull
+                    ?: (el["detail"] as? JsonPrimitive)?.contentOrNull
+                else -> null
+            }
+        }.getOrNull()
+        val msg = (parsedMsg ?: rawData).trim().ifBlank { "سرور HuggingFace خطا برگرداند" }
+        return if (msg.contains("GPU", ignoreCase = true) && (msg.contains("quota", ignoreCase = true) || msg.contains("exceed", ignoreCase = true) || msg.contains("limit", ignoreCase = true))) {
+            "سهمیه موقت GPU رایگان HuggingFace برای این سرور پر شده است؛ لطفاً کمی بعد دوباره تلاش کنید یا از روش آفلاین / Colab استفاده کنید."
+        } else {
+            "پاسخ خطا از سرور HuggingFace: ${msg.take(180)}"
         }
     }
 }

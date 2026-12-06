@@ -234,7 +234,24 @@ enum class BgmStyle(val titleFa: String) {
     NONE("بدون موزیک پس‌زمینه"),
     LUXURY_WARM("ملایم و لوکس تبلیغاتی"),
     UPBEAT_COMMERCIAL("پرانرژی ریلز"),
-    MODERN_TECH("مدرن و تکنولوژی")
+    MODERN_TECH("مدرن و تکنولوژی"),
+    LOFI_CHILL("لوفای آرام و صمیمی"),
+    EPIC_CINEMATIC("حماسی و سینمایی"),
+    ACOUSTIC_CAFE("آکوستیک کافه و گیتار"),
+    HIPHOP_URBAN("بیت مدرن شهری (ریتمیک)"),
+    PERSIAN_MODERN("الهام سنتی-مدرن ایرانی"),
+    PIANO_EMOTIONAL("پیانوی احساسی و داستانی"),
+    ENERGETIC_FITNESS("پرشتاب و ورزشی"),
+    PODCAST_SOFT("پادکستی و گفت‌وگومحور")
+}
+
+@Serializable
+enum class VoiceEffectPreset(val titleFa: String) {
+    NATURAL("طبیعی (بدون افکت)"),
+    STUDIO_CRISP("شفاف و استودیویی"),
+    RADIO_WARM("رادیویی و بم گرم"),
+    SOFT_HALL_ECHO("اکوی سالن ملایم"),
+    ENERGETIC_AD("تیزری پرقدرت")
 }
 
 @Serializable
@@ -274,7 +291,9 @@ data class SceneItem(
     val overlayProductOnClip: Boolean = false,
     val productPerspectiveDeg: Float = 0f,
     val trimStartSec: Float = 0f,
-    val trimEndSec: Float = 0f
+    val trimEndSec: Float = 0f,
+    val voiceSpeed: Float = 1.0f,
+    val voiceEffect: VoiceEffectPreset = VoiceEffectPreset.NATURAL
 )
 
 @Serializable
@@ -344,7 +363,7 @@ data class AppSettings(
     val relayApiKey: String = "",
     val hfVideoSpaceUrl: String = "https://lightricks-ltx-video-distilled.hf.space",
     val hfImageSpaceUrl: String = "https://black-forest-labs-flux-1-schnell.hf.space",
-    val hfWhisperSpaceUrl: String = "https://hf-audio-whisper-large-v3-turbo.hf.space",
+    val hfWhisperSpaceUrl: String = "https://openai-whisper.hf.space",
     val colabVideoServerUrl: String = "",
     val colabHistoryUrls: List<String> = emptyList(),
     val colabUseGatewayRelay: Boolean = false,
@@ -361,7 +380,7 @@ data class AppSettings(
     val useSeparateAudioApi: Boolean = false,
     val audioApiBaseUrl: String = "",
     val audioApiKey: String = "",
-    val preferFreeHfWhisperStt: Boolean = false,
+    val preferFreeHfWhisperStt: Boolean = true,
     val voiceStudioUrl: String = "http://192.168.1.100:3900",
     val voiceStudioApiKey: String = "",
     val omniVoiceSpaceUrl: String = "https://k2-fsa-omnivoice.hf.space",

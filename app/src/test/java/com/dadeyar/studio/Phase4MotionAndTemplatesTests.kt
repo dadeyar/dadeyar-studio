@@ -68,7 +68,7 @@ class Phase4MotionAndTemplatesTests {
 
     @Test
     fun all8CommercialTemplatesFollowFlowRules() {
-        assertEquals(8, CommercialAdTemplates.ALL.size)
+        assertTrue("Expected >= 20 ad templates, got ${CommercialAdTemplates.ALL.size}", CommercialAdTemplates.ALL.size >= 20)
         CommercialAdTemplates.ALL.forEach { tpl ->
             assertTrue("Template ${tpl.id} must have >= 2 scenes", tpl.starterScenes.size >= 2)
             tpl.starterScenes.forEach { sc ->

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Movie
@@ -49,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -103,7 +105,10 @@ fun CharacterStudioScreen(
     var generatedPortraitPrompt by remember { mutableStateOf("") }
     var generatedBodyPrompt by remember { mutableStateOf("") }
     var generatedPortraitImagePath by remember { mutableStateOf("") }
+    var generatedFullBodyImagePath by remember { mutableStateOf("") }
+    var selectedAiFraming by remember { mutableStateOf("FULL_BODY") } // PORTRAIT | HALF_BODY | FULL_BODY
     var generatingPortraitImg by remember { mutableStateOf(false) }
+    var generatingBodyImg by remember { mutableStateOf(false) }
 
     // Tab 1 fields (3-Angle Turnaround Sheet)
     var refPhotoPath by remember { mutableStateOf("") }
@@ -308,23 +313,45 @@ fun CharacterStudioScreen(
                             label = { Text("پرامپت تمام‌قد (Create body)") },
                             modifier = Modifier.fillMaxWidth()
                         )
+                        Text("کادر تولید تصویر AI (چهره / نیم‌تنه / تمام‌قد کامل):", style = MaterialTheme.typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("PORTRAIT" to "پرتره چهره", "HALF_BODY" to "نیم‌تنه (تا کمر)", "FULL_BODY" to "تمام‌قد کامل (سر تا پا)").forEach { (k, lbl) ->
+                                FilterChip(
+                                    selected = selectedAiFraming == k,
+                                    onClick = { selectedAiFraming = k },
+                                    label = { Text(lbl) }
+                                )
+                            }
+                        }
+
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
-                                enabled = !generatingPortraitImg,
+                                enabled = !generatingPortraitImg && !generatingBodyImg,
                                 onClick = {
                                     scope.launch {
                                         generatingPortraitImg = true
-                                        val outFile = File(storage.mediaDir("characters"), "ai_portrait_${System.currentTimeMillis()}.jpg")
+                                        val framingDirective = when (selectedAiFraming) {
+                                            "PORTRAIT" -> "close-up head and shoulders studio portrait"
+                                            "HALF_BODY" -> "medium half-body waist-up studio portrait"
+                                            else -> "full-body head-to-toe standing studio shot showing entire outfit, shoes, natural posture"
+                                        }
+                                        val outFile = File(storage.mediaDir("characters"), "ai_char_${System.currentTimeMillis()}.jpg")
+                                        val baseP = if (selectedAiFraming == "FULL_BODY" && generatedBodyPrompt.isNotBlank()) generatedBodyPrompt else generatedPortraitPrompt
                                         val res = AiImageGeneratorService().generateImage(
                                             settings = settings,
-                                            promptEn = "$generatedPortraitPrompt, clean photorealistic studio portrait, 8k",
+                                            promptEn = "$baseP, $framingDirective, 85mm photorealistic studio, clean plain light-grey background, 8k",
                                             aspectRatio = settings.defaultAspectRatio,
                                             outImageFile = outFile
                                         )
                                         generatingPortraitImg = false
                                         res.onSuccess { f ->
-                                            generatedPortraitImagePath = f.absolutePath
-                                            snackbar.showSnackbar("عکس پرتره کاراکتر با AI ساخته شد ✅ (آماده ذخیره در کتابخانه)")
+                                            if (selectedAiFraming == "FULL_BODY") {
+                                                generatedFullBodyImagePath = f.absolutePath
+                                                if (generatedPortraitImagePath.isBlank()) generatedPortraitImagePath = f.absolutePath
+                                            } else {
+                                                generatedPortraitImagePath = f.absolutePath
+                                            }
+                                            snackbar.showSnackbar("تصویر کاراکتر ساخته شد ✅ (روی عکس لمس کنید تا زوم شود)")
                                         }.onFailure { err ->
                                             snackbar.showSnackbar(err.localizedMessage ?: "خطا در تولید تصویر کاراکتر")
                                         }
@@ -337,7 +364,44 @@ fun CharacterStudioScreen(
                                     Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                                 }
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (generatedPortraitImagePath.isBlank()) "تولید مستقیم عکس پرتره با AI" else "عکس پرتره ساخته شد ✅ (تولید مجدد)")
+                                Text(
+                                    when (selectedAiFraming) {
+                                        "PORTRAIT" -> "تولید پرتره با AI"
+                                        "HALF_BODY" -> "تولید نیم‌تنه با AI"
+                                        else -> "تولید تصویر تمام‌قد با AI"
+                                    }
+                                )
+                            }
+                            OutlinedButton(
+                                enabled = !generatingPortraitImg && !generatingBodyImg && generatedBodyPrompt.isNotBlank(),
+                                onClick = {
+                                    scope.launch {
+                                        generatingBodyImg = true
+                                        val outFile = File(storage.mediaDir("characters"), "ai_body_${System.currentTimeMillis()}.jpg")
+                                        val res = AiImageGeneratorService().generateImage(
+                                            settings = settings,
+                                            promptEn = "$generatedBodyPrompt, full-body head-to-toe standing studio photo showing complete outfit and shoes, clean plain studio backdrop, 8k",
+                                            aspectRatio = AspectRatio.PORTRAIT_9_16,
+                                            outImageFile = outFile
+                                        )
+                                        generatingBodyImg = false
+                                        res.onSuccess { f ->
+                                            generatedFullBodyImagePath = f.absolutePath
+                                            if (generatedPortraitImagePath.isBlank()) generatedPortraitImagePath = f.absolutePath
+                                            snackbar.showSnackbar("عکس تمام‌قد کامل ساخته شد ✅")
+                                        }.onFailure { err ->
+                                            snackbar.showSnackbar(err.localizedMessage ?: "خطا در ساخت عکس تمام‌قد")
+                                        }
+                                    }
+                                }
+                            ) {
+                                if (generatingBodyImg) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text("ساخت جداگانه تمام‌قد (Head-to-Toe)")
                             }
                             OutlinedButton(onClick = {
                                 clipboard.setText(AnnotatedString(generatedPortraitPrompt))
@@ -354,7 +418,8 @@ fun CharacterStudioScreen(
                                     appearanceSummaryFa = generatedSummary.ifBlank { styleDesc },
                                     flowPromptEn = "$generatedPortraitPrompt\n[BODY]: $generatedBodyPrompt",
                                     lockedVisualDnaEn = generatedPortraitPrompt,
-                                    portraitImagePath = generatedPortraitImagePath,
+                                    portraitImagePath = generatedPortraitImagePath.ifBlank { generatedFullBodyImagePath },
+                                    bodyImagePath = generatedFullBodyImagePath,
                                     defaultOutfitFa = outfitFa,
                                     defaultOutfitEn = outfitEn,
                                     linkedVoiceProfileId = linkedVoiceId,
@@ -366,6 +431,61 @@ fun CharacterStudioScreen(
                                 Icon(Icons.Rounded.Save, contentDescription = null, tint = Color.Black)
                                 Spacer(Modifier.width(6.dp))
                                 Text("ذخیره در کتابخانه", color = Color.Black)
+                            }
+                        }
+
+                        if (generatedPortraitImagePath.isNotBlank() || generatedFullBodyImagePath.isNotBlank()) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (generatedPortraitImagePath.isNotBlank() && File(generatedPortraitImagePath).exists()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("تصویر اول (لمس = زوم و جزئیات):", style = MaterialTheme.typography.labelSmall)
+                                        LocalThumbnailImage(
+                                            path = generatedPortraitImagePath,
+                                            contentDescription = "پرتره ${generatedName.ifBlank { "کاراکتر" }}",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(140.dp)
+                                        )
+                                        OutlinedButton(onClick = {
+                                            scope.launch {
+                                                val saved = ProductImageEnhancer.saveImageToGallery(
+                                                    context,
+                                                    File(generatedPortraitImagePath),
+                                                    "DadeyarChar_${System.currentTimeMillis()}"
+                                                )
+                                                snackbar.showSnackbar(if (saved != null) "در گالری (Pictures/DadeyarStudio) ذخیره شد ✅" else "خطا در ذخیره")
+                                            }
+                                        }) {
+                                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("ذخیره در گالری")
+                                        }
+                                    }
+                                }
+                                if (generatedFullBodyImagePath.isNotBlank() && generatedFullBodyImagePath != generatedPortraitImagePath && File(generatedFullBodyImagePath).exists()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("تصویر تمام‌قد (لمس = زوم و جزئیات):", style = MaterialTheme.typography.labelSmall)
+                                        LocalThumbnailImage(
+                                            path = generatedFullBodyImagePath,
+                                            contentDescription = "تمام‌قد ${generatedName.ifBlank { "کاراکتر" }}",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(140.dp)
+                                        )
+                                        OutlinedButton(onClick = {
+                                            scope.launch {
+                                                val saved = ProductImageEnhancer.saveImageToGallery(
+                                                    context,
+                                                    File(generatedFullBodyImagePath),
+                                                    "DadeyarCharBody_${System.currentTimeMillis()}"
+                                                )
+                                                snackbar.showSnackbar(if (saved != null) "تصویر تمام‌قد در گالری ذخیره شد ✅" else "خطا در ذخیره")
+                                            }
+                                        }) {
+                                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("ذخیره در گالری")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -30,6 +31,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,16 +66,31 @@ fun WizardStep1Brief(
     onShowMessage: (String) -> Unit = {}
 ) {
     val durations = listOf(16, 24, 32, 48, 56)
+    val categories = remember { listOf("همه") + CommercialAdTemplates.ALL.map { it.categoryFa }.distinct() }
+    var selectedCategory by remember { mutableStateOf("همه") }
+    val filteredTemplates = remember(selectedCategory) {
+        if (selectedCategory == "همه") CommercialAdTemplates.ALL
+        else CommercialAdTemplates.ALL.filter { it.categoryFa == selectedCategory }
+    }
 
     ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) {
-        Text("قالب‌های آماده ویدئوی تبلیغاتی (شروع با یک لمس)", style = MaterialTheme.typography.titleMedium)
+        Text("قالب‌های آماده ویدئوی تبلیغاتی (${CommercialAdTemplates.ALL.size} قالب صنفی — شروع با یک لمس)", style = MaterialTheme.typography.titleMedium)
         Text(
             "با انتخاب هر قالب، مدت‌زمان، شات‌های ۸ ثانیه‌ای اعراب‌گذاری‌شده، افکت تغییر سکانس و CTA به‌صورت آماده پر می‌شود.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(categories) { cat ->
+                FilterChip(
+                    selected = selectedCategory == cat,
+                    onClick = { selectedCategory = cat },
+                    label = { Text(cat) }
+                )
+            }
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(CommercialAdTemplates.ALL, key = { it.id }) { tpl ->
+            items(filteredTemplates, key = { it.id }) { tpl ->
                 val isSelected = project.templateId == tpl.id
                 Card(
                     shape = RoundedCornerShape(16.dp),
@@ -183,22 +200,25 @@ fun WizardStep2Character(
 ) {
     val clipboard = LocalClipboardManager.current
     val selectedChar = characters.firstOrNull { it.id == project.characterId }
+    var showLibraryPicker by remember { mutableStateOf(false) }
 
     ToolSectionCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("گام ۲: انتخاب کاراکتر ثابت تبلیغ", style = MaterialTheme.typography.titleLarge)
+        Text("گام ۲: انتخاب یا ساخت کاراکتر ثابت تبلیغ", style = MaterialTheme.typography.titleLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onOpenTools) {
                 Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("ساخت / استخراج کاراکتر")
+                Text("ساخت کاراکتر جدید")
+            }
+            OutlinedButton(
+                enabled = characters.isNotEmpty(),
+                onClick = { showLibraryPicker = true }
+            ) {
+                Text("انتخاب / استخراج از کتابخانه (${characters.size})")
             }
         }
         Text(
-            "برای ثبات ۱۰۰٪ چهره در همه شات‌ها، یک کاراکتر را انتخاب و پرامپتش را در بخش Characters گوگل فلو بسازید.",
+            "برای ثبات ۱۰۰٪ چهره در همه شات‌ها، کاراکتر را بسازید یا از کتابخانه انتخاب کنید (روی تصویر لمس کنید تا زوم شود).",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -257,6 +277,42 @@ fun WizardStep2Character(
         }
     }
 
+    if (showLibraryPicker) {
+        AlertDialog(
+            onDismissRequest = { showLibraryPicker = false },
+            title = { Text("انتخاب کاراکتر از کتابخانه") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    characters.forEach { ch ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onUpdate(project.copy(characterId = ch.id))
+                                    showLibraryPicker = false
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (ch.portraitImagePath.isNotBlank()) {
+                                LocalThumbnailImage(ch.portraitImagePath, ch.name, modifier = Modifier.size(48.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(ch.name, style = MaterialTheme.typography.titleSmall)
+                                Text(ch.appearanceSummaryFa, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                            }
+                            if (project.characterId == ch.id) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF34D399))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showLibraryPicker = false }) { Text("بستن") } }
+        )
+    }
+
     if (selectedChar != null) {
         ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
             Text("تغییر پوشش و لباس کاراکتر (${selectedChar.name}) برای این ویدئو", style = MaterialTheme.typography.titleMedium)
@@ -308,6 +364,7 @@ fun WizardStep2Character(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WizardStep3Product(
     project: StudioProject,
@@ -321,22 +378,25 @@ fun WizardStep3Product(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var editingProd by remember { mutableStateOf<ProductAsset?>(null) }
+    var showProdLibraryPicker by remember { mutableStateOf(false) }
 
     ToolSectionCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("گام ۳: انتخاب یا ارتقای تصویر محصول", style = MaterialTheme.typography.titleLarge)
+        Text("گام ۳: انتخاب یا ساخت تصویر محصول", style = MaterialTheme.typography.titleLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onOpenTools) {
                 Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("افزودن / ارتقای محصول")
+                Text("ساخت / ارتقای محصول جدید")
+            }
+            OutlinedButton(
+                enabled = products.isNotEmpty(),
+                onClick = { showProdLibraryPicker = true }
+            ) {
+                Text("انتخاب از کتابخانه محصولات (${products.size})")
             }
         }
         Text(
-            "تصویر استودیویی محصول هم به‌عنوان مرجع در Google Flow استفاده می‌شود و هم در شات پایانی (Packshot) نمایش داده می‌شود تا لیبل محصول ۱۰۰٪ دقیق بماند.",
+            "تصویر استودیویی محصول هم به‌عنوان مرجع ساخت ویدئو استفاده می‌شود و هم در شات پایانی نمایش داده می‌شود تا لیبل محصول ۱۰۰٪ دقیق بماند.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -388,6 +448,40 @@ fun WizardStep3Product(
         }
     }
 
+    if (showProdLibraryPicker) {
+        AlertDialog(
+            onDismissRequest = { showProdLibraryPicker = false },
+            title = { Text("انتخاب محصول از کتابخانه") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    products.forEach { prod ->
+                        val pThumb = prod.enhancedPhotoPath.ifBlank { prod.rawPhotoPaths.firstOrNull().orEmpty() }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onUpdate(project.copy(productId = prod.id))
+                                    showProdLibraryPicker = false
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (pThumb.isNotBlank()) {
+                                LocalThumbnailImage(pThumb, prod.name, modifier = Modifier.size(48.dp))
+                            }
+                            Text(prod.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                            if (project.productId == prod.id) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF34D399))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showProdLibraryPicker = false }) { Text("بستن") } }
+        )
+    }
+
     if (editingProd != null) {
         val targetProd = editingProd!!
         val srcPath = targetProd.enhancedPhotoPath.ifBlank { targetProd.rawPhotoPaths.firstOrNull().orEmpty() }
@@ -409,6 +503,7 @@ fun WizardStep3Product(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WizardStep4Environment(
     project: StudioProject,
@@ -421,18 +516,21 @@ fun WizardStep4Environment(
 ) {
     val clipboard = LocalClipboardManager.current
     var editingEnv by remember { mutableStateOf<EnvironmentPreset?>(null) }
+    var showEnvLibraryPicker by remember { mutableStateOf(false) }
 
     ToolSectionCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("گام ۴: محیط و پس‌زمینه تبلیغ", style = MaterialTheme.typography.titleLarge)
+        Text("گام ۴: محیط و پس‌زمینه تبلیغ", style = MaterialTheme.typography.titleLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onOpenTools) {
                 Icon(Icons.Rounded.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("افزودن / الگو از ویدئو")
+                Text("ساخت / الگو از ویدئوی جدید")
+            }
+            OutlinedButton(
+                enabled = environments.isNotEmpty(),
+                onClick = { showEnvLibraryPicker = true }
+            ) {
+                Text("انتخاب از کتابخانه محیط‌ها (${environments.size})")
             }
         }
         Text(
@@ -477,6 +575,39 @@ fun WizardStep4Environment(
                 }
             }
         }
+    }
+
+    if (showEnvLibraryPicker) {
+        AlertDialog(
+            onDismissRequest = { showEnvLibraryPicker = false },
+            title = { Text("انتخاب محیط از کتابخانه") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    environments.forEach { env ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onUpdate(project.copy(environmentId = env.id))
+                                    showEnvLibraryPicker = false
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (env.mediaPath.isNotBlank() && !env.isVideoBackground) {
+                                LocalThumbnailImage(env.mediaPath, env.name, modifier = Modifier.size(48.dp))
+                            }
+                            Text(env.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                            if (project.environmentId == env.id) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF34D399))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showEnvLibraryPicker = false }) { Text("بستن") } }
+        )
     }
 
     if (editingEnv != null) {

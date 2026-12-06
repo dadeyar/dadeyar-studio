@@ -72,7 +72,8 @@ fun CommercialWizardScreen(
     onEnvironmentsChanged: (List<EnvironmentPreset>) -> Unit = {},
     onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit,
     onSettingsAutoUpdated: (AppSettings) -> Unit,
-    onGoTools: () -> Unit
+    onGoTools: () -> Unit,
+    onOpenDirectTool: (com.dadeyar.studio.ui.screens.ToolRoute) -> Unit = {}
 ) {
     if (project == null) {
         Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -92,7 +93,7 @@ fun CommercialWizardScreen(
         "۳. محصول",
         "۴. محیط",
         "۵. سناریو",
-        "۶. ساخت در Flow",
+        "۶. ساخت کلیپ‌های شات",
         "۷. صدا و لب‌خوانی",
         "۸. ادغام و تحویل"
     )
@@ -263,7 +264,7 @@ fun CommercialWizardScreen(
                             project = project,
                             characters = characters,
                             onUpdate = persistUpdate,
-                            onOpenTools = onGoTools,
+                            onOpenTools = { onOpenDirectTool(com.dadeyar.studio.ui.screens.ToolRoute.CHARACTERS) },
                             onShowMessage = showMsg
                         )
                         2 -> WizardStep3Product(
@@ -272,7 +273,7 @@ fun CommercialWizardScreen(
                             storage = storage,
                             onProductsChanged = onProductsChanged,
                             onUpdate = persistUpdate,
-                            onOpenTools = onGoTools,
+                            onOpenTools = { onOpenDirectTool(com.dadeyar.studio.ui.screens.ToolRoute.PRODUCTS) },
                             onShowMessage = showMsg
                         )
                         3 -> WizardStep4Environment(
@@ -281,7 +282,7 @@ fun CommercialWizardScreen(
                             storage = storage,
                             onEnvironmentsChanged = onEnvironmentsChanged,
                             onUpdate = persistUpdate,
-                            onOpenTools = onGoTools,
+                            onOpenTools = { onOpenDirectTool(com.dadeyar.studio.ui.screens.ToolRoute.ENVIRONMENTS) },
                             onShowMessage = showMsg
                         )
                         4 -> WizardStep5Scenario(

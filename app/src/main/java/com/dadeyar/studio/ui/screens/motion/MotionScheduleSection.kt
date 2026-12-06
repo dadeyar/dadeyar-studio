@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
+import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
@@ -57,6 +58,13 @@ fun MotionCtaAndScheduleTab(
     scheduledPosts: List<ScheduledPost>,
     onUpdateProject: (MotionProject) -> Unit,
     onSchedulesChanged: (List<ScheduledPost>) -> Unit,
+    isExporting: Boolean = false,
+    exportProgress: Float = 0f,
+    exportMsg: String? = null,
+    lastExportedFile: File? = null,
+    onStartExport: () -> Unit = {},
+    onCancelExport: () -> Unit = {},
+    onShareExported: (File) -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -69,6 +77,35 @@ fun MotionCtaAndScheduleTab(
                 InstagramPublishMode.SMART_NOTIFY_REELS
             }
         )
+    }
+
+    ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) {
+        Text("ساخت خروجی نهایی و ذخیره در گالری دستگاه (MP4)", style = MaterialTheme.typography.titleMedium)
+        if (isExporting) {
+            androidx.compose.material3.LinearProgressIndicator(progress = { exportProgress }, modifier = Modifier.fillMaxWidth())
+            Text(exportMsg ?: "در حال رندر ویدئو...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            OutlinedButton(onClick = onCancelExport, modifier = Modifier.fillMaxWidth()) {
+                Text("لغو فوری رندر")
+            }
+        } else {
+            Button(onClick = onStartExport, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.MovieCreation, contentDescription = null, tint = Color.Black)
+                Spacer(Modifier.width(6.dp))
+                Text("خروجی نهایی MP4 و ذخیره در گالری (${project.aspectRatio.width}×${project.aspectRatio.height})", color = Color.Black)
+            }
+        }
+        if (lastExportedFile != null && lastExportedFile.exists()) {
+            com.dadeyar.studio.ui.components.InlineVideoPreviewCard(
+                videoPath = lastExportedFile.absolutePath,
+                titleFa = "پیش‌نمایش خروجی نهایی موشن‌گرافیک",
+                onRegenerate = onStartExport
+            )
+            OutlinedButton(onClick = { onShareExported(lastExportedFile) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Share, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("اشتراک‌گذاری ویدئو")
+            }
+        }
     }
 
     ToolSectionCard {
