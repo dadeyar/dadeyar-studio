@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaPlayer
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,6 +54,8 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -105,6 +106,7 @@ import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.ImageTargetPreset
 import com.dadeyar.studio.engine.PreviewAudioPlayer
 import com.dadeyar.studio.engine.ProductImageEnhancer
+import com.dadeyar.studio.engine.TimelinePreviewAudioController
 import com.dadeyar.studio.engine.VoiceRecorder
 import com.dadeyar.studio.motion.engine.MotionCanvasRenderer
 import com.dadeyar.studio.motion.engine.MotionVideoExporter
@@ -130,6 +132,8 @@ import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.OmniVoiceSpaceService
 import com.dadeyar.studio.network.VoiceStudioService
+import com.dadeyar.studio.ui.components.StudioTooltip
+import com.dadeyar.studio.ui.components.StudioTooltipIconButton
 import com.dadeyar.studio.ui.screens.tools.ImageUpscaleReframeDialog
 import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
 import kotlinx.coroutines.Job
@@ -140,6 +144,11 @@ import java.util.UUID
 @Composable
 fun MotionStudioScreen(
     settings: AppSettings,
+    motionStorage: MotionStorage,
+    projects: List<MotionProject>,
+    activeProject: MotionProject,
+    onSelectProject: (MotionProject) -> Unit,
+    onProjectsChanged: (List<MotionProject>) -> Unit,
     aiService: AiProviderService,
     voiceStudioService: VoiceStudioService,
     omniVoiceService: OmniVoiceSpaceService,
@@ -150,45 +159,50 @@ fun MotionStudioScreen(
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    val motionStorage = remember(context) { MotionStorage(context) }
     val aiGenerator = remember(aiService) { MotionAiGenerator(aiService) }
     val renderer = remember(context) { MotionCanvasRenderer(context) }
     val exporter = remember(context) { MotionVideoExporter(context) }
     val recorder = remember { VoiceRecorder() }
     val audioPlayer = remember { PreviewAudioPlayer() }
+    val timelineAudioController = remember(context) { TimelinePreviewAudioController(context) }
 
     DisposableEffect(Unit) {
         onDispose {
             recorder.stopRecording()
             audioPlayer.stop()
+            timelineAudioController.release()
         }
     }
 
-    var projects by remember { mutableStateOf(motionStorage.loadProjects()) }
-    var activeProjectId by remember { mutableStateOf(projects.first().id) }
     var scheduledPosts by remember { mutableStateOf(motionStorage.loadScheduledPosts()) }
-    val activeProject = projects.firstOrNull { it.id == activeProjectId } ?: projects.first()
 
     var selectedSceneIdx by remember(activeProject.id) { mutableIntStateOf(0) }
-    var editorTab by remember { mutableIntStateOf(0) }
-    var timelineMode by remember { mutableStateOf(true) }
+    var editorTab by remember(activeProject.id) { mutableIntStateOf(0) }
+    var timelineMode by remember(activeProject.id) { mutableStateOf(true) }
 
-    // Playback state
-    var isPlaying by remember { mutableStateOf(true) }
-    var playTimeSec by remember { mutableFloatStateOf(0f) }
+    // Playback state (keyed per project so switching/creating projects opens a fresh timeline at 0s)
+    var isPlaying by remember(activeProject.id) { mutableStateOf(false) }
+    var isMuted by remember(activeProject.id) { mutableStateOf(false) }
+    var playTimeSec by remember(activeProject.id) { mutableFloatStateOf(0f) }
+    var seekNonce by remember(activeProject.id) { mutableIntStateOf(0) }
+    var audioRefreshTick by remember(activeProject.id) { mutableIntStateOf(0) }
+    var preparedBgmFile by remember(activeProject.id) { mutableStateOf<File?>(null) }
 
     // Export state with instant Job cancel support
     var exportJob by remember { mutableStateOf<Job?>(null) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var exportMsg by remember { mutableStateOf<String?>(null) }
-    var lastExportedFile by remember { mutableStateOf<File?>(null) }
-    val motionAudioPlayer = remember { MediaPlayer() }
-    var activeMotionAudioPath by remember { mutableStateOf("") }
-    DisposableEffect(Unit) {
+    var lastExportedFile by remember(activeProject.id) { mutableStateOf<File?>(null) }
+
+    DisposableEffect(activeProject.id) {
+        timelineAudioController.reset()
         onDispose {
-            runCatching { motionAudioPlayer.stop() }
-            runCatching { motionAudioPlayer.release() }
+            timelineAudioController.pauseAll()
         }
+    }
+
+    LaunchedEffect(activeProject.id, activeProject.bgmStyle) {
+        preparedBgmFile = timelineAudioController.ensureMotionBgmWav(activeProject.bgmStyle)
     }
 
     val brandOutro = remember(settings) {
@@ -221,7 +235,10 @@ fun MotionStudioScreen(
                 if (prevNanos != 0L) {
                     val dt = (nanos - prevNanos) / 1_000_000_000f
                     playTimeSec += dt.coerceIn(0f, 0.1f)
-                    if (playTimeSec >= timeline.totalDurationSec) playTimeSec = 0f
+                    if (playTimeSec >= timeline.totalDurationSec) {
+                        playTimeSec = 0f
+                        seekNonce++
+                    }
                 }
                 prevNanos = nanos
             }
@@ -229,35 +246,49 @@ fun MotionStudioScreen(
     }
 
     val persistProject: (MotionProject) -> Unit = { updated ->
-        projects = motionStorage.upsertProject(updated)
+        onProjectsChanged(motionStorage.upsertProject(updated))
     }
 
     val showMsg: (String) -> Unit = { m -> scope.launch { snackbar.showSnackbar(m) } }
 
-    // Synchronized Motion Studio audio preview during play
+    // Synchronized Motion Studio Voice + BGM live preview during play
     val playingEntry = remember(playTimeSec, timeline) { timeline.entryAt(playTimeSec) }
-    LaunchedEffect(isPlaying, playingEntry?.scene?.id, activeProject.id) {
-        if (!isPlaying || playingEntry == null) {
-            runCatching { if (motionAudioPlayer.isPlaying) motionAudioPlayer.pause() }
-            return@LaunchedEffect
-        }
-        val audioFile = motionStorage.sceneAudioFile(activeProject.id, playingEntry.scene.id)
-        if (!audioFile.exists() || audioFile.length() < 44) {
-            runCatching { if (motionAudioPlayer.isPlaying) motionAudioPlayer.pause() }
-            return@LaunchedEffect
-        }
-        val path = audioFile.absolutePath
-        val offsetMs = ((playTimeSec - playingEntry.startSec).coerceAtLeast(0f) * 1000f).toInt()
-        runCatching {
-            if (activeMotionAudioPath != path) {
-                motionAudioPlayer.reset()
-                motionAudioPlayer.setDataSource(path)
-                motionAudioPlayer.prepare()
-                activeMotionAudioPath = path
+    val playingSceneAudioPath = remember(playingEntry?.scene?.id, activeProject.id, audioRefreshTick) {
+        if (playingEntry == null) null
+        else {
+            val f = if (playingEntry.scene.id == ProjectSceneAssembler.BRAND_OUTRO_SCENE_ID) {
+                motionStorage.brandOutroAudioFile()
+            } else {
+                motionStorage.sceneAudioFile(activeProject.id, playingEntry.scene.id)
             }
-            motionAudioPlayer.seekTo(offsetMs.coerceIn(0, (motionAudioPlayer.duration - 80).coerceAtLeast(0)))
-            if (!motionAudioPlayer.isPlaying) motionAudioPlayer.start()
+            f.takeIf { it.exists() && it.length() > 44 }?.absolutePath
         }
+    }
+    LaunchedEffect(
+        isPlaying,
+        isMuted,
+        playingEntry?.scene?.id,
+        playingSceneAudioPath,
+        seekNonce,
+        preparedBgmFile,
+        activeProject.bgmStyle,
+        activeProject.bgmVolume,
+        activeProject.id,
+        audioRefreshTick
+    ) {
+        val entryStart = playingEntry?.startSec ?: 0f
+        timelineAudioController.syncPlayback(
+            isPlaying = isPlaying,
+            isMuted = isMuted,
+            playTimeSec = playTimeSec,
+            seekNonce = seekNonce,
+            voiceFilePath = playingSceneAudioPath,
+            voiceBlockKey = "${playingEntry?.scene?.id.orEmpty()}|${playingSceneAudioPath.orEmpty()}|$audioRefreshTick",
+            voiceOffsetSec = (playTimeSec - entryStart).coerceAtLeast(0f),
+            bgmFile = preparedBgmFile,
+            bgmKey = if (activeProject.bgmStyle == com.dadeyar.studio.motion.model.MotionBgmStyle.NONE) "" else activeProject.bgmStyle.name,
+            baseBgmVolume = activeProject.bgmVolume.coerceIn(0.15f, 0.65f)
+        )
     }
 
     val startMotionExport: () -> Unit = {
@@ -338,13 +369,15 @@ fun MotionStudioScreen(
                         overlayImageCache = overlayImageCache,
                         playTimeSec = playTimeSec,
                         isPlaying = isPlaying,
+                        isMuted = isMuted,
                         isExporting = exportJob != null,
                         exportProgress = exportProgress,
                         exportMsg = exportMsg,
                         lastExportedFile = lastExportedFile,
                         onTogglePlay = { isPlaying = !isPlaying },
-                        onRestart = { playTimeSec = 0f; isPlaying = true },
-                        onSeek = { playTimeSec = it },
+                        onToggleMute = { isMuted = !isMuted },
+                        onRestart = { playTimeSec = 0f; seekNonce++; isPlaying = true },
+                        onSeek = { playTimeSec = it; seekNonce++ },
                         onToggleRatio = { nextRatio -> persistProject(activeProject.copy(aspectRatio = nextRatio)) },
                         onStartExport = startMotionExport,
                         onCancelExport = cancelMotionExport,
@@ -357,16 +390,20 @@ fun MotionStudioScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = timelineMode,
-                                onClick = { timelineMode = true },
-                                label = { Text("نمای تایم‌لاین (Timeline Studio)") }
-                            )
-                            FilterChip(
-                                selected = !timelineMode,
-                                onClick = { timelineMode = false },
-                                label = { Text("نمای کلاسیک (تب‌ها)") }
-                            )
+                            StudioTooltip("ویرایش سکانس‌ها، زیرنویس و صدا روی محور زمان چهارلایه") {
+                                FilterChip(
+                                    selected = timelineMode,
+                                    onClick = { timelineMode = true },
+                                    label = { Text("نمای تایم‌لاین (Timeline Studio)") }
+                                )
+                            }
+                            StudioTooltip("تنظیمات AI، ۱۲ تم رنگی، ۵۶ قالب و زمان‌بندی اینستاگرام") {
+                                FilterChip(
+                                    selected = !timelineMode,
+                                    onClick = { timelineMode = false },
+                                    label = { Text("نمای کلاسیک (تب‌ها)") }
+                                )
+                            }
                         }
                         if (timelineMode) {
                             MotionTimelineStudioPanel(
@@ -380,7 +417,11 @@ fun MotionStudioScreen(
                                 voiceProfiles = voiceProfiles,
                                 playTimeSec = playTimeSec,
                                 isPlaying = isPlaying,
+                                isMuted = isMuted,
+                                onToggleMute = { isMuted = !isMuted },
                                 selectedSceneIdx = selectedSceneIdx,
+                                audioRefreshTick = audioRefreshTick,
+                                onAudioUpdated = { audioRefreshTick++ },
                                 isExporting = exportJob != null,
                                 exportProgress = exportProgress,
                                 exportMsg = exportMsg,
@@ -390,7 +431,7 @@ fun MotionStudioScreen(
                                 onShareExported = shareMotionExported,
                                 onSelectScene = { selectedSceneIdx = it },
                                 onTogglePlay = { isPlaying = !isPlaying },
-                                onSeek = { playTimeSec = it },
+                                onSeek = { playTimeSec = it; seekNonce++ },
                                 onUpdateProject = persistProject,
                                 onOpenClassicTab = { tabIdx ->
                                     editorTab = tabIdx
@@ -409,23 +450,29 @@ fun MotionStudioScreen(
                                 selectedSceneIdx = selectedSceneIdx,
                                 onSelectScene = { selectedSceneIdx = it },
                                 onSelectProject = {
-                                    activeProjectId = it.id
+                                    onSelectProject(it)
                                     selectedSceneIdx = 0
                                     playTimeSec = 0f
+                                    seekNonce++
                                 },
                                 onCreateBlankProject = {
                                     val fresh = SampleMotionProjects.createEmptyManualProject("پروژه موشن ${projects.size + 1}")
-                                    projects = motionStorage.upsertProject(fresh)
-                                    activeProjectId = fresh.id
+                                    onProjectsChanged(motionStorage.upsertProject(fresh))
+                                    onSelectProject(fresh)
                                     selectedSceneIdx = 0
+                                    playTimeSec = 0f
+                                    seekNonce++
                                     showMsg("پروژه جدید ساخته شد ✅")
                                 },
                                 onDeleteProject = { id ->
-                                    projects = motionStorage.deleteProject(id)
-                                    activeProjectId = projects.first().id
+                                    val next = motionStorage.deleteProject(id)
+                                    onProjectsChanged(next)
+                                    onSelectProject(next.first())
                                     selectedSceneIdx = 0
+                                    playTimeSec = 0f
                                 },
                                 onUpdateProject = persistProject,
+                                onAudioUpdated = { audioRefreshTick++ },
                                 settings = settings,
                                 motionStorage = motionStorage,
                                 aiGenerator = aiGenerator,
@@ -462,13 +509,15 @@ fun MotionStudioScreen(
                         overlayImageCache = overlayImageCache,
                         playTimeSec = playTimeSec,
                         isPlaying = isPlaying,
+                        isMuted = isMuted,
                         isExporting = exportJob != null,
                         exportProgress = exportProgress,
                         exportMsg = exportMsg,
                         lastExportedFile = lastExportedFile,
                         onTogglePlay = { isPlaying = !isPlaying },
-                        onRestart = { playTimeSec = 0f; isPlaying = true },
-                        onSeek = { playTimeSec = it },
+                        onToggleMute = { isMuted = !isMuted },
+                        onRestart = { playTimeSec = 0f; seekNonce++; isPlaying = true },
+                        onSeek = { playTimeSec = it; seekNonce++ },
                         onToggleRatio = { nextRatio -> persistProject(activeProject.copy(aspectRatio = nextRatio)) },
                         onStartExport = startMotionExport,
                         onCancelExport = cancelMotionExport,
@@ -477,16 +526,20 @@ fun MotionStudioScreen(
                     )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = timelineMode,
-                            onClick = { timelineMode = true },
-                            label = { Text("نمای تایم‌لاین") }
-                        )
-                        FilterChip(
-                            selected = !timelineMode,
-                            onClick = { timelineMode = false },
-                            label = { Text("نمای کلاسیک (تب‌ها)") }
-                        )
+                        StudioTooltip("ویرایش سکانس‌ها، زیرنویس و صدا روی محور زمان") {
+                            FilterChip(
+                                selected = timelineMode,
+                                onClick = { timelineMode = true },
+                                label = { Text("نمای تایم‌لاین") }
+                            )
+                        }
+                        StudioTooltip("تنظیمات AI، ۱۲ تم رنگی، ۵۶ قالب و زمان‌بندی اینستاگرام") {
+                            FilterChip(
+                                selected = !timelineMode,
+                                onClick = { timelineMode = false },
+                                label = { Text("نمای کلاسیک (تب‌ها)") }
+                            )
+                        }
                     }
                     if (timelineMode) {
                         MotionTimelineStudioPanel(
@@ -500,7 +553,11 @@ fun MotionStudioScreen(
                             voiceProfiles = voiceProfiles,
                             playTimeSec = playTimeSec,
                             isPlaying = isPlaying,
+                            isMuted = isMuted,
+                            onToggleMute = { isMuted = !isMuted },
                             selectedSceneIdx = selectedSceneIdx,
+                            audioRefreshTick = audioRefreshTick,
+                            onAudioUpdated = { audioRefreshTick++ },
                             isExporting = exportJob != null,
                             exportProgress = exportProgress,
                             exportMsg = exportMsg,
@@ -510,7 +567,7 @@ fun MotionStudioScreen(
                             onShareExported = shareMotionExported,
                             onSelectScene = { selectedSceneIdx = it },
                             onTogglePlay = { isPlaying = !isPlaying },
-                            onSeek = { playTimeSec = it },
+                            onSeek = { playTimeSec = it; seekNonce++ },
                             onUpdateProject = persistProject,
                             onOpenClassicTab = { tabIdx ->
                                 editorTab = tabIdx
@@ -529,22 +586,28 @@ fun MotionStudioScreen(
                             selectedSceneIdx = selectedSceneIdx,
                             onSelectScene = { selectedSceneIdx = it },
                             onSelectProject = {
-                                activeProjectId = it.id
+                                onSelectProject(it)
                                 selectedSceneIdx = 0
                                 playTimeSec = 0f
+                                seekNonce++
                             },
                             onCreateBlankProject = {
                                 val fresh = SampleMotionProjects.createEmptyManualProject("پروژه موشن ${projects.size + 1}")
-                                projects = motionStorage.upsertProject(fresh)
-                                activeProjectId = fresh.id
+                                onProjectsChanged(motionStorage.upsertProject(fresh))
+                                onSelectProject(fresh)
                                 selectedSceneIdx = 0
+                                playTimeSec = 0f
+                                seekNonce++
                             },
                             onDeleteProject = { id ->
-                                projects = motionStorage.deleteProject(id)
-                                activeProjectId = projects.first().id
+                                val next = motionStorage.deleteProject(id)
+                                onProjectsChanged(next)
+                                onSelectProject(next.first())
                                 selectedSceneIdx = 0
+                                playTimeSec = 0f
                             },
                             onUpdateProject = persistProject,
+                            onAudioUpdated = { audioRefreshTick++ },
                             settings = settings,
                             motionStorage = motionStorage,
                             aiGenerator = aiGenerator,
@@ -581,11 +644,13 @@ private fun MotionPreviewColumn(
     overlayImageCache: Map<String, Bitmap>,
     playTimeSec: Float,
     isPlaying: Boolean,
+    isMuted: Boolean,
     isExporting: Boolean,
     exportProgress: Float,
     exportMsg: String?,
     lastExportedFile: File?,
     onTogglePlay: () -> Unit,
+    onToggleMute: () -> Unit,
     onRestart: () -> Unit,
     onSeek: (Float) -> Unit,
     onToggleRatio: (AspectRatio) -> Unit,
@@ -657,11 +722,27 @@ private fun MotionPreviewColumn(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconButton(onClick = onTogglePlay) {
+                StudioTooltipIconButton(
+                    tooltipFa = if (isPlaying) "توقف پخش پیش‌نمایش" else "پخش زنده پیش‌نمایش با صدا و موسیقی",
+                    onClick = onTogglePlay
+                ) {
                     Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "پخش/توقف")
                 }
-                IconButton(onClick = onRestart) {
+                StudioTooltipIconButton(
+                    tooltipFa = "بازگشت به ابتدای تایم‌لاین",
+                    onClick = onRestart
+                ) {
                     Icon(Icons.Rounded.Replay, contentDescription = "از ابتدا")
+                }
+                StudioTooltipIconButton(
+                    tooltipFa = if (isMuted) "وصل صدای پیش‌نمایش" else "قطع موقت صدای پیش‌نمایش",
+                    onClick = onToggleMute
+                ) {
+                    Icon(
+                        if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                        contentDescription = "کنترل صدا",
+                        tint = if (isMuted) Color(0xFFF87171) else Color(0xFF34D399)
+                    )
                 }
             }
             Text(
@@ -715,6 +796,7 @@ private fun MotionEditorColumn(
     onCreateBlankProject: () -> Unit,
     onDeleteProject: (String) -> Unit,
     onUpdateProject: (MotionProject) -> Unit,
+    onAudioUpdated: () -> Unit = {},
     settings: AppSettings,
     motionStorage: MotionStorage,
     aiGenerator: MotionAiGenerator,
@@ -784,6 +866,7 @@ private fun MotionEditorColumn(
                     audioPlayer = audioPlayer,
                     onSelectScene = onSelectScene,
                     onUpdateProject = onUpdateProject,
+                    onAudioUpdated = onAudioUpdated,
                     onShowMessage = onShowMessage
                 )
                 3 -> MotionCtaAndScheduleTab(
@@ -1038,6 +1121,7 @@ private fun MotionScenesAndTemplatesTab(
     audioPlayer: PreviewAudioPlayer,
     onSelectScene: (Int) -> Unit,
     onUpdateProject: (MotionProject) -> Unit,
+    onAudioUpdated: () -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -1075,6 +1159,7 @@ private fun MotionScenesAndTemplatesTab(
                 val list = project.scenes.toMutableList()
                 list[safeIdx] = scene.copy(audioFileName = outWav.name, durationSec = dur.coerceIn(2.5f, 20f))
                 onUpdateProject(project.copy(scenes = list))
+                onAudioUpdated()
                 onShowMessage("فایل صوتی برای سکانس تنظیم شد ✅")
             }.onFailure { onShowMessage("خطا در تبدیل فایل صوتی") }
         }
@@ -1264,6 +1349,7 @@ private fun MotionScenesAndTemplatesTab(
                         val list = project.scenes.toMutableList()
                         list[safeIdx] = scene.copy(audioFileName = sceneWav.name)
                         onUpdateProject(project.copy(scenes = list))
+                        onAudioUpdated()
                         onShowMessage("ضبط صدا ذخیره شد ✅")
                     } else {
                         val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -1353,6 +1439,7 @@ private fun MotionScenesAndTemplatesTab(
                                 val list = project.scenes.toMutableList()
                                 list[safeIdx] = scene.copy(audioFileName = sceneWav.name, durationSec = (dur + 0.4f).coerceIn(3f, 20f))
                                 onUpdateProject(project.copy(scenes = list))
+                                onAudioUpdated()
                                 onShowMessage("صدای سکانس آماده شد (${"%.1f".format(dur)}s) ✅")
                             }.onFailure { err ->
                                 onShowMessage(err.localizedMessage ?: "خطا در تولید صدا")

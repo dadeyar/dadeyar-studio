@@ -54,7 +54,7 @@ enum class AspectRatio(val labelFa: String, val width: Int, val height: Int, val
 
 @Serializable
 enum class ProjectType(val titleFa: String, val subtitleFa: String) {
-    COMMERCIAL_AD("ویدئوی تبلیغاتی محصول", "ویزارد گام‌به‌گام + Google Flow + صداگذاری فارسی"),
+    COMMERCIAL_AD("ویدئوی تبلیغاتی محصول", "تایم‌لاین یکپارچه تبلیغات + ۲۰ قالب آماده + صداگذاری فارسی"),
     MOTION_GRAPHICS("موشن‌گرافیک هوشمند", "۵۶ قالب انیمیشن + زیرنویس + رندر مستقیم ۶۰ فریم")
 }
 
@@ -358,6 +358,7 @@ data class AppSettings(
     val aiSttModelName: String = "",
     val aiTtsModelName: String = "",
     val aiTtsMode: AiTtsMode = AiTtsMode.AUTO,
+    val syncMainAiToRelay: Boolean = false,
     val useGatewayRelay: Boolean = false,
     val relayBaseUrl: String = "",
     val relayApiKey: String = "",

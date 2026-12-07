@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
@@ -57,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -99,6 +102,9 @@ fun StudioTimelineBoard(
     sceneCount: Int,
     canSplitSelected: Boolean,
     canDeleteSelected: Boolean,
+    timelineKey: String = "",
+    isMuted: Boolean = false,
+    onToggleMute: (() -> Unit)? = null,
     blockThumbnails: Map<String, Bitmap> = emptyMap(),
     onSelectBlock: (TimelineClipBlock) -> Unit,
     onTogglePlay: () -> Unit,
@@ -113,8 +119,8 @@ fun StudioTimelineBoard(
     onClickBgmTrack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var zoomDpPerSec by remember { mutableFloatStateOf(24f) }
-    var multiTrackMode by remember { mutableStateOf(true) }
+    var zoomDpPerSec by remember(timelineKey) { mutableFloatStateOf(24f) }
+    var multiTrackMode by remember(timelineKey) { mutableStateOf(true) }
     var showTransitionDialog by remember { mutableStateOf(false) }
 
     val selectedBlock = snapshot.blocks.firstOrNull { it.id == selectedBlockId }
@@ -122,7 +128,10 @@ fun StudioTimelineBoard(
     val selSceneIdx = selectedBlock?.sceneIndex ?: -1
     val isSceneSelected = selectedBlock?.kind == TimelineBlockKind.SCENE_CLIP && selSceneIdx >= 0
 
-    val horizontalScroll = rememberScrollState()
+    val horizontalScroll = remember(timelineKey) { androidx.compose.foundation.ScrollState(0) }
+    LaunchedEffect(timelineKey) {
+        horizontalScroll.scrollTo(0)
+    }
     val density = LocalDensity.current
 
     val totalTrackWidthDp = remember(snapshot, zoomDpPerSec) {
@@ -165,28 +174,47 @@ fun StudioTimelineBoard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    FilledTonalButton(onClick = onTogglePlay) {
-                        Icon(
-                            if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "پخش/توقف",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (isPlaying) "توقف" else "پخش")
+                    StudioTooltip(if (isPlaying) "توقف پخش پیش‌نمایش (تصویر، صدا و موزیک)" else "شروع پخش پیش‌نمایش هم‌زمان با صدا و موسیقی") {
+                        FilledTonalButton(onClick = onTogglePlay) {
+                            Icon(
+                                if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = "پخش/توقف",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (isPlaying) "توقف" else "پخش")
+                        }
                     }
-                    IconButton(onClick = { onSeek(0f) }) {
+                    StudioTooltipIconButton(
+                        tooltipFa = "بازگشت Playhead به ابتدای تایم‌لاین (ثانیه صفر)",
+                        onClick = { onSeek(0f) }
+                    ) {
                         Icon(Icons.Rounded.Replay, contentDescription = "ابتدا")
+                    }
+                    if (onToggleMute != null) {
+                        StudioTooltipIconButton(
+                            tooltipFa = if (isMuted) "وصل صدای پیش‌نمایش (گوینده + موسیقی)" else "قطع صدای پیش‌نمایش",
+                            onClick = onToggleMute
+                        ) {
+                            Icon(
+                                if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                contentDescription = "صدا",
+                                tint = if (isMuted) Color(0xFFF87171) else Color(0xFF34D399)
+                            )
+                        }
                     }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = Color(0xFF111C30)
                     ) {
-                        Text(
-                            text = "${formatSec(playTimeSec)} / ${formatSec(snapshot.totalDurationSec)}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color(0xFF38BDF8),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = "${formatSec(playTimeSec)} / ${formatSec(snapshot.totalDurationSec)}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFF38BDF8),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
 
@@ -194,25 +222,35 @@ fun StudioTimelineBoard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    IconButton(onClick = { zoomDpPerSec = (zoomDpPerSec - 6f).coerceIn(12f, 56f) }) {
+                    StudioTooltipIconButton(
+                        tooltipFa = "کوچک‌نمایی تایم‌لاین برای دیدن کل پروژه",
+                        onClick = { zoomDpPerSec = (zoomDpPerSec - 6f).coerceIn(12f, 56f) }
+                    ) {
                         Icon(Icons.Rounded.ZoomOut, contentDescription = "کوچک‌نمایی")
                     }
                     Text("${zoomDpPerSec.toInt()}x", style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
-                    IconButton(onClick = { zoomDpPerSec = (zoomDpPerSec + 6f).coerceIn(12f, 56f) }) {
+                    StudioTooltipIconButton(
+                        tooltipFa = "بزرگ‌نمایی تایم‌لاین برای برش و تنظیم دقیق‌تر",
+                        onClick = { zoomDpPerSec = (zoomDpPerSec + 6f).coerceIn(12f, 56f) }
+                    ) {
                         Icon(Icons.Rounded.ZoomIn, contentDescription = "بزرگ‌نمایی")
                     }
                     Spacer(Modifier.width(4.dp))
-                    FilterChip(
-                        selected = !multiTrackMode,
-                        onClick = { multiTrackMode = false },
-                        label = { Text("نمای ساده") }
-                    )
-                    FilterChip(
-                        selected = multiTrackMode,
-                        onClick = { multiTrackMode = true },
-                        leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                        label = { Text("چندلایه") }
-                    )
+                    StudioTooltip("نمایش فشرده فقط ردیف اصلی سکانس‌ها") {
+                        FilterChip(
+                            selected = !multiTrackMode,
+                            onClick = { multiTrackMode = false },
+                            label = { Text("نمای ساده") }
+                        )
+                    }
+                    StudioTooltip("نمایش هم‌تراز هر ۴ لایه: ویدئو، صدا، زیرنویس و موسیقی") {
+                        FilterChip(
+                            selected = multiTrackMode,
+                            onClick = { multiTrackMode = true },
+                            leadingIcon = { Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                            label = { Text("چندلایه") }
+                        )
+                    }
                     HelpInfoButton(HelpTopic.TIMELINE_BEGINNER)
                 }
             }
@@ -363,21 +401,23 @@ fun StudioTimelineBoard(
                                                     .height(76.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Surface(
-                                                    modifier = Modifier
-                                                        .size(24.dp)
-                                                        .clickable { showTransitionDialog = true },
-                                                    shape = CircleShape,
-                                                    color = Color(0xFF1E293B),
-                                                    border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.6f))
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Icon(
-                                                            Icons.Rounded.SwapHoriz,
-                                                            contentDescription = "تغییر افکت بین سکانس",
-                                                            tint = Color(0xFF38BDF8),
-                                                            modifier = Modifier.size(14.dp)
-                                                        )
+                                                StudioTooltip("تغییر افکت سینمایی بین سکانس‌ها") {
+                                                    Surface(
+                                                        modifier = Modifier
+                                                            .size(24.dp)
+                                                            .clickable { showTransitionDialog = true },
+                                                        shape = CircleShape,
+                                                        color = Color(0xFF1E293B),
+                                                        border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.6f))
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Icon(
+                                                                Icons.Rounded.SwapHoriz,
+                                                                contentDescription = "تغییر افکت بین سکانس",
+                                                                tint = Color(0xFF38BDF8),
+                                                                modifier = Modifier.size(14.dp)
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
@@ -385,23 +425,25 @@ fun StudioTimelineBoard(
                                     }
 
                                     Spacer(Modifier.width(8.dp))
-                                    Surface(
-                                        modifier = Modifier
-                                            .width(78.dp)
-                                            .height(64.dp)
-                                            .clickable(onClick = onAddScene),
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = Color(0xFF0F2740),
-                                        border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.7f))
-                                    ) {
-                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                            Column(
-                                                modifier = Modifier.fillMaxSize(),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.Center
-                                            ) {
-                                                Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFF38BDF8))
-                                                Text("سکانس", fontSize = 11.sp, color = Color(0xFF38BDF8))
+                                    StudioTooltip("افزودن یک شات یا سکانس جدید به انتهای تایم‌لاین") {
+                                        Surface(
+                                            modifier = Modifier
+                                                .width(78.dp)
+                                                .height(64.dp)
+                                                .clickable(onClick = onAddScene),
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = Color(0xFF0F2740),
+                                            border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.7f))
+                                        ) {
+                                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Center
+                                                ) {
+                                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFF38BDF8))
+                                                    Text("سکانس", fontSize = 11.sp, color = Color(0xFF38BDF8))
+                                                }
                                             }
                                         }
                                     }
@@ -529,55 +571,67 @@ fun StudioTimelineBoard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                OutlinedButton(
-                    enabled = isSceneSelected && selSceneIdx > 0,
-                    onClick = onMoveSelectedBackward
-                ) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("جلوتر")
+                StudioTooltip("انتقال سکانس انتخاب‌شده یک مرحله به جلوتر") {
+                    OutlinedButton(
+                        enabled = isSceneSelected && selSceneIdx > 0,
+                        onClick = onMoveSelectedBackward
+                    ) {
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("جلوتر")
+                    }
                 }
 
-                OutlinedButton(
-                    enabled = isSceneSelected && selSceneIdx in 0 until (sceneCount - 1),
-                    onClick = onMoveSelectedForward
-                ) {
-                    Text("عقب‌تر")
-                    Spacer(Modifier.width(4.dp))
-                    Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+                StudioTooltip("انتقال سکانس انتخاب‌شده یک مرحله به عقب‌تر") {
+                    OutlinedButton(
+                        enabled = isSceneSelected && selSceneIdx in 0 until (sceneCount - 1),
+                        onClick = onMoveSelectedForward
+                    ) {
+                        Text("عقب‌تر")
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
                 }
 
-                OutlinedButton(
-                    enabled = isSceneSelected && canSplitSelected,
-                    onClick = onSplitSelected
-                ) {
-                    Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("تقسیم سکانس")
+                StudioTooltip("تقسیم سکانس انتخاب‌شده به دو بخش مجزا با حفظ زمان‌بندی") {
+                    OutlinedButton(
+                        enabled = isSceneSelected && canSplitSelected,
+                        onClick = onSplitSelected
+                    ) {
+                        Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("تقسیم سکانس")
+                    }
                 }
 
-                OutlinedButton(
-                    enabled = isSceneSelected,
-                    onClick = onDuplicateSelected
-                ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("تکثیر")
+                StudioTooltip("ساخت یک کپی دقیق از سکانس انتخاب‌شده در ادامه آن") {
+                    OutlinedButton(
+                        enabled = isSceneSelected,
+                        onClick = onDuplicateSelected
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("تکثیر")
+                    }
                 }
 
-                OutlinedButton(onClick = { showTransitionDialog = true }) {
-                    Icon(Icons.Rounded.AutoAwesomeMotion, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("ترنزیشن: ${snapshot.transitionStyle.titleFa}")
+                StudioTooltip("انتخاب افکت سینمایی تغییر صحنه بین کلیپ‌ها") {
+                    OutlinedButton(onClick = { showTransitionDialog = true }) {
+                        Icon(Icons.Rounded.AutoAwesomeMotion, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("ترنزیشن: ${snapshot.transitionStyle.titleFa}")
+                    }
                 }
 
-                OutlinedButton(
-                    enabled = isSceneSelected && canDeleteSelected,
-                    onClick = onDeleteSelected
-                ) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("حذف سکانس", color = MaterialTheme.colorScheme.error)
+                StudioTooltip("حذف سکانس انتخاب‌شده از تایم‌لاین") {
+                    OutlinedButton(
+                        enabled = isSceneSelected && canDeleteSelected,
+                        onClick = onDeleteSelected
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("حذف سکانس", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }
@@ -603,13 +657,25 @@ private fun TrackHeaderPill(emoji: String, label: String, heightDp: Int, color: 
         color = color.copy(alpha = 0.12f),
         border = BorderStroke(1.dp, color.copy(alpha = 0.35f))
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(emoji, fontSize = 12.sp)
-            Text(label, fontSize = 10.sp, color = color, maxLines = 1)
+        if (heightDp <= 42) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(emoji, fontSize = 11.sp)
+                Spacer(Modifier.width(3.dp))
+                Text(label, fontSize = 10.sp, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(emoji, fontSize = 12.sp)
+                Text(label, fontSize = 10.sp, color = color, maxLines = 1)
+            }
         }
     }
 }

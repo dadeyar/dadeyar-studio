@@ -11,6 +11,7 @@ import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.GradioSseParser
 import com.dadeyar.studio.network.HuggingFaceSpaceResolver
+import com.dadeyar.studio.network.MultiSourceVideoGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -166,5 +167,54 @@ class V15FixesAndEnginesTests {
             )
         )
         assertFalse(AiProviderService.isBinaryUnsupportedError("timeout connecting to server"))
+    }
+
+    @Test
+    fun ltxVideoPayloadUsesEmptyStringsNotNullForFilepathsAndSseNullErrorIsHumanReadable() {
+        val textPayload = MultiSourceVideoGenerator.buildLtxVideoPayload(
+            promptEn = "Luxury perfume commercial of عطر جدید",
+            uploadedRefPath = null,
+            width = 512,
+            height = 704
+        )
+        assertTrue(textPayload.contains("\"text-to-video\""))
+        assertTrue(textPayload.contains("\"\", \"\", 704, 512"))
+        assertFalse(textPayload.contains(", null,"))
+        assertFalse(textPayload.contains("عطر"))
+
+        val payload14 = MultiSourceVideoGenerator.buildLtxVideoPayload(
+            promptEn = "Luxury perfume commercial",
+            uploadedRefPath = null,
+            width = 512,
+            height = 704,
+            paramCount = 14
+        )
+        assertTrue(payload14.endsWith("false]}"))
+
+        val imgPayload = MultiSourceVideoGenerator.buildLtxVideoPayload(
+            promptEn = "Perfume splash",
+            uploadedRefPath = "/tmp/gradio/ref.jpg",
+            width = 512,
+            height = 704
+        )
+        assertTrue(imgPayload.contains("\"image-to-video\""))
+        assertTrue(imgPayload.contains("gradio.FileData"))
+        assertTrue(imgPayload.contains("/tmp/gradio/ref.jpg"))
+        assertFalse(imgPayload.contains(", null,"))
+
+        val sseNullErr = GradioSseParser.parseGradioSse(
+            "event: error\ndata: null\n",
+            "https://lightricks-ltx-video-distilled.hf.space"
+        )
+        assertTrue(sseNullErr.errorMessage != null)
+        assertFalse(sseNullErr.errorMessage!!.contains("null", ignoreCase = true))
+
+        val sseJsonNullErr = GradioSseParser.parseGradioSse(
+            "event: error\ndata: {\"error\": null}\n",
+            "https://virwirl-ltx-2-5-pixel-video-upscaler.hf.space"
+        )
+        assertTrue(sseJsonNullErr.errorMessage != null)
+        assertFalse(sseJsonNullErr.errorMessage!!.contains("null", ignoreCase = true))
+        assertFalse(sseJsonNullErr.errorMessage!!.contains("{"))
     }
 }

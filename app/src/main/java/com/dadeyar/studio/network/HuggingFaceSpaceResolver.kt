@@ -1,9 +1,11 @@
 package com.dadeyar.studio.network
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -38,9 +40,31 @@ class HuggingFaceSpaceResolver {
         preferredUrl: String,
         fallbackUrls: List<String>,
         preferredEndpoints: List<String>,
-        relayConfig: GatewayRelayConfig? = null
-    ): Result<ResolvedSpace> = withContext(Dispatchers.IO) {
+        relayConfig: GatewayRelayConfig? = null,
+        strictEndpointMatch: Boolean = false
+    ): Result<ResolvedSpace> {
+        return resolveCandidateSpaces(
+            searchQuery = searchQuery,
+            preferredUrl = preferredUrl,
+            fallbackUrls = fallbackUrls,
+            preferredEndpoints = preferredEndpoints,
+            relayConfig = relayConfig,
+            maxCandidates = 1,
+            strictEndpointMatch = strictEndpointMatch
+        ).map { it.first() }
+    }
+
+    suspend fun resolveCandidateSpaces(
+        searchQuery: String,
+        preferredUrl: String,
+        fallbackUrls: List<String>,
+        preferredEndpoints: List<String>,
+        relayConfig: GatewayRelayConfig? = null,
+        maxCandidates: Int = 4,
+        strictEndpointMatch: Boolean = false
+    ): Result<List<ResolvedSpace>> = withContext(Dispatchers.IO) {
         val checked = LinkedHashSet<String>()
+        val results = mutableListOf<ResolvedSpace>()
         val staticCandidates = (listOf(preferredUrl) + fallbackUrls)
             .mapNotNull { normalizeBaseUrl(it) }
             .map { relayConfig?.rewriteHfSpaceUrl(it) ?: it }
@@ -48,7 +72,10 @@ class HuggingFaceSpaceResolver {
 
         for (candidate in staticCandidates) {
             if (!checked.add(candidate)) continue
-            probeSpace(candidate, preferredEndpoints, relayConfig)?.let { return@withContext Result.success(it) }
+            probeSpace(candidate, preferredEndpoints, relayConfig, strictEndpointMatch)?.let {
+                results.add(it)
+                if (results.size >= maxCandidates) return@withContext Result.success(results)
+            }
         }
 
         // Dynamic auto-discovery via HuggingFace Spaces search API (or Gateway Relay)
@@ -57,7 +84,14 @@ class HuggingFaceSpaceResolver {
             .map { relayConfig?.rewriteHfSpaceUrl(it) ?: it }
         for (candidate in discovered) {
             if (!checked.add(candidate)) continue
-            probeSpace(candidate, preferredEndpoints, relayConfig)?.let { return@withContext Result.success(it) }
+            probeSpace(candidate, preferredEndpoints, relayConfig, strictEndpointMatch)?.let {
+                results.add(it)
+                if (results.size >= maxCandidates) return@withContext Result.success(results)
+            }
+        }
+
+        if (results.isNotEmpty()) {
+            return@withContext Result.success(results)
         }
 
         val hint = if (relayConfig?.isActive == true) {
@@ -84,7 +118,8 @@ class HuggingFaceSpaceResolver {
     private fun probeSpace(
         baseUrl: String,
         preferredEndpoints: List<String>,
-        relayConfig: GatewayRelayConfig?
+        relayConfig: GatewayRelayConfig?,
+        strictEndpointMatch: Boolean = false
     ): ResolvedSpace? {
         val infoUrls = listOf("$baseUrl/gradio_api/info", "$baseUrl/info")
         for (url in infoUrls) {
@@ -92,16 +127,26 @@ class HuggingFaceSpaceResolver {
             relayConfig?.applyAuthIfNeeded(reqBuilder, url)
             val body = runCatching {
                 client.newCall(reqBuilder.build()).execute().use { resp ->
-                    if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+                    val s = if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+                    if (!resp.isSuccessful) Log.d("HFResolver", "Probe $url -> HTTP ${resp.code}")
+                    s
                 }
             }.getOrDefault("")
             if (body.isBlank()) continue
 
             val endpoints = parseGradioNamedEndpoints(body)
             if (endpoints.isEmpty()) continue
-            val chosen = preferredEndpoints.firstOrNull { pref -> endpoints.any { it.equals(pref, ignoreCase = true) } }
-                ?: endpoints.first()
+            val matched = preferredEndpoints.firstOrNull { pref -> endpoints.any { it.equals(pref, ignoreCase = true) } }
+            val chosen = when {
+                matched != null -> matched
+                strictEndpointMatch && preferredEndpoints.isNotEmpty() -> {
+                    Log.d("HFResolver", "Skipping $baseUrl (no matching endpoint in $endpoints)")
+                    return null
+                }
+                else -> endpoints.first()
+            }
             val paramCount = countEndpointParameters(body, chosen)
+            Log.d("HFResolver", "Probed $url -> endpoints=$endpoints chosen=$chosen params=$paramCount")
             return ResolvedSpace(baseUrl = baseUrl, apiName = chosen, parameterCount = paramCount)
         }
         return null
@@ -261,21 +306,32 @@ object GradioSseParser {
     }
 
     private fun formatGradioErrorMessage(rawData: String): String {
-        val parsedMsg = runCatching {
-            val el = json.parseToJsonElement(rawData)
-            when (el) {
-                is JsonPrimitive -> el.contentOrNull
-                is JsonObject -> (el["message"] as? JsonPrimitive)?.contentOrNull
-                    ?: (el["error"] as? JsonPrimitive)?.contentOrNull
-                    ?: (el["detail"] as? JsonPrimitive)?.contentOrNull
-                else -> null
+        val raw = rawData.trim()
+        val parsedElem = runCatching { json.parseToJsonElement(raw) }.getOrNull()
+        val parsedMsg = when (parsedElem) {
+            is JsonPrimitive -> if (parsedElem.isString) parsedElem.contentOrNull else null
+            is JsonObject -> (parsedElem["message"] as? JsonPrimitive)?.contentOrNull
+                ?: (parsedElem["error"] as? JsonPrimitive)?.contentOrNull
+                ?: (parsedElem["detail"] as? JsonPrimitive)?.contentOrNull
+            else -> null
+        }
+        val isJsonNullErrorObject = parsedElem is JsonObject && parsedMsg.isNullOrBlank() && (
+            parsedElem.containsKey("error") || parsedElem.containsKey("message") || parsedElem.containsKey("detail")
+        )
+        val msg = parsedMsg?.trim().orEmpty().ifBlank {
+            if (raw.equals("null", ignoreCase = true) || raw.isBlank() || parsedElem is JsonNull || isJsonNullErrorObject) {
+                ""
+            } else {
+                raw
             }
-        }.getOrNull()
-        val msg = (parsedMsg ?: rawData).trim().ifBlank { "سرور HuggingFace خطا برگرداند" }
-        return if (msg.contains("GPU", ignoreCase = true) && (msg.contains("quota", ignoreCase = true) || msg.contains("exceed", ignoreCase = true) || msg.contains("limit", ignoreCase = true))) {
-            "سهمیه موقت GPU رایگان HuggingFace برای این سرور پر شده است؛ لطفاً کمی بعد دوباره تلاش کنید یا از روش آفلاین / Colab استفاده کنید."
-        } else {
-            "پاسخ خطا از سرور HuggingFace: ${msg.take(180)}"
+        }
+        return when {
+            msg.isBlank() ->
+                "سرور رایگان HuggingFace درخواست را رد کرد یا موقتاً شلوغ است؛ چند لحظه بعد دوباره تلاش کنید یا از روش آفلاین / Colab استفاده کنید."
+            msg.contains("GPU", ignoreCase = true) && (msg.contains("quota", ignoreCase = true) || msg.contains("exceed", ignoreCase = true) || msg.contains("limit", ignoreCase = true)) ->
+                "سهمیه موقت GPU رایگان HuggingFace برای این سرور پر شده است؛ لطفاً کمی بعد دوباره تلاش کنید یا از روش آفلاین / Colab استفاده کنید."
+            else ->
+                "پاسخ خطا از سرور HuggingFace: ${msg.take(180)}"
         }
     }
 }

@@ -66,6 +66,7 @@ import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.timeline.TimelineBlockKind
 import com.dadeyar.studio.timeline.TimelineLayoutEngine
 import com.dadeyar.studio.ui.components.StudioTimelineBoard
+import com.dadeyar.studio.ui.components.StudioTooltip
 import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
 import kotlinx.coroutines.launch
 import java.io.File
@@ -84,7 +85,11 @@ fun MotionTimelineStudioPanel(
     voiceProfiles: List<SavedVoiceProfile>,
     playTimeSec: Float,
     isPlaying: Boolean,
+    isMuted: Boolean = false,
+    onToggleMute: () -> Unit = {},
     selectedSceneIdx: Int,
+    audioRefreshTick: Int = 0,
+    onAudioUpdated: () -> Unit = {},
     isExporting: Boolean = false,
     exportProgress: Float = 0f,
     exportMsg: String? = null,
@@ -102,7 +107,6 @@ fun MotionTimelineStudioPanel(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    var audioRefreshTick by remember { mutableIntStateOf(0) }
     var selectedBlockId by remember(project.id) { mutableStateOf<String?>(null) }
     var showTemplatePicker by remember { mutableStateOf(false) }
     var showBgmDialog by remember { mutableStateOf(false) }
@@ -142,15 +146,19 @@ fun MotionTimelineStudioPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            OutlinedButton(onClick = { onOpenClassicTab(0) }) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("سناریوساز هوشمند AI / پروژه‌ها")
+            StudioTooltip("باز کردن سناریوساز هوشمند AI و تنظیمات کل پروژه موشن") {
+                OutlinedButton(onClick = { onOpenClassicTab(0) }) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("سناریوساز هوشمند AI / پروژه‌ها")
+                }
             }
-            OutlinedButton(onClick = { onOpenClassicTab(1) }) {
-                Icon(Icons.Rounded.ColorLens, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("تم: ${project.theme.titleFa}")
+            StudioTooltip("انتخاب از ۱۲ تم رنگی متنوع و افکت تغییر صحنه") {
+                OutlinedButton(onClick = { onOpenClassicTab(1) }) {
+                    Icon(Icons.Rounded.ColorLens, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("تم: ${project.theme.titleFa}")
+                }
             }
         }
 
@@ -162,6 +170,9 @@ fun MotionTimelineStudioPanel(
             sceneCount = project.scenes.size,
             canSplitSelected = selectedScene != null && selectedScene.durationSec >= 4.0f,
             canDeleteSelected = project.scenes.size > 1 && selectedScene != null,
+            timelineKey = project.id,
+            isMuted = isMuted,
+            onToggleMute = onToggleMute,
             onSelectBlock = { block ->
                 selectedBlockId = block.id
                 if (block.sceneIndex >= 0) onSelectScene(block.sceneIndex)
@@ -395,7 +406,7 @@ fun MotionTimelineStudioPanel(
                                                 durationSec = dur.coerceIn(2.5f, 15f)
                                             )
                                             onUpdateProject(project.copy(scenes = list))
-                                            audioRefreshTick++
+                                            onAudioUpdated()
                                             onShowMessage("صدای سکانس ساخته و روی لایه صدا تنظیم شد ✅")
                                         }.onFailure { err ->
                                             onShowMessage(err.localizedMessage ?: "خطا در تولید صدای سکانس")
@@ -474,10 +485,12 @@ fun MotionTimelineStudioPanel(
                     Text("لغو فوری رندر")
                 }
             } else {
-                Button(onClick = onStartExport, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.MovieCreation, contentDescription = null, tint = Color.Black)
-                    Spacer(Modifier.width(6.dp))
-                    Text("خروجی نهایی MP4 و ذخیره در گالری (${project.aspectRatio.width}×${project.aspectRatio.height})", color = Color.Black)
+                StudioTooltip("رندر ۶۰ فریم تایم‌لاین موشن‌گرافیک همراه با صوت، موسیقی و زیرنویس و ذخیره در گالری") {
+                    Button(onClick = onStartExport, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.MovieCreation, contentDescription = null, tint = Color.Black)
+                        Spacer(Modifier.width(6.dp))
+                        Text("خروجی نهایی MP4 و ذخیره در گالری (${project.aspectRatio.width}×${project.aspectRatio.height})", color = Color.Black)
+                    }
                 }
             }
             if (lastExportedFile != null && lastExportedFile.exists()) {

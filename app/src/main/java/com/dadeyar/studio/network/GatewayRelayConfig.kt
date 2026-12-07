@@ -4,8 +4,11 @@ import com.dadeyar.studio.data.AppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -74,6 +77,18 @@ data class GatewayRelayConfig(
         return builder
     }
 
+    /**
+     * Preserves the Gateway contract: `Authorization` authenticates only with Dadeyar Gateway
+     * and is never forwarded upstream; third-party tokens can be sent via `X-Upstream-Authorization`.
+     */
+    fun applyUpstreamAuth(builder: Request.Builder, upstreamBearerToken: String): Request.Builder {
+        val clean = upstreamBearerToken.trim()
+        if (clean.isNotBlank()) {
+            builder.header("X-Upstream-Authorization", "Bearer $clean")
+        }
+        return builder
+    }
+
     companion object {
         private val HF_SPACE_REGEX = Regex("""^https?://([a-zA-Z0-9-]+)\.hf\.space(?:/(.*))?$""", RegexOption.IGNORE_CASE)
         private val RELAY_HF_REGEX = Regex("""^https?://[^/]+/v1/relay/hf-space/([a-zA-Z0-9-]+)(?:/.*)?$""", RegexOption.IGNORE_CASE)
@@ -121,13 +136,46 @@ data class GatewayRelayConfig(
         }
 
         fun fromSettings(settings: AppSettings): GatewayRelayConfig {
-            val rawBase = settings.relayBaseUrl.trim().ifBlank { settings.aiCustomBaseUrl.trim() }
-            val key = settings.relayApiKey.trim().ifBlank { settings.aiApiKey.trim() }
+            val rawBase = if (settings.syncMainAiToRelay) {
+                settings.aiCustomBaseUrl.trim().ifBlank { settings.relayBaseUrl.trim() }
+            } else {
+                settings.relayBaseUrl.trim().ifBlank { settings.aiCustomBaseUrl.trim() }
+            }
+            val key = if (settings.syncMainAiToRelay) {
+                settings.aiApiKey.trim().ifBlank { settings.relayApiKey.trim() }
+            } else {
+                settings.relayApiKey.trim().ifBlank { settings.aiApiKey.trim() }
+            }
             return GatewayRelayConfig(
                 enabled = settings.useGatewayRelay,
                 gatewayRoot = extractGatewayRoot(rawBase),
                 apiKey = key
             )
+        }
+
+        fun parseCapabilitiesSummary(body: String, gatewayRoot: String): String {
+            val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+            val limits = obj?.get("limits") as? JsonObject
+            val maxMb = limits?.get("max_upload_bytes")?.jsonPrimitive?.longOrNull
+                ?.let { (it / (1024L * 1024L)).toString() }
+                ?: obj?.get("max_upload_mb")?.jsonPrimitive?.content
+                ?: obj?.get("maxUploadMb")?.jsonPrimitive?.content
+            val ttl = limits?.get("media_ttl_seconds")?.jsonPrimitive?.longOrNull
+                ?.let { (it / 3600L).toString() }
+                ?: obj?.get("media_ttl_hours")?.jsonPrimitive?.content
+                ?: obj?.get("ttlHours")?.jsonPrimitive?.content
+            val hfTokenConfigured = obj?.get("hf_token_configured")?.jsonPrimitive?.booleanOrNull
+
+            return buildString {
+                append("رله بدون فیلترشکن فعال است ✅ ($gatewayRoot)")
+                when (hfTokenConfigured) {
+                    true -> append(" • HF_TOKEN/ZeroGPU فعال ✅")
+                    false -> append(" • HF_TOKEN روی سرور تنظیم نشده ⚠️")
+                    null -> Unit
+                }
+                if (!maxMb.isNullOrBlank()) append(" • سقف آپلود: ${maxMb}MB")
+                if (!ttl.isNullOrBlank()) append(" • نگهداری فایل: ${ttl}h")
+            }
         }
 
         suspend fun checkCapabilities(config: GatewayRelayConfig): Result<String> = withContext(Dispatchers.IO) {
@@ -144,16 +192,7 @@ data class GatewayRelayConfig(
                     if (!resp.isSuccessful) {
                         error("رله گیت‌وی در دسترس نیست یا کلید نامعتبر است (HTTP ${resp.code}): ${body.take(120)}")
                     }
-                    val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
-                    val maxMb = obj?.get("max_upload_mb")?.jsonPrimitive?.content
-                        ?: obj?.get("maxUploadMb")?.jsonPrimitive?.content
-                    val ttl = obj?.get("media_ttl_hours")?.jsonPrimitive?.content
-                        ?: obj?.get("ttlHours")?.jsonPrimitive?.content
-                    buildString {
-                        append("رله بدون فیلترشکن فعال است ✅ (${config.gatewayRoot})")
-                        if (!maxMb.isNullOrBlank()) append(" • سقف آپلود: ${maxMb}MB")
-                        if (!ttl.isNullOrBlank()) append(" • نگهداری فایل: ${ttl}h")
-                    }
+                    parseCapabilitiesSummary(body, config.gatewayRoot)
                 }
             }
         }

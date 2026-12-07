@@ -27,7 +27,7 @@ class AiProviderService {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(210, TimeUnit.SECONDS)
+        .readTimeout(310, TimeUnit.SECONDS)
         .writeTimeout(90, TimeUnit.SECONDS)
         .build()
 
@@ -299,12 +299,10 @@ class AiProviderService {
         val resolved = resolver.resolveWorkingSpace(
             searchQuery = "openai-whisper",
             preferredUrl = settings.hfWhisperSpaceUrl,
-            fallbackUrls = listOf(
-                ApiChannelResolver.DEFAULT_HF_WHISPER_SPACE,
-                "https://sanchit-gandhi-whisper-jax.hf.space"
-            ),
+            fallbackUrls = listOf(ApiChannelResolver.DEFAULT_HF_WHISPER_SPACE),
             preferredEndpoints = listOf("/predict", "/transcribe"),
-            relayConfig = relay
+            relayConfig = relay,
+            strictEndpointMatch = true
         ).getOrElse { return@withContext Result.failure(it) }
 
         try {
@@ -791,13 +789,57 @@ class AiProviderService {
             return fallback ?: throw IllegalStateException("متن پیام در پاسخ خالی است.")
         }
 
-        private fun friendlyHttpError(code: Int, body: String): String = when (code) {
-            400 -> "درخواست نامعتبر بود یا مدل انتخابی از این ورودی پشتیبانی نمی‌کند."
-            401, 403 -> "کلید API نامعتبر است یا دسترسی به این مدل وجود ندارد."
-            404 -> "نام مدل یا آدرس سرور یافت نشد (404)."
-            429 -> "سهمیه API پر شده؛ لطفاً چند لحظه بعد دوباره تلاش کنید."
-            500, 503 -> "سرور هوش مصنوعی موقتاً در دسترس نیست ($code)."
-            else -> "خطای سرور ($code): ${body.take(140)}"
+        fun extractServerErrorDetail(body: String): String? {
+            val raw = body.trim()
+            if (raw.isBlank()) return null
+            val obj = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
+            val detailElem = obj["detail"]
+            val detailStr = when (detailElem) {
+                is JsonPrimitive -> detailElem.contentOrNull
+                is JsonObject -> (detailElem["message"] as? JsonPrimitive)?.contentOrNull
+                else -> null
+            }
+            val errElem = obj["error"]
+            val errStr = when (errElem) {
+                is JsonObject -> (errElem["message"] as? JsonPrimitive)?.contentOrNull
+                    ?: (errElem["detail"] as? JsonPrimitive)?.contentOrNull
+                is JsonPrimitive -> errElem.contentOrNull
+                else -> null
+            }
+            val topMsg = (obj["message"] as? JsonPrimitive)?.contentOrNull
+            return (detailStr ?: errStr ?: topMsg)?.trim()?.takeIf { it.isNotBlank() }?.take(160)
+        }
+
+        fun friendlyHttpError(code: Int, body: String): String {
+            val detail = extractServerErrorDetail(body)
+            return when (code) {
+                400 -> if (detail != null) {
+                    "درخواست نامعتبر بود یا مدل انتخابی از این ورودی پشتیبانی نمی‌کند: $detail"
+                } else {
+                    "درخواست نامعتبر بود یا مدل انتخابی از این ورودی پشتیبانی نمی‌کند."
+                }
+                401, 403 -> if (detail != null) {
+                    "کلید API نامعتبر است یا دسترسی به این مدل وجود ندارد: $detail"
+                } else {
+                    "کلید API نامعتبر است یا دسترسی به این مدل وجود ندارد."
+                }
+                404 -> if (detail != null) {
+                    "نام مدل یا آدرس سرور یافت نشد (404): $detail"
+                } else {
+                    "نام مدل یا آدرس سرور یافت نشد (404)."
+                }
+                429 -> if (detail != null) {
+                    "سهمیه یا محدودیت موقت API (429): $detail"
+                } else {
+                    "سهمیه API پر شده؛ لطفاً چند لحظه بعد دوباره تلاش کنید."
+                }
+                500, 502, 503 -> if (detail != null) {
+                    "سرور هوش مصنوعی موقتاً در دسترس نیست ($code): $detail"
+                } else {
+                    "سرور هوش مصنوعی موقتاً در دسترس نیست ($code)."
+                }
+                else -> "خطای سرور ($code): ${detail ?: body.take(140)}"
+            }
         }
 
         private fun jsonEscape(value: String): String =

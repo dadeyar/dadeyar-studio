@@ -58,8 +58,11 @@ import com.dadeyar.studio.data.CommercialAdTemplate
 import com.dadeyar.studio.data.CommercialAdTemplates
 import com.dadeyar.studio.data.ProjectType
 import com.dadeyar.studio.data.StudioProject
+import com.dadeyar.studio.motion.model.MotionProject
 import com.dadeyar.studio.security.LicenseDuration
 import com.dadeyar.studio.security.LicenseStatus
+import com.dadeyar.studio.ui.components.StudioTooltip
+import com.dadeyar.studio.ui.components.StudioTooltipIconButton
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,16 +72,49 @@ import java.util.Locale
 fun HomeScreen(
     settings: AppSettings,
     licenseStatus: LicenseStatus,
-    projects: List<StudioProject>,
+    commercialProjects: List<StudioProject>,
+    motionProjects: List<MotionProject>,
     onCreateProject: (name: String, clientName: String, type: ProjectType, ratio: AspectRatio) -> Unit,
     onCreateFromTemplate: (CommercialAdTemplate) -> Unit = {},
-    onOpenProject: (StudioProject) -> Unit,
-    onDeleteProject: (String) -> Unit,
+    onOpenCommercialProject: (StudioProject) -> Unit,
+    onOpenMotionProject: (MotionProject) -> Unit,
+    onDeleteCommercialProject: (String) -> Unit,
+    onDeleteMotionProject: (String) -> Unit,
     onGoSettings: () -> Unit,
     onGoTools: () -> Unit
 ) {
     var showCreateDialog by remember { mutableStateOf<ProjectType?>(null) }
     var showQuickHelp by remember { mutableStateOf(false) }
+
+    val totalProjectsCount = commercialProjects.size + motionProjects.size
+    val unifiedRecent = remember(commercialProjects, motionProjects) {
+        val commItems = commercialProjects.map { p ->
+            UnifiedRecentItem(
+                key = "comm_${p.id}",
+                title = p.name,
+                subtitle = buildString {
+                    if (p.clientName.isNotBlank()) append("مشتری: ${p.clientName}  •  ")
+                    append("🎬 ویدئو و تبلیغات  •  ${p.aspectRatio.labelFa}  •  ${p.scenes.size} شات")
+                },
+                updatedEpochMillis = p.updatedAtEpochSec * 1000L,
+                canDelete = true,
+                onOpen = { onOpenCommercialProject(p) },
+                onDelete = { onDeleteCommercialProject(p.id) }
+            )
+        }
+        val motItems = motionProjects.map { m ->
+            UnifiedRecentItem(
+                key = "mot_${m.id}",
+                title = m.title,
+                subtitle = "✨ موشن‌گرافیک  •  ${m.aspectRatio.labelFa}  •  ${m.scenes.size} سکانس",
+                updatedEpochMillis = m.updatedAtMillis,
+                canDelete = motionProjects.size > 1,
+                onOpen = { onOpenMotionProject(m) },
+                onDelete = { onDeleteMotionProject(m.id) }
+            )
+        }
+        (commItems + motItems).sortedByDescending { it.updatedEpochMillis }
+    }
 
     val licenseBadgeText = when (licenseStatus) {
         is LicenseStatus.Active -> if (licenseStatus.duration == LicenseDuration.LIFETIME) {
@@ -110,20 +146,24 @@ fun HomeScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { showQuickHelp = true }) {
-                        Text("راهنمای سریع ❓")
+                    StudioTooltip("باز کردن راهنمای گام‌به‌گام شروع سریع استودیو") {
+                        OutlinedButton(onClick = { showQuickHelp = true }) {
+                            Text("راهنمای سریع ❓")
+                        }
                     }
-                    AssistChip(
-                        onClick = onGoSettings,
-                        label = { Text(licenseBadgeText) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(18.dp))
-                        },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = Color(0xFF064E3B).copy(alpha = 0.4f),
-                            labelColor = Color(0xFF6EE7B7)
+                    StudioTooltip("مشاهده وضعیت لایسنس و ورود به تنظیمات") {
+                        AssistChip(
+                            onClick = onGoSettings,
+                            label = { Text(licenseBadgeText) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.Verified, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(18.dp))
+                            },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = Color(0xFF064E3B).copy(alpha = 0.4f),
+                                labelColor = Color(0xFF6EE7B7)
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -168,30 +208,36 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                QuickStartCard(
-                    title = "پروژه ویدئوی تبلیغاتی",
-                    subtitle = "ویزارد ۸ مرحله‌ای + Google Flow + صداگذاری فارسی (۹:۱۶ و ۱۶:۹)",
-                    icon = Icons.Rounded.MovieCreation,
-                    accent = Color(0xFF22D3EE),
-                    onClick = { showCreateDialog = ProjectType.COMMERCIAL_AD },
-                    modifier = Modifier.weight(1f, fill = false).width(340.dp)
-                )
-                QuickStartCard(
-                    title = "پروژه موشن‌گرافیک",
-                    subtitle = "۵۶ قالب انیمیشن فارسی + مدیای هر سکانس + خروجی ۶۰ فریم",
-                    icon = Icons.Rounded.AutoAwesome,
-                    accent = Color(0xFF818CF8),
-                    onClick = { showCreateDialog = ProjectType.MOTION_GRAPHICS },
-                    modifier = Modifier.weight(1f, fill = false).width(340.dp)
-                )
-                QuickStartCard(
-                    title = "استودیوهای مستقل و کتابخانه",
-                    subtitle = "دوبله Auto-Dub • کلون صدا • صدا به متن • کاراکتر و محیط",
-                    icon = Icons.Rounded.VideoLibrary,
-                    accent = Color(0xFF34D399),
-                    onClick = onGoTools,
-                    modifier = Modifier.weight(1f, fill = false).width(340.dp)
-                )
+                StudioTooltip("ساخت پروژه جدید و ورود مستقیم به تایم‌لاین یکپارچه استودیو تبلیغات") {
+                    QuickStartCard(
+                        title = "پروژه ویدئوی تبلیغاتی (استودیو)",
+                        subtitle = "تایم‌لاین یکپارچه + ۲۰ قالب آماده + Google Flow و ۴ روش بدون Flow + صداگذاری فارسی",
+                        icon = Icons.Rounded.MovieCreation,
+                        accent = Color(0xFF22D3EE),
+                        onClick = { showCreateDialog = ProjectType.COMMERCIAL_AD },
+                        modifier = Modifier.weight(1f, fill = false).width(340.dp)
+                    )
+                }
+                StudioTooltip("ساخت پروژه موشن‌گرافیک فارسی جدید با تایم‌لاین زنده ۶۰ فریم") {
+                    QuickStartCard(
+                        title = "پروژه موشن‌گرافیک (استودیو)",
+                        subtitle = "۵۶ قالب انیمیشن فارسی + ۱۲ تم رنگی + مدیای هر سکانس + خروجی ۶۰ فریم",
+                        icon = Icons.Rounded.AutoAwesome,
+                        accent = Color(0xFF818CF8),
+                        onClick = { showCreateDialog = ProjectType.MOTION_GRAPHICS },
+                        modifier = Modifier.weight(1f, fill = false).width(340.dp)
+                    )
+                }
+                StudioTooltip("ورود به ابزارهای تخصصی دوبله، کلون صدا، تبدیل گفتار به متن، کاراکتر و محیط") {
+                    QuickStartCard(
+                        title = "استودیوهای مستقل و کتابخانه",
+                        subtitle = "دوبله Auto-Dub • کلون صدا • صدا به متن • کاراکتر و محیط",
+                        icon = Icons.Rounded.VideoLibrary,
+                        accent = Color(0xFF34D399),
+                        onClick = onGoTools,
+                        modifier = Modifier.weight(1f, fill = false).width(340.dp)
+                    )
+                }
             }
         }
 
@@ -224,16 +270,18 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("پروژه‌های اخیر (${projects.size})", style = MaterialTheme.typography.titleLarge)
-                OutlinedButton(onClick = { showCreateDialog = ProjectType.COMMERCIAL_AD }) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("سفارش جدید")
+                Text("پروژه‌های اخیر ($totalProjectsCount)", style = MaterialTheme.typography.titleLarge)
+                StudioTooltip("ایجاد سفارش ویدئویی یا موشن‌گرافیک جدید با تایم‌لاین تازه") {
+                    OutlinedButton(onClick = { showCreateDialog = ProjectType.COMMERCIAL_AD }) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("سفارش جدید")
+                    }
                 }
             }
         }
 
-        if (projects.isEmpty()) {
+        if (unifiedRecent.isEmpty()) {
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
@@ -252,12 +300,8 @@ fun HomeScreen(
                 }
             }
         } else {
-            items(projects, key = { it.id }) { proj ->
-                ProjectRowCard(
-                    project = proj,
-                    onClick = { onOpenProject(proj) },
-                    onDelete = { onDeleteProject(proj.id) }
-                )
+            items(unifiedRecent, key = { it.key }) { item ->
+                UnifiedProjectRowCard(item = item)
             }
         }
     }
@@ -307,12 +351,18 @@ private fun QuickStartCard(
     }
 }
 
+private data class UnifiedRecentItem(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val updatedEpochMillis: Long,
+    val canDelete: Boolean,
+    val onOpen: () -> Unit,
+    val onDelete: () -> Unit
+)
+
 @Composable
-private fun ProjectRowCard(
-    project: StudioProject,
-    onClick: () -> Unit,
-    onDelete: () -> Unit
-) {
+private fun UnifiedProjectRowCard(item: UnifiedRecentItem) {
     val fmt = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault()) }
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -320,7 +370,7 @@ private fun ProjectRowCard(
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = item.onOpen)
     ) {
         Row(
             modifier = Modifier.padding(16.dp).fillMaxWidth(),
@@ -328,21 +378,22 @@ private fun ProjectRowCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(project.name, style = MaterialTheme.typography.titleMedium)
-                val clientTxt = if (project.clientName.isNotBlank()) "مشتری: ${project.clientName}  •  " else ""
+                Text(item.title, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "$clientTxt${project.projectType.titleFa}  •  ${project.aspectRatio.labelFa}  •  ${project.stage.titleFa}",
+                    item.subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "بروزرسانی: ${fmt.format(Date(project.updatedAtEpochSec * 1000L))}",
+                    "بروزرسانی: ${fmt.format(Date(item.updatedEpochMillis))}",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF64748B)
                 )
             }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error)
+            if (item.canDelete) {
+                StudioTooltipIconButton(tooltipFa = "حذف این پروژه", onClick = item.onDelete) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف", tint = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }
@@ -350,7 +401,7 @@ private fun ProjectRowCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CreateProjectDialog(
+fun CreateProjectDialog(
     initialType: ProjectType,
     defaultRatio: AspectRatio,
     onDismiss: () -> Unit,

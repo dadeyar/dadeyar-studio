@@ -625,7 +625,7 @@ object SampleMotionProjects {
             transitionStyle = SceneTransitionStyle.LIGHT_LEAK,
             bgmStyle = MotionBgmStyle.CALM_EDU,
             headerLabel = "داده‌یار استادیو",
-            voiceSource = MotionVoiceSource.MANUAL_MIC,
+            voiceSource = MotionVoiceSource.GEMINI_TTS,
             scenes = listOf(
                 MotionSceneItem(
                     orderIndex = 0,

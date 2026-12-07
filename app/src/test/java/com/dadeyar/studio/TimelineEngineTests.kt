@@ -13,6 +13,7 @@ import com.dadeyar.studio.motion.model.MotionSceneItem
 import com.dadeyar.studio.motion.model.SampleMotionProjects
 import com.dadeyar.studio.timeline.TimelineBlockKind
 import com.dadeyar.studio.timeline.TimelineLayoutEngine
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -146,5 +147,19 @@ class TimelineEngineTests {
 
         assertEquals(0f, TimelineLayoutEngine.computePlayheadOffsetDp(-5f, snapshot, zoom), 0.01f)
         assertEquals(snapshot.totalDurationSec, TimelineLayoutEngine.timeAtOffsetDp(99999f, snapshot, zoom), 0.01f)
+    }
+
+    @Test
+    fun emptyNewCommercialProjectProducesCleanEmptyTimelineAndLegacyJsonDecodesSafely() {
+        val fresh = StudioProject(name = "پروژه جدید تست", scenes = emptyList())
+        val emptySnapshot = TimelineLayoutEngine.fromCommercialProject(fresh, null)
+        assertTrue(emptySnapshot.blocks.isEmpty())
+        assertEquals(1.0f, emptySnapshot.totalDurationSec, 0.01f)
+
+        val legacyJson = """{"id":"legacy-1","name":"سفارش قدیمی","wizardStepIndex":6}"""
+        val decoded = Json { ignoreUnknownKeys = true }.decodeFromString<StudioProject>(legacyJson)
+        assertEquals("legacy-1", decoded.id)
+        assertEquals(6, decoded.wizardStepIndex)
+        assertTrue(decoded.scenes.isEmpty())
     }
 }

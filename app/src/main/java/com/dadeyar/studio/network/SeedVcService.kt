@@ -32,7 +32,7 @@ class SeedVcService(
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
+        .readTimeout(310, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
@@ -56,12 +56,10 @@ class SeedVcService(
         val resolvedRes = resolver.resolveWorkingSpace(
             searchQuery = "seed-vc",
             preferredUrl = preferredSpaceUrl,
-            fallbackUrls = listOf(
-                "https://plachta-seed-vc.hf.space",
-                "https://plachta-seed-vc-v2.hf.space"
-            ),
+            fallbackUrls = listOf("https://plachta-seed-vc.hf.space"),
             preferredEndpoints = listOf("/predict_1", "/predict", "/predict_v1", "/convert_voice"),
-            relayConfig = relayConfig
+            relayConfig = relayConfig,
+            strictEndpointMatch = true
         )
         val space = resolvedRes.getOrElse { err ->
             com.dadeyar.studio.quality.StudioQualityMonitor.reportError(

@@ -89,6 +89,7 @@ fun CommercialShotGeneratorDialog(
     character: CharacterPreset?,
     environment: EnvironmentPreset?,
     product: ProductAsset?,
+    initialSource: VideoGenSource = settings.defaultVideoGenSource,
     onDismiss: () -> Unit,
     onVideoGenerated: (mp4File: File, methodLabelFa: String) -> Unit,
     onSettingsAutoUpdated: (AppSettings) -> Unit
@@ -99,12 +100,18 @@ fun CommercialShotGeneratorDialog(
     val videoGen = remember { MultiSourceVideoGenerator() }
     var generatedVideoResult by remember { mutableStateOf<Pair<File, String>?>(null) }
 
-    var selectedSource by remember { mutableStateOf(settings.defaultVideoGenSource) }
+    var selectedSource by remember(initialSource) { mutableStateOf(initialSource) }
     var promptText by remember(scene.id) {
-        mutableStateOf(
-            scene.visualActionEn.ifBlank { scene.flowShotPromptEn }
-                .ifBlank { "Photorealistic luxury commercial shot of ${product?.name ?: project.name}, warm studio lighting, smooth camera push-in" }
-        )
+        val rawDefault = scene.visualActionEn.ifBlank { scene.flowShotPromptEn }
+            .ifBlank {
+                val safeSubject = (product?.name ?: project.name)
+                    .replace(Regex("[^\\x20-\\x7E]"), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                    .ifBlank { "the featured product" }
+                "Photorealistic luxury commercial shot of $safeSubject, warm studio lighting, smooth camera push-in"
+            }
+        mutableStateOf(MultiSourceVideoGenerator.sanitizeVideoPromptEn(rawDefault))
     }
     var durationSec by remember(scene.id) { mutableFloatStateOf(scene.durationSec.toFloat().coerceIn(3f, 10f)) }
 
@@ -477,6 +484,20 @@ fun CommercialShotGeneratorDialog(
                                         label = { Text("ساخت فوری آفلاین از عکس ⚡") }
                                     )
                                 }
+                                AssistChip(
+                                    onClick = {
+                                        selectedSource = VideoGenSource.OFFLINE_MOTION_TEMPLATE
+                                        launchGeneration(VideoGenSource.OFFLINE_MOTION_TEMPLATE)
+                                    },
+                                    label = { Text("ساخت فوری با قالب موشن ✨") }
+                                )
+                                AssistChip(
+                                    onClick = {
+                                        selectedSource = VideoGenSource.COLAB_KAGGLE_GPU
+                                        errorMsg = null
+                                    },
+                                    label = { Text("GPU رایگان Colab 🚀") }
+                                )
                                 if (selectedSource != VideoGenSource.HF_FREE_VIDEO_SPACE) {
                                     AssistChip(
                                         onClick = {
@@ -489,31 +510,31 @@ fun CommercialShotGeneratorDialog(
                             }
                         }
                     }
-                    generatedVideoResult?.let { (vidFile, badgeFa) ->
-                        if (vidFile.exists()) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFF062C22),
-                                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.65f))
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        "ویدئوی شات ساخته شد ($badgeFa) ✅ — پیش‌نمایش و زوم:",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Color(0xFF6EE7B7)
-                                    )
-                                    InlineVideoPreviewCard(
-                                        videoPath = vidFile.absolutePath,
-                                        titleFa = "پیش‌نمایش ${scene.title} ($badgeFa)",
-                                        onRegenerate = {
-                                            generatedVideoResult = null
-                                            launchGeneration(selectedSource)
-                                        },
-                                        onDelete = {
-                                            generatedVideoResult = null
-                                        }
-                                    )
-                                }
+                }
+                generatedVideoResult?.let { (vidFile, badgeFa) ->
+                    if (vidFile.exists()) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFF062C22),
+                            border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.65f))
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "ویدئوی شات ساخته شد ($badgeFa) ✅ — پیش‌نمایش و زوم:",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color(0xFF6EE7B7)
+                                )
+                                InlineVideoPreviewCard(
+                                    videoPath = vidFile.absolutePath,
+                                    titleFa = "پیش‌نمایش ${scene.title} ($badgeFa)",
+                                    onRegenerate = {
+                                        generatedVideoResult = null
+                                        launchGeneration(selectedSource)
+                                    },
+                                    onDelete = {
+                                        generatedVideoResult = null
+                                    }
+                                )
                             }
                         }
                     }

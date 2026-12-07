@@ -2,6 +2,7 @@ package com.dadeyar.studio.network
 
 import android.content.Context
 import android.util.Base64
+import android.util.Log
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.KenBurnsStyle
@@ -50,7 +51,7 @@ class MultiSourceVideoGenerator {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(240, TimeUnit.SECONDS)
+        .readTimeout(310, TimeUnit.SECONDS)
         .writeTimeout(90, TimeUnit.SECONDS)
         .build()
 
@@ -208,119 +209,97 @@ class MultiSourceVideoGenerator {
         val relay = GatewayRelayConfig.fromSettings(settings)
         val resolver = HuggingFaceSpaceResolver()
         val isImgToVideo = referenceImageFile != null && referenceImageFile.exists()
-        val resolved = resolver.resolveWorkingSpace(
+        val cleanPrompt = sanitizeVideoPromptEn(promptEn)
+        val preferredEndpoints = if (isImgToVideo) {
+            listOf("/image_to_video", "/generate_video", "/text_to_video", "/generate", "/predict")
+        } else {
+            listOf("/text_to_video", "/image_to_video", "/generate", "/predict")
+        }
+        val candidates = resolver.resolveCandidateSpaces(
             searchQuery = "ltx-video",
             preferredUrl = settings.hfVideoSpaceUrl,
             fallbackUrls = listOf(
                 ApiChannelResolver.DEFAULT_HF_VIDEO_SPACE,
-                "https://wan-ai-wan2-1.hf.space",
-                "https://wan-ai-wan-2-2.hf.space"
+                "https://deeprat-ltx-video-zerogpu-optimized.hf.space",
+                "https://upsampler-ltx-video.hf.space"
             ),
-            preferredEndpoints = if (isImgToVideo) {
-                listOf("/image_to_video", "/text_to_video", "/generate", "/predict")
-            } else {
-                listOf("/text_to_video", "/image_to_video", "/generate", "/predict")
-            },
-            relayConfig = relay
+            preferredEndpoints = preferredEndpoints,
+            relayConfig = relay,
+            maxCandidates = 4,
+            strictEndpointMatch = true
         ).getOrElse { return@withContext Result.failure(it) }
 
         var tempImg: File? = null
         try {
-            var uploadedRefPath: String? = null
             if (referenceImageFile != null && referenceImageFile.exists()) {
-                onProgress(0.20f, "فشرده‌سازی و آپلود تصویر مرجع...")
+                onProgress(0.20f, "فشرده‌سازی تصویر مرجع...")
                 tempImg = File(workDir, "hf_vid_ref_${System.currentTimeMillis()}.jpg")
                 OfflineShotGenerator.prepareCompressedReferenceJpeg(referenceImageFile, tempImg, maxEdgePx = 1024)
-                val upUrl = "${resolved.baseUrl}/gradio_api/upload"
-                val upBody = MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart("files", tempImg.name, tempImg.asRequestBody("image/jpeg".toMediaType()))
-                    .build()
-                val upReq = Request.Builder().url(upUrl).post(upBody)
-                relay.applyAuthIfNeeded(upReq, upUrl)
-                uploadedRefPath = client.newCall(upReq.build()).execute().use { resp ->
-                    val str = resp.body?.string().orEmpty()
-                    if (resp.isSuccessful) json.parseToJsonElement(str).jsonArray[0].jsonPrimitive.content else null
+            }
+
+            var lastError: Exception? = null
+            for ((idx, resolved) in candidates.withIndex()) {
+                val ep = resolved.apiName.trimStart('/')
+                if (tempImg == null && ep.equals("generate_video", ignoreCase = true)) {
+                    // upsampler-ltx-video /generate_video requires input_image
+                    continue
+                }
+                try {
+                    val result = executeHfSpaceCandidate(
+                        resolved = resolved,
+                        relayConfig = relay,
+                        cleanPrompt = cleanPrompt,
+                        ratio = ratio,
+                        tempImg = tempImg,
+                        outMp4File = outMp4File,
+                        label = "سرور ${idx + 1} از ${candidates.size}",
+                        onProgress = onProgress
+                    )
+                    return@withContext Result.success(result)
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    Log.w("VideoGenDiag", "Candidate ${idx + 1} (${resolved.baseUrl}) failed: ${e.message}")
+                    lastError = e
                 }
             }
 
-            onProgress(0.35f, "ارسال دستور ساخت ویدئو به GPU رایگان...")
-            val (w, h) = if (ratio == AspectRatio.PORTRAIT_9_16) 512 to 704 else 704 to 512
-            val ep = resolved.apiName.trimStart('/')
-            val imgArg = uploadedRefPath?.let { """{"path": ${jsonEscape(it)}, "meta": {"_type": "gradio.FileData"}}""" } ?: "null"
-            val payload = if (resolved.parameterCount >= 12) {
-                // Exact 13-parameter LTX-Video-Distilled signature:
-                // [prompt, negative_prompt, input_image_filepath, input_video_filepath, height_ui, width_ui, mode, duration_ui, ui_frames_to_use, seed_ui, randomize_seed, ui_guidance_scale, improve_texture_flag]
-                val modeStr = if (uploadedRefPath != null) "image-to-video" else "text-to-video"
-                val ltxArgs = listOf(
-                    jsonEscape(promptEn),
-                    jsonEscape("worst quality, inconsistent motion, blurry, jittery, distorted"),
-                    imgArg,
-                    "null",
-                    h.toString(),
-                    w.toString(),
-                    jsonEscape(modeStr),
-                    "3",
-                    "9",
-                    "42",
-                    "true",
-                    "1",
-                    "true"
-                )
-                """{"data": [${ltxArgs.take(resolved.parameterCount.coerceAtMost(ltxArgs.size)).joinToString(", ")}]}"""
-            } else {
-                val args = if (uploadedRefPath != null) {
-                    listOf(jsonEscape(promptEn), imgArg, h.toString(), w.toString(), "5", "42")
-                } else {
-                    listOf(jsonEscape(promptEn), h.toString(), w.toString(), "5", "42")
+            // If Gateway Relay failed across all ZeroGPU Spaces (often ZeroGPU blocks/limits shared datacenter IPs without HF_TOKEN),
+            // attempt one direct connection in case VPN is active on the user's device.
+            if (relay.isActive) {
+                onProgress(0.30f, "رله با محدودیت ZeroGPU روبه‌رو شد؛ تلاش مستقیم (در صورت فعال بودن VPN)...")
+                val directConfig = GatewayRelayConfig(enabled = false, gatewayRoot = "", apiKey = "")
+                val directResolved = resolver.resolveWorkingSpace(
+                    searchQuery = "ltx-video",
+                    preferredUrl = ApiChannelResolver.DEFAULT_HF_VIDEO_SPACE,
+                    fallbackUrls = emptyList(),
+                    preferredEndpoints = preferredEndpoints,
+                    relayConfig = null,
+                    strictEndpointMatch = true
+                ).getOrNull()
+                if (directResolved != null) {
+                    try {
+                        val directResult = executeHfSpaceCandidate(
+                            resolved = directResolved,
+                            relayConfig = directConfig,
+                            cleanPrompt = cleanPrompt,
+                            ratio = ratio,
+                            tempImg = tempImg,
+                            outMp4File = outMp4File,
+                            label = "اتصال مستقیم HuggingFace",
+                            onProgress = onProgress
+                        )
+                        return@withContext Result.success(directResult)
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        Log.w("VideoGenDiag", "Direct fallback (${directResolved.baseUrl}) failed: ${e.message}")
+                    }
                 }
-                val count = resolved.parameterCount.coerceIn(1, args.size)
-                """{"data": [${args.take(count).joinToString(", ")}]}"""
-            }
-
-            val callUrl = "${resolved.baseUrl}/gradio_api/call/$ep"
-            val callReq = Request.Builder().url(callUrl).post(payload.toRequestBody(jsonMediaType))
-            relay.applyAuthIfNeeded(callReq, callUrl)
-            val eventId = client.newCall(callReq.build()).execute().use { resp ->
-                val b = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) error("خطای شروع ساخت ویدئو HuggingFace (${resp.code}): ${b.take(120)}")
-                json.parseToJsonElement(b).jsonObject["event_id"]?.jsonPrimitive?.contentOrNull
-                    ?: error("شناسه پردازش دریافت نشد.")
-            }
-
-            onProgress(0.55f, "در انتظار رندر ویدئو روی سرور رایگان HuggingFace...")
-            val sseUrl = "${resolved.baseUrl}/gradio_api/call/$ep/$eventId"
-            val sseReq = Request.Builder().url(sseUrl).get()
-            relay.applyAuthIfNeeded(sseReq, sseUrl)
-            val sseBody = client.newCall(sseReq.build()).execute().use { resp ->
-                val txt = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) error("خطای دریافت خروجی ویدئو (${resp.code})")
-                txt
-            }
-            val parsedSse = GradioSseParser.parseGradioSse(sseBody, resolved.baseUrl)
-            if (parsedSse.errorMessage != null) error(parsedSse.errorMessage)
-            val rawVideoUrl = parsedSse.mediaUrl
-                ?: error("فایل ویدئوی خروجی در پاسخ HuggingFace یافت نشد.")
-            val videoUrl = relay.rewriteHfSpaceUrl(rawVideoUrl)
-
-            onProgress(0.85f, "دانلود کلیپ ساخته‌شده...")
-            val dlReq = Request.Builder().url(videoUrl).get()
-            relay.applyAuthIfNeeded(dlReq, videoUrl)
-            client.newCall(dlReq.build()).execute().use { resp ->
-                if (!resp.isSuccessful) error("دانلود ویدئو ناموفق بود (${resp.code})")
-                val bytes = resp.body?.bytes() ?: error("فایل ویدئو خالی بود.")
-                outMp4File.parentFile?.mkdirs()
-                outMp4File.writeBytes(bytes)
-            }
-            onProgress(1.0f, "ساخت ویدئو کامل شد ✅")
-            Result.success(
-                VideoGenResult(
-                    mp4File = outMp4File,
-                    source = VideoGenSource.HF_FREE_VIDEO_SPACE,
-                    methodBadgeFa = "HuggingFace رایگان",
-                    discoveredHfUrl = GatewayRelayConfig.extractOriginalHfSubdomainUrl(resolved.baseUrl)
+                throw RuntimeException(
+                    "سرویس رایگان ZeroGPU هاگینگ‌فیس درخواست‌های IP سرور رله بدون HF_TOKEN را مسدود/ناموفق کرد (${lastError?.message ?: "صف شلوغ"}). راه‌حل: اتصال مستقیم با VPN، تعریف HF_TOKEN روی سرور رله، یا استفاده از Colab GPU / الگوی موشن آفلاین."
                 )
-            )
+            }
+
+            throw (lastError ?: RuntimeException("تمام سرورهای رایگان HuggingFace در حال حاضر مشغول هستند."))
         } catch (e: Exception) {
             if (e !is kotlinx.coroutines.CancellationException) {
                 StudioQualityMonitor.reportError(
@@ -330,10 +309,110 @@ class MultiSourceVideoGenerator {
                     throwable = e
                 )
             }
-            Result.failure(RuntimeException("عدم موفقیت ساخت ویدئو در HuggingFace (صف شلوغ یا آفلاین): ${e.localizedMessage ?: "نامشخص"}", e))
+            Result.failure(RuntimeException("عدم موفقیت ساخت ویدئو در HuggingFace: ${e.localizedMessage ?: "نامشخص"}", e))
         } finally {
             tempImg?.delete()
         }
+    }
+
+    private fun executeHfSpaceCandidate(
+        resolved: ResolvedSpace,
+        relayConfig: GatewayRelayConfig,
+        cleanPrompt: String,
+        ratio: AspectRatio,
+        tempImg: File?,
+        outMp4File: File,
+        label: String,
+        onProgress: (Float, String) -> Unit
+    ): VideoGenResult {
+        val ep = resolved.apiName.trimStart('/')
+        var uploadedRefPath: String? = null
+        if (tempImg != null) {
+            onProgress(0.25f, "آپلود تصویر مرجع ($label)...")
+            val upUrl = "${resolved.baseUrl}/gradio_api/upload"
+            val upBody = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("files", tempImg.name, tempImg.asRequestBody("image/jpeg".toMediaType()))
+                .build()
+            val upReq = Request.Builder().url(upUrl).post(upBody)
+            relayConfig.applyAuthIfNeeded(upReq, upUrl)
+            uploadedRefPath = client.newCall(upReq.build()).execute().use { resp ->
+                val str = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) json.parseToJsonElement(str).jsonArray[0].jsonPrimitive.content else null
+            }
+        }
+
+        onProgress(0.42f, "ارسال دستور ساخت ویدئو به GPU رایگان ($label)...")
+        val (w, h) = if (ratio == AspectRatio.PORTRAIT_9_16) 512 to 704 else 704 to 512
+        val payload = when {
+            resolved.parameterCount >= 12 -> buildLtxVideoPayload(
+                promptEn = cleanPrompt,
+                uploadedRefPath = uploadedRefPath,
+                width = w,
+                height = h,
+                durationSec = 3,
+                paramCount = resolved.parameterCount
+            )
+            ep.equals("generate_video", ignoreCase = true) && uploadedRefPath != null -> {
+                val imgObj = """{"path": ${jsonEscape(uploadedRefPath)}, "meta": {"_type": "gradio.FileData"}}"""
+                """{"data": [$imgObj, ${jsonEscape(cleanPrompt)}, 3.0, false, 10, true, $h, $w]}"""
+            }
+            else -> {
+                val imgArg = uploadedRefPath?.let { """{"path": ${jsonEscape(it)}, "meta": {"_type": "gradio.FileData"}}""" }
+                val args = if (imgArg != null) {
+                    listOf(jsonEscape(cleanPrompt), imgArg, h.toString(), w.toString(), "5", "42")
+                } else {
+                    listOf(jsonEscape(cleanPrompt), h.toString(), w.toString(), "5", "42")
+                }
+                val count = resolved.parameterCount.coerceIn(1, args.size)
+                """{"data": [${args.take(count).joinToString(", ")}]}"""
+            }
+        }
+
+        val callUrl = "${resolved.baseUrl}/gradio_api/call/$ep"
+        Log.d("VideoGenDiag", "HF [$label] callUrl=$callUrl params=${resolved.parameterCount} payload=${payload.take(260)}")
+        val callReq = Request.Builder().url(callUrl).post(payload.toRequestBody(jsonMediaType))
+        relayConfig.applyAuthIfNeeded(callReq, callUrl)
+        val eventId = client.newCall(callReq.build()).execute().use { resp ->
+            val b = resp.body?.string().orEmpty()
+            Log.d("VideoGenDiag", "HF POST status=${resp.code} body=${b.take(200)}")
+            if (!resp.isSuccessful) error("خطای شروع ساخت ویدئو HuggingFace (${resp.code}): ${b.take(120)}")
+            json.parseToJsonElement(b).jsonObject["event_id"]?.jsonPrimitive?.contentOrNull
+                ?: error("شناسه پردازش دریافت نشد.")
+        }
+
+        onProgress(0.60f, "در انتظار رندر ویدئو روی سرور رایگان ($label)...")
+        val sseUrl = "${resolved.baseUrl}/gradio_api/call/$ep/$eventId"
+        val sseReq = Request.Builder().url(sseUrl).get()
+        relayConfig.applyAuthIfNeeded(sseReq, sseUrl)
+        val sseBody = client.newCall(sseReq.build()).execute().use { resp ->
+            val txt = resp.body?.string().orEmpty()
+            Log.d("VideoGenDiag", "HF SSE status=${resp.code} body=${txt.take(400)}")
+            if (!resp.isSuccessful) error("خطای دریافت خروجی ویدئو (${resp.code})")
+            txt
+        }
+        val parsedSse = GradioSseParser.parseGradioSse(sseBody, resolved.baseUrl)
+        if (parsedSse.errorMessage != null) error(parsedSse.errorMessage)
+        val rawVideoUrl = parsedSse.mediaUrl
+            ?: error("فایل ویدئوی خروجی در پاسخ HuggingFace یافت نشد.")
+        val videoUrl = relayConfig.rewriteHfSpaceUrl(rawVideoUrl)
+
+        onProgress(0.85f, "دانلود کلیپ ساخته‌شده...")
+        val dlReq = Request.Builder().url(videoUrl).get()
+        relayConfig.applyAuthIfNeeded(dlReq, videoUrl)
+        client.newCall(dlReq.build()).execute().use { resp ->
+            if (!resp.isSuccessful) error("دانلود ویدئو ناموفق بود (${resp.code})")
+            val bytes = resp.body?.bytes() ?: error("فایل ویدئو خالی بود.")
+            outMp4File.parentFile?.mkdirs()
+            outMp4File.writeBytes(bytes)
+        }
+        onProgress(1.0f, "ساخت ویدئو کامل شد ✅")
+        return VideoGenResult(
+            mp4File = outMp4File,
+            source = VideoGenSource.HF_FREE_VIDEO_SPACE,
+            methodBadgeFa = "HuggingFace رایگان",
+            discoveredHfUrl = GatewayRelayConfig.extractOriginalHfSubdomainUrl(resolved.baseUrl)
+        )
     }
 
     private suspend fun generateViaColabServer(
@@ -405,7 +484,7 @@ class MultiSourceVideoGenerator {
                     json.parseToJsonElement(b).jsonObject
                 }
                 val st = statusObj["status"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                if (st.equals("completed", ignoreCase = true) || st.equals("succeeded", ignoreCase = true)) {
+                if (st.equals("completed", ignoreCase = true) || st.equals("succeeded", ignoreCase = true) || st.equals("done", ignoreCase = true)) {
                     val dlUrl = "$cleanBase/download/$jobId"
                     client.newCall(Request.Builder().url(dlUrl).get().build()).execute().use { dlResp ->
                         if (!dlResp.isSuccessful) error("خطا در دانلود خروجی Colab (${dlResp.code})")
@@ -478,13 +557,15 @@ class MultiSourceVideoGenerator {
                 .post(payload.toRequestBody(jsonMediaType))
                 .build()
 
+            Log.d("VideoGenDiag", "VideoAPI POST url=$endpoint model=${channel.model}")
             val firstBody = client.newCall(req).execute().use { resp ->
                 val str = resp.body?.string().orEmpty()
+                Log.d("VideoGenDiag", "VideoAPI POST status=${resp.code} body=${str.take(240)}")
                 if (!resp.isSuccessful) {
                     if (resp.code == 404) {
                         error("گیت‌وی یا سرور فعلی مسیر ساخت ویدئوی پولی (/v1/videos/generations) را ارائه نمی‌دهد (404). برای این روش باید در تنظیمات بخش ۱-ج «API مجزای ویدئو» (مثلاً Fal / Kling / Veo) را تنظیم کنید، یا از ۳ روش رایگان آفلاین / Colab / HuggingFace استفاده کنید.")
                     }
-                    error("خطای سرویس Video API (${resp.code}): ${str.take(150)}")
+                    error("خطای سرویس Video API (${resp.code}): ${AiProviderService.friendlyHttpError(resp.code, str)}")
                 }
                 str
             }
@@ -492,10 +573,10 @@ class MultiSourceVideoGenerator {
 
             // Poll async task if task_id returned without final video url
             var pollCount = 0
-            while (parsed.videoUrl == null && parsed.base64Video == null && parsed.taskId != null && pollCount < 60) {
+            while (parsed.videoUrl == null && parsed.base64Video == null && parsed.taskId != null && pollCount < 75) {
                 pollCount++
                 delay(4000L)
-                onProgress((0.30f + pollCount * 0.01f).coerceAtMost(0.90f), "ساخت ویدئو در صف ${channel.model}...")
+                onProgress((0.30f + pollCount * 0.008f).coerceAtMost(0.90f), "ساخت ویدئو در صف ${channel.model}...")
                 val statusUrl = buildVideoStatusEndpoint(channel.baseUrl, parsed.taskId!!)
                 val sReq = Request.Builder()
                     .url(statusUrl)
@@ -503,8 +584,10 @@ class MultiSourceVideoGenerator {
                     .get()
                     .build()
                 val sBody = client.newCall(sReq).execute().use { sResp ->
-                    if (!sResp.isSuccessful) error("خطای پیگیری وضعیت ویدئو (${sResp.code})")
-                    sResp.body?.string().orEmpty()
+                    val b = sResp.body?.string().orEmpty()
+                    Log.d("VideoGenDiag", "VideoAPI POLL #$pollCount status=${sResp.code} body=${b.take(240)}")
+                    if (!sResp.isSuccessful) error("خطای پیگیری وضعیت ویدئو (${sResp.code}): ${AiProviderService.friendlyHttpError(sResp.code, b)}")
+                    b
                 }
                 parsed = parseVideoApiResponse(sBody)
                 if (parsed.failedError != null) error("تولید ویدئو در سرور ناموفق بود: ${parsed.failedError}")
@@ -514,8 +597,10 @@ class MultiSourceVideoGenerator {
             if (!parsed.base64Video.isNullOrBlank()) {
                 outMp4File.writeBytes(Base64.decode(parsed.base64Video, Base64.DEFAULT))
             } else if (!parsed.videoUrl.isNullOrBlank()) {
+                val dlUrl = resolveMediaDownloadUrl(parsed.videoUrl!!, channel.baseUrl)
+                Log.d("VideoGenDiag", "VideoAPI GET dlUrl=$dlUrl")
                 onProgress(0.92f, "دانلود فایل ویدئوی نهایی...")
-                client.newCall(Request.Builder().url(parsed.videoUrl!!).get().build()).execute().use { dl ->
+                client.newCall(Request.Builder().url(dlUrl).get().build()).execute().use { dl ->
                     if (!dl.isSuccessful) error("دانلود ویدئو ناموفق بود (${dl.code})")
                     outMp4File.writeBytes(dl.body?.bytes() ?: error("فایل ویدئو خالی بود"))
                 }
@@ -556,6 +641,13 @@ class MultiSourceVideoGenerator {
         fun buildVideoStatusEndpoint(customBaseUrl: String, taskId: String): String =
             "${AiProviderService.normalizeOpenAiApiBase(customBaseUrl)}/videos/generations/${taskId.trim()}"
 
+        fun resolveMediaDownloadUrl(rawUrl: String, channelBaseUrl: String): String {
+            val trimmed = rawUrl.trim()
+            if (!trimmed.startsWith("/")) return trimmed
+            val root = GatewayRelayConfig.extractGatewayRoot(channelBaseUrl)
+            return if (root.isNotBlank()) "$root$trimmed" else trimmed
+        }
+
         fun buildColabHealthUrl(rawUrl: String): String? {
             val base = HuggingFaceSpaceResolver.normalizeBaseUrl(rawUrl) ?: return null
             return "$base/health"
@@ -587,6 +679,63 @@ class MultiSourceVideoGenerator {
 
         fun parseGradioVideoUrl(sseBody: String, baseUrl: String): String? =
             GradioSseParser.parseGradioSse(sseBody, baseUrl).mediaUrl
+
+        /**
+         * Builds the exact 13-parameter Gradio payload for `lightricks/ltx-video-distilled`.
+         * Note: Gradio's `/text_to_video` schema defines `input_image_filepath` and `input_video_filepath`
+         * as `string (default "")`; passing JSON `null` causes Gradio to reject with `event: error / data: null`.
+         */
+        fun buildLtxVideoPayload(
+            promptEn: String,
+            uploadedRefPath: String?,
+            width: Int,
+            height: Int,
+            durationSec: Int = 3,
+            paramCount: Int = 13
+        ): String {
+            val hasRef = !uploadedRefPath.isNullOrBlank()
+            val imgArg = if (hasRef) {
+                """{"path": ${jsonEscape(uploadedRefPath!!)}, "meta": {"_type": "gradio.FileData"}}"""
+            } else {
+                "\"\""
+            }
+            val modeStr = if (hasRef) "image-to-video" else "text-to-video"
+            val ltxArgs = listOf(
+                jsonEscape(sanitizeVideoPromptEn(promptEn)),
+                jsonEscape("worst quality, inconsistent motion, blurry, jittery, distorted"),
+                imgArg,
+                "\"\"",
+                height.toString(),
+                width.toString(),
+                jsonEscape(modeStr),
+                durationSec.coerceIn(2, 5).toString(),
+                "9",
+                "42",
+                "true",
+                "1",
+                "true",
+                "false"
+            )
+            return """{"data": [${ltxArgs.take(paramCount.coerceIn(1, ltxArgs.size)).joinToString(", ")}]}"""
+        }
+
+        /**
+         * Strips non-ASCII (e.g., Persian project/product titles) that cause LTX-Video Gradio tokenizers
+         * or server validators to reject the prompt with `event: error / data: null`.
+         */
+        fun sanitizeVideoPromptEn(rawPrompt: String): String {
+            val ascii = rawPrompt
+                .replace(Regex("[^\\x20-\\x7E]"), " ")
+                .replace(Regex("\\s+"), " ")
+                .replace(Regex("\\s+,"), ",")
+                .trim()
+                .trim(',', ';', ':')
+            return if (ascii.count { it.isLetter() } >= 8) {
+                ascii
+            } else {
+                "Photorealistic luxury commercial shot of the featured product, warm studio lighting, smooth camera push-in"
+            }
+        }
 
         private fun jsonEscape(value: String): String =
             "\"" + value

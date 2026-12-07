@@ -3,7 +3,6 @@ package com.dadeyar.studio.ui.screens.commercial
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
-import android.media.MediaPlayer
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,25 +28,27 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoAwesomeMotion
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -58,6 +58,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,7 +71,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -86,18 +86,23 @@ import com.dadeyar.studio.data.SceneAudioChoice
 import com.dadeyar.studio.data.SceneItem
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
-import com.dadeyar.studio.engine.BgmSynthesizer
+import com.dadeyar.studio.data.VideoGenSource
 import com.dadeyar.studio.engine.CommercialVideoMerger
 import com.dadeyar.studio.engine.LipSyncVoiceReplacer
 import com.dadeyar.studio.engine.PreviewAudioPlayer
+import com.dadeyar.studio.engine.TimelinePreviewAudioController
 import com.dadeyar.studio.engine.VideoAnalyzer
 import com.dadeyar.studio.engine.VideoAudioMuxer
 import com.dadeyar.studio.engine.WavUtils
+import com.dadeyar.studio.engine.BgmSynthesizer
+import com.dadeyar.studio.network.CommercialScenarioEngine
+import com.dadeyar.studio.network.StudioAiWorkflows
 import com.dadeyar.studio.timeline.TimelineBlockKind
 import com.dadeyar.studio.timeline.TimelineLayoutEngine
-import com.dadeyar.studio.ui.components.HelpInfoButton
-import com.dadeyar.studio.ui.components.HelpTopic
 import com.dadeyar.studio.ui.components.StudioTimelineBoard
+import com.dadeyar.studio.ui.components.StudioTooltip
+import com.dadeyar.studio.ui.components.StudioTooltipIconButton
+import com.dadeyar.studio.ui.components.TransitionPickerDialog
 import com.dadeyar.studio.ui.components.VideoPreviewModal
 import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
 import kotlinx.coroutines.Dispatchers
@@ -117,10 +122,15 @@ fun CommercialTimelineStudio(
     environment: EnvironmentPreset? = null,
     product: ProductAsset?,
     voiceProfiles: List<SavedVoiceProfile>,
+    scenarioEngine: CommercialScenarioEngine,
+    workflows: StudioAiWorkflows,
     lipSyncReplacer: LipSyncVoiceReplacer,
     onUpdate: (StudioProject) -> Unit,
+    onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit,
     onSettingsAutoUpdated: (AppSettings) -> Unit,
-    onOpenWizardStep: (Int) -> Unit,
+    onOpenBriefTemplates: () -> Unit,
+    onGenerateAiScenario: () -> Unit,
+    isGeneratingScenario: Boolean = false,
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -128,29 +138,44 @@ fun CommercialTimelineStudio(
 
     var playTimeSec by remember(project.id) { mutableFloatStateOf(0f) }
     var isPlaying by remember(project.id) { mutableStateOf(false) }
+    var isMuted by remember(project.id) { mutableStateOf(false) }
+    var seekNonce by remember(project.id) { mutableIntStateOf(0) }
+    var audioVersion by remember(project.id) { mutableIntStateOf(0) }
     var selectedBlockId by remember(project.id) { mutableStateOf<String?>(null) }
+
     var showBgmDialog by remember { mutableStateOf(false) }
-    var shotGenTargetIdx by remember { mutableStateOf<Int?>(null) }
+    var showTransitionDialog by remember { mutableStateOf(false) }
+    var shotGenTarget by remember { mutableStateOf<Pair<Int, VideoGenSource>?>(null) }
     var previewModalVideoPath by remember { mutableStateOf<String?>(null) }
+
     val bgmPreviewPlayer = remember { PreviewAudioPlayer() }
-    val timelineAudioPlayer = remember { MediaPlayer() }
-    var activeAudioTrackPath by remember { mutableStateOf("") }
+    val audioController = remember(context) { TimelinePreviewAudioController(context) }
+
+    DisposableEffect(project.id) {
+        audioController.reset()
+        onDispose {
+            audioController.pauseAll()
+        }
+    }
     DisposableEffect(Unit) {
         onDispose {
             bgmPreviewPlayer.stop()
-            runCatching { timelineAudioPlayer.stop() }
-            runCatching { timelineAudioPlayer.release() }
+            audioController.release()
         }
     }
 
     var clipDurations by remember(project.id) { mutableStateOf<Map<String, Float>>(emptyMap()) }
     var blockThumbnails by remember(project.id) { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
+    var preparedBgmFile by remember(project.id) { mutableStateOf<File?>(null) }
 
-    var replacingVoice by remember { mutableStateOf(false) }
-    var selectedProfileId by remember(voiceProfiles) { mutableStateOf(voiceProfiles.firstOrNull()?.id.orEmpty()) }
     var isMerging by remember { mutableStateOf(false) }
     var mergeProgress by remember { mutableFloatStateOf(0f) }
     var mergeMessage by remember { mutableStateOf<String?>(null) }
+
+    // Pre-synthesize preview BGM whenever BgmStyle changes
+    LaunchedEffect(project.id, project.bgmStyle) {
+        preparedBgmFile = audioController.ensureCommercialBgmWav(project.bgmStyle)
+    }
 
     // Probe video durations and extract thumbnail frames cleanly in background IO
     LaunchedEffect(project.id, project.scenes) {
@@ -189,7 +214,10 @@ fun CommercialTimelineStudio(
                 if (prevNanos != 0L) {
                     val dt = (nanos - prevNanos) / 1_000_000_000f
                     playTimeSec += dt.coerceIn(0f, 0.1f)
-                    if (playTimeSec >= snapshot.totalDurationSec) playTimeSec = 0f
+                    if (playTimeSec >= snapshot.totalDurationSec) {
+                        playTimeSec = 0f
+                        seekNonce++
+                    }
                 }
                 prevNanos = nanos
             }
@@ -203,39 +231,48 @@ fun CommercialTimelineStudio(
     val selSceneIdx = activeBlock?.sceneIndex ?: -1
     val selectedScene = project.scenes.getOrNull(selSceneIdx)
 
-    // Real synchronized Timeline audio playback: plays each shot's cloned voice or clip audio during playback
-    val targetAudioInfo = remember(isPlaying, playingBlock?.id, project.scenes) {
-        if (!isPlaying || playingBlock == null || playingBlock.kind != TimelineBlockKind.SCENE_CLIP) {
-            null
-        } else {
-            val sc = project.scenes.getOrNull(playingBlock.sceneIndex)
-            val path = when {
-                sc == null -> ""
-                (sc.audioChoice == SceneAudioChoice.CLONED_SYNCED || sc.audioChoice == SceneAudioChoice.CUSTOM_VOICEOVER) &&
-                    sc.convertedVoiceWavPath.isNotBlank() && File(sc.convertedVoiceWavPath).exists() -> sc.convertedVoiceWavPath
-                sc.renderedClipPath.isNotBlank() && File(sc.renderedClipPath).exists() -> sc.renderedClipPath
-                else -> ""
+    // Synchronized Voice + BGM live preview playback
+    val playingScene = playingBlock?.takeIf { it.kind == TimelineBlockKind.SCENE_CLIP }
+        ?.let { project.scenes.getOrNull(it.sceneIndex) }
+
+    val resolvedVoicePath = remember(playingScene, audioVersion) {
+        if (playingScene == null) null
+        else {
+            val clipFile = playingScene.renderedClipPath.takeIf { it.isNotBlank() && File(it).exists() }
+            val clonedFile = playingScene.convertedVoiceWavPath.takeIf { it.isNotBlank() && File(it).exists() }
+            val customFile = playingScene.narrationAudioPath.takeIf { it.isNotBlank() && File(it).exists() }
+            when (playingScene.audioChoice) {
+                SceneAudioChoice.CLONED_SYNCED -> clonedFile ?: customFile ?: clipFile
+                SceneAudioChoice.CUSTOM_VOICEOVER -> customFile ?: clonedFile ?: clipFile
+                SceneAudioChoice.FLOW_ORIGINAL -> clipFile ?: clonedFile ?: customFile
             }
-            if (path.isNotBlank()) Triple(path, playingBlock.startSec, sc?.trimStartSec ?: 0f) else null
         }
     }
-    LaunchedEffect(isPlaying, targetAudioInfo?.first, targetAudioInfo?.second) {
-        if (!isPlaying || targetAudioInfo == null) {
-            runCatching { if (timelineAudioPlayer.isPlaying) timelineAudioPlayer.pause() }
-            return@LaunchedEffect
-        }
-        val (path, blockStartSec, trimStart) = targetAudioInfo
-        val offsetMs = ((playTimeSec - blockStartSec + trimStart).coerceAtLeast(0f) * 1000f).toInt()
-        runCatching {
-            if (activeAudioTrackPath != path) {
-                timelineAudioPlayer.reset()
-                timelineAudioPlayer.setDataSource(path)
-                timelineAudioPlayer.prepare()
-                activeAudioTrackPath = path
-            }
-            timelineAudioPlayer.seekTo(offsetMs.coerceIn(0, (timelineAudioPlayer.duration - 100).coerceAtLeast(0)))
-            if (!timelineAudioPlayer.isPlaying) timelineAudioPlayer.start()
-        }
+
+    LaunchedEffect(
+        isPlaying,
+        isMuted,
+        playingBlock?.id,
+        resolvedVoicePath,
+        seekNonce,
+        preparedBgmFile,
+        project.bgmStyle,
+        audioVersion
+    ) {
+        val blockStart = playingBlock?.startSec ?: 0f
+        val trimStart = playingScene?.trimStartSec ?: 0f
+        audioController.syncPlayback(
+            isPlaying = isPlaying,
+            isMuted = isMuted,
+            playTimeSec = playTimeSec,
+            seekNonce = seekNonce,
+            voiceFilePath = resolvedVoicePath,
+            voiceBlockKey = "${playingBlock?.id.orEmpty()}|${resolvedVoicePath.orEmpty()}|$audioVersion",
+            voiceOffsetSec = (playTimeSec - blockStart + trimStart).coerceAtLeast(0f),
+            bgmFile = preparedBgmFile,
+            bgmKey = if (project.bgmStyle == BgmStyle.NONE) "" else project.bgmStyle.name,
+            baseBgmVolume = 0.42f
+        )
     }
 
     val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -259,6 +296,7 @@ fun CommercialTimelineStudio(
                     trimEndSec = 0f
                 )
                 onUpdate(project.copy(scenes = list, stage = ProjectStage.FLOW_IN_PROGRESS))
+                audioVersion++
                 onShowMessage("کلیپ سکانس روی تایم‌لاین بارگذاری شد ✅")
             }.onFailure { err ->
                 onShowMessage(err.localizedMessage ?: "خطا در خواندن فایل ویدئو")
@@ -267,6 +305,50 @@ fun CommercialTimelineStudio(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Smart Empty State when a brand-new project has no scenes yet
+        if (project.scenes.isEmpty()) {
+            ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) {
+                Text("شروع سریع پروژه جدید: «${project.name}»", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "هنوز سکانسی در تایم‌لاین این پروژه ساخته نشده است. یکی از ۳ مسیر سریع زیر را انتخاب کنید:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StudioTooltip("انتخاب از ۲۰ قالب آماده صنفی با شات‌ها و دیالوگ‌های از پیش تنظیم‌شده") {
+                        Button(onClick = onOpenBriefTemplates) {
+                            Icon(Icons.Rounded.ViewCarousel, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("انتخاب از ۲۰ قالب آماده", color = Color.Black)
+                        }
+                    }
+                    StudioTooltip("تولید خودکار شات‌ها و دیالوگ‌های استاندارد بر اساس بریف، کاراکتر و محصول") {
+                        OutlinedButton(enabled = !isGeneratingScenario, onClick = onGenerateAiScenario) {
+                            if (isGeneratingScenario) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text("تولید سناریوی هوشمند AI")
+                        }
+                    }
+                    StudioTooltip("افزودن یک شات خالی و شروع چیدمان دستی روی تایم‌لاین") {
+                        OutlinedButton(onClick = {
+                            val added = SceneItem(orderIndex = 0, title = "شات ۱", durationSec = 8)
+                            onUpdate(project.copy(scenes = listOf(added)))
+                            selectedBlockId = added.id
+                            onShowMessage("شات ۱ به تایم‌لاین اضافه شد ✅")
+                        }) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("افزودن دستی شات")
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Visual Monitor Stage synchronized with Playhead
         ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)) {
             Row(
@@ -276,74 +358,96 @@ fun CommercialTimelineStudio(
             ) {
                 Text(
                     playingBlock?.title ?: "مانیتور پیش‌نمایش پروژه تبلیغاتی",
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
-                    "${"%.1f".format(playTimeSec)}s / ${"%.1f".format(snapshot.totalDurationSec)}s",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color(0xFF38BDF8)
-                )
-            }
-
-            val previewRatio = if (project.aspectRatio.height >= project.aspectRatio.width) 16f / 9f else 16f / 9f
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(210.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF050A14))
-                    .clickable {
-                        val playingClip = playingBlock?.takeIf { it.kind == TimelineBlockKind.SCENE_CLIP }
-                            ?.let { project.scenes.getOrNull(it.sceneIndex)?.renderedClipPath }
-                            ?.takeIf { it.isNotBlank() && File(it).exists() }
-                        if (playingClip != null) previewModalVideoPath = playingClip
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                val bmp = playingBlock?.id?.let { blockThumbnails[it] }
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = playingBlock?.title,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(16.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val audioBadge = when {
+                        isMuted -> "🔇 بی‌صدا"
+                        project.bgmStyle != BgmStyle.NONE && resolvedVoicePath != null -> "🔊 صدا + موزیک"
+                        project.bgmStyle != BgmStyle.NONE -> "🎵 موزیک فعال"
+                        resolvedVoicePath != null -> "🎙️ صدا آماده"
+                        else -> "بدون صوت"
+                    }
+                    Text(audioBadge, style = MaterialTheme.typography.labelSmall, color = Color(0xFF94A3B8))
+                    StudioTooltipIconButton(
+                        tooltipFa = if (isMuted) "وصل صدای پیش‌نمایش (گوینده + موسیقی)" else "قطع موقت صدای پیش‌نمایش",
+                        onClick = { isMuted = !isMuted }
                     ) {
-                        Text(
-                            playingBlock?.title ?: "تایم‌لاین خالی",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            playingBlock?.subtitleBadge ?: "از پایین سکانس اضافه کنید یا از ویزارد گام ۵ بسازید",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF94A3B8),
-                            textAlign = TextAlign.Center
+                        Icon(
+                            if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                            contentDescription = "کنترل صدا",
+                            tint = if (isMuted) Color(0xFFF87171) else Color(0xFF34D399)
                         )
                     }
+                    Text(
+                        "${"%.1f".format(playTimeSec)}s / ${"%.1f".format(snapshot.totalDurationSec)}s",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFF38BDF8)
+                    )
                 }
+            }
 
-                if (project.subtitlesEnabled && !playingBlock?.subtitlePreview.isNullOrBlank()) {
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color.Black.copy(alpha = 0.72f)
-                    ) {
-                        Text(
-                            text = playingBlock?.subtitlePreview.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            StudioTooltip("برای پخش ویدئوی کامل شات با قابلیت زوم روی تصویر ضربه بزنید") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(210.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF050A14))
+                        .clickable {
+                            val playingClip = playingBlock?.takeIf { it.kind == TimelineBlockKind.SCENE_CLIP }
+                                ?.let { project.scenes.getOrNull(it.sceneIndex)?.renderedClipPath }
+                                ?.takeIf { it.isNotBlank() && File(it).exists() }
+                            if (playingClip != null) previewModalVideoPath = playingClip
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = playingBlock?.id?.let { blockThumbnails[it] }
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = playingBlock?.title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
                         )
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(16.dp)
+                        ) {
+                            Text(
+                                playingBlock?.title ?: "تایم‌لاین خالی",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                playingBlock?.subtitleBadge ?: "از بالا سناریو یا قالب بسازید یا دکمه + سکانس را بزنید",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF94A3B8),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+
+                    if (project.subtitlesEnabled && !playingBlock?.subtitlePreview.isNullOrBlank()) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.Black.copy(alpha = 0.72f)
+                        ) {
+                            Text(
+                                text = playingBlock?.subtitlePreview.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -359,12 +463,18 @@ fun CommercialTimelineStudio(
             canSplitSelected = selectedScene != null &&
                 TimelineLayoutEngine.effectiveClipDurationSec(selectedScene, clipDurations[selectedScene.id]) >= 3.0f,
             canDeleteSelected = project.scenes.size > 1 && selectedScene != null,
+            timelineKey = project.id,
+            isMuted = isMuted,
+            onToggleMute = { isMuted = !isMuted },
             blockThumbnails = blockThumbnails,
             onSelectBlock = { block ->
                 selectedBlockId = block.id
             },
             onTogglePlay = { isPlaying = !isPlaying },
-            onSeek = { playTimeSec = it },
+            onSeek = { targetSec ->
+                playTimeSec = targetSec
+                seekNonce++
+            },
             onAddScene = {
                 val added = SceneItem(
                     orderIndex = project.scenes.size,
@@ -442,7 +552,7 @@ fun CommercialTimelineStudio(
             onClickBgmTrack = { showBgmDialog = true }
         )
 
-        // 3. Contextual Quick Inspector (Progressive Disclosure)
+        // 3. Contextual 3-Tab Inspector
         if (activeBlock != null) {
             when (activeBlock.kind) {
                 TimelineBlockKind.SCENE_CLIP -> if (selectedScene != null) {
@@ -454,176 +564,32 @@ fun CommercialTimelineStudio(
                         rawDur
                     }
 
-                    ToolSectionCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("ویرایش سریع شات ${selSceneIdx + 1}", style = MaterialTheme.typography.titleMedium)
-                                HelpInfoButton(HelpTopic.VIDEO_4_METHODS)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TextButton(onClick = { onOpenWizardStep(5) }) { Text("گام ۶ (Flow)") }
-                                TextButton(onClick = { onOpenWizardStep(6) }) { Text("گام ۷ (صدا)") }
-                            }
-                        }
-
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { shotGenTargetIdx = selSceneIdx }) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("ساخت ویدئوی شات (بدون Flow)", color = Color.Black)
-                            }
-                            OutlinedButton(onClick = { clipPicker.launch(arrayOf("video/*")) }) {
-                                Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    if (selectedScene.renderedClipPath.isNotBlank()) "تعویض ویدئوی این شات" else "انتخاب ویدئو (MP4)"
-                                )
-                            }
-                            if (curStart > 0.05f || curEnd < rawDur - 0.05f) {
-                                OutlinedButton(onClick = {
-                                    val list = project.scenes.toMutableList()
-                                    list[selSceneIdx] = selectedScene.copy(trimStartSec = 0f, trimEndSec = 0f)
-                                    onUpdate(project.copy(scenes = list))
-                                }) { Text("حذف برش (طول کامل)") }
-                            }
-                        }
-
-                        // Frame-accurate trim sliders
-                        Text(
-                            "برش شروع و پایان (طول موثر: ${"%.1f".format(curEnd - curStart)} ثانیه از ${"%.1f".format(rawDur)}s):",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("شروع: ${"%.1f".format(curStart)}s", style = MaterialTheme.typography.bodySmall)
-                                Slider(
-                                    value = curStart,
-                                    onValueChange = { s ->
-                                        val safeS = s.coerceIn(0f, (curEnd - 0.8f).coerceAtLeast(0f))
-                                        val list = project.scenes.toMutableList()
-                                        list[selSceneIdx] = selectedScene.copy(trimStartSec = safeS, trimEndSec = curEnd)
-                                        onUpdate(project.copy(scenes = list))
-                                    },
-                                    valueRange = 0f..(rawDur - 0.8f).coerceAtLeast(0.1f)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("پایان: ${"%.1f".format(curEnd)}s", style = MaterialTheme.typography.bodySmall)
-                                Slider(
-                                    value = curEnd,
-                                    onValueChange = { e ->
-                                        val safeE = e.coerceIn((curStart + 0.8f).coerceAtMost(rawDur), rawDur)
-                                        val list = project.scenes.toMutableList()
-                                        list[selSceneIdx] = selectedScene.copy(trimStartSec = curStart, trimEndSec = safeE)
-                                        onUpdate(project.copy(scenes = list))
-                                    },
-                                    valueRange = 0.8f..rawDur
-                                )
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = selectedScene.title,
-                            onValueChange = { t ->
-                                val list = project.scenes.toMutableList()
-                                list[selSceneIdx] = selectedScene.copy(title = t)
-                                onUpdate(project.copy(scenes = list))
-                            },
-                            label = { Text("عنوان شات") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        OutlinedTextField(
-                            value = selectedScene.dialogueFaDiacritized,
-                            onValueChange = { d ->
-                                val list = project.scenes.toMutableList()
-                                list[selSceneIdx] = selectedScene.copy(dialogueFaDiacritized = d)
-                                onUpdate(project.copy(scenes = list))
-                            },
-                            label = { Text("متن دیالوگ / زیرنویس شات") },
-                            minLines = 2,
-                            maxLines = 3,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Text("منبع صدای این شات:", style = MaterialTheme.typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SceneAudioChoice.entries.forEach { ch ->
-                                FilterChip(
-                                    selected = selectedScene.audioChoice == ch,
-                                    onClick = {
-                                        val list = project.scenes.toMutableList()
-                                        list[selSceneIdx] = selectedScene.copy(audioChoice = ch)
-                                        onUpdate(project.copy(scenes = list))
-                                    },
-                                    label = { Text(ch.titleFa) }
-                                )
-                            }
-                        }
-
-                        if (voiceProfiles.isNotEmpty() && selectedScene.renderedClipPath.isNotBlank()) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                voiceProfiles.forEach { vp ->
-                                    FilterChip(
-                                        selected = selectedProfileId == vp.id,
-                                        onClick = { selectedProfileId = vp.id },
-                                        label = { Text(vp.name) }
-                                    )
-                                }
-                                OutlinedButton(
-                                    enabled = !replacingVoice,
-                                    onClick = {
-                                        val prof = voiceProfiles.firstOrNull { it.id == selectedProfileId } ?: voiceProfiles.first()
-                                        scope.launch {
-                                            replacingVoice = true
-                                            val outWav = File(storage.mediaDir("lip_sync_voice"), "conv_${selSceneIdx}_${System.currentTimeMillis()}.wav")
-                                            val res = lipSyncReplacer.replaceClipVoice(
-                                                settings = settings,
-                                                flowClipFile = File(selectedScene.renderedClipPath),
-                                                dialogueTextDiacritized = selectedScene.dialogueFaDiacritized,
-                                                targetVoiceSampleWav = File(prof.refAudioPath),
-                                                targetVoiceRefText = prof.refText,
-                                                workDir = storage.mediaDir("lip_sync_work"),
-                                                outWavFile = outWav
-                                            )
-                                            replacingVoice = false
-                                            res.onSuccess { r ->
-                                                val list = project.scenes.toMutableList()
-                                                list[selSceneIdx] = selectedScene.copy(
-                                                    convertedVoiceWavPath = r.outputWavFile.absolutePath,
-                                                    convertedVoiceMethodFa = r.methodLabelFa,
-                                                    selectedVoiceProfileId = prof.id,
-                                                    audioChoice = SceneAudioChoice.CLONED_SYNCED
-                                                )
-                                                onUpdate(project.copy(scenes = list))
-                                                var nextSettings = settings
-                                                r.discoveredSeedVcUrl?.let { nextSettings = nextSettings.copy(seedVcSpaceUrl = it) }
-                                                r.discoveredOmniVoiceUrl?.let { nextSettings = nextSettings.copy(omniVoiceSpaceUrl = it) }
-                                                if (nextSettings != settings) onSettingsAutoUpdated(nextSettings)
-                                                onShowMessage("صدای لب‌خوان جایگزین شد ✅")
-                                            }.onFailure { err ->
-                                                onShowMessage(err.localizedMessage ?: "خطا در جایگزینی صدا")
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    if (replacingVoice) {
-                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    }
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("تبدیل صدا با حفظ لب‌خوانی")
-                                }
-                            }
-                        }
-                    }
+                    CommercialShotInspector(
+                        settings = settings,
+                        storage = storage,
+                        project = project,
+                        selectedScene = selectedScene,
+                        selSceneIdx = selSceneIdx,
+                        rawDur = rawDur,
+                        curStart = curStart,
+                        curEnd = curEnd,
+                        character = character,
+                        environment = environment,
+                        product = product,
+                        voiceProfiles = voiceProfiles,
+                        scenarioEngine = scenarioEngine,
+                        workflows = workflows,
+                        lipSyncReplacer = lipSyncReplacer,
+                        onUpdate = onUpdate,
+                        onVoiceProfilesChanged = onVoiceProfilesChanged,
+                        onSettingsAutoUpdated = onSettingsAutoUpdated,
+                        onPickVideoClip = { clipPicker.launch(arrayOf("video/*")) },
+                        onOpenShotGenerator = { source -> shotGenTarget = selSceneIdx to source },
+                        onVoiceUpdated = { audioVersion++ },
+                        onShowMessage = onShowMessage
+                    )
                 }
+
                 TimelineBlockKind.INTRO -> ToolSectionCard {
                     Text("عنوان آغازین (Intro Card)", style = MaterialTheme.typography.titleMedium)
                     Row(
@@ -645,26 +611,45 @@ fun CommercialTimelineStudio(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+
                 TimelineBlockKind.CTA_PACKSHOT, TimelineBlockKind.BRAND_OUTRO -> ToolSectionCard {
-                    Text("کارت محصول و پایان (CTA / Outro)", style = MaterialTheme.typography.titleMedium)
+                    Text("کارت محصول و امضای پایان برند (CTA / Outro)", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("کارت عنوان آغازین (Intro) فعال باشد:")
+                        Switch(
+                            checked = project.introEnabled,
+                            onCheckedChange = { onUpdate(project.copy(introEnabled = it)) }
+                        )
+                    }
                     OutlinedTextField(
                         value = project.ctaMessageFa,
                         onValueChange = { onUpdate(project.copy(ctaMessageFa = it)) },
-                        label = { Text("متن فراخوان اقدام (CTA)") },
+                        label = { Text("متن فراخوان اقدام روی عکس محصول (CTA)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = project.ctaKeywordOrPhone,
                         onValueChange = { onUpdate(project.copy(ctaKeywordOrPhone = it)) },
-                        label = { Text("شماره تماس / آیدی / کلمه کلیدی") },
+                        label = { Text("شماره تماس / آیدی / کلمه کلیدی کامنت") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = project.outroBrandName,
                         onValueChange = { onUpdate(project.copy(outroBrandName = it)) },
-                        label = { Text("نام برند پایانی") },
+                        label = { Text("نام برند پایانی (Outro)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = project.outroBrandHandle,
+                        onValueChange = { onUpdate(project.copy(outroBrandHandle = it)) },
+                        label = { Text("آدرس پیج / وب‌سایت برند") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -672,7 +657,7 @@ fun CommercialTimelineStudio(
             }
         }
 
-        // 4. Bottom 1-Tap Render & Save to Gallery
+        // 4. Bottom 1-Tap Render, BGM/Transition Shortcuts & Save to Gallery
         ToolSectionCard(accent = Color(0xFF10B981).copy(alpha = 0.25f)) {
             val readyClips = project.scenes.count { it.renderedClipPath.isNotBlank() && File(it.renderedClipPath).exists() }
             Row(
@@ -691,42 +676,61 @@ fun CommercialTimelineStudio(
                 }
             }
 
-            Button(
-                enabled = readyClips > 0 && !isMerging,
-                onClick = {
-                    scope.launch {
-                        isMerging = true
-                        mergeProgress = 0.05f
-                        mergeMessage = "شروع رندر سلسله‌مراتبی تایم‌لاین..."
-                        val res = CommercialVideoMerger.mergeCommercialProject(
-                            context = context,
-                            project = project,
-                            product = product,
-                            workDir = storage.mediaDir("commercial_merge"),
-                            onProgress = { p, msg ->
-                                mergeProgress = p
-                                mergeMessage = msg
-                            }
-                        )
-                        isMerging = false
-                        res.onSuccess { mp4 ->
-                            onUpdate(project.copy(finalOutputPath = mp4.absolutePath, stage = ProjectStage.ASSEMBLED))
-                            onShowMessage("ویدئوی تبلیغاتی نهایی آماده شد ✅")
-                        }.onFailure { err ->
-                            onShowMessage(err.localizedMessage ?: "خطا در رندر نهایی")
-                        }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StudioTooltip("انتخاب و پیش‌نمایش ۱۲ سبک موسیقی پس‌زمینه تبلیغاتی با کاهش خودکار هنگام صحبت") {
+                    OutlinedButton(onClick = { showBgmDialog = true }) {
+                        Icon(Icons.Rounded.MusicNote, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("موزیک: ${project.bgmStyle.titleFa}")
                     }
-                },
-                modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) {
-                if (isMerging) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
-                    Spacer(Modifier.width(8.dp))
-                    Text(mergeMessage ?: "در حال ادغام...", color = Color.Black)
-                } else {
-                    Icon(Icons.Rounded.MovieCreation, contentDescription = null, tint = Color.Black)
-                    Spacer(Modifier.width(8.dp))
-                    Text("ادغام تایم‌لاین و ساخت MP4 نهایی", color = Color.Black)
+                }
+                StudioTooltip("تغییر افکت سینمایی بین سکانس‌ها") {
+                    OutlinedButton(onClick = { showTransitionDialog = true }) {
+                        Icon(Icons.Rounded.AutoAwesomeMotion, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("ترنزیشن: ${project.transitionStyle.titleFa}")
+                    }
+                }
+            }
+
+            StudioTooltip("ادغام سخت‌افزاری تمام شات‌ها، صدای کلون‌شده، موزیک و زیرنویس در یک فایل MP4 استاندارد") {
+                Button(
+                    enabled = readyClips > 0 && !isMerging,
+                    onClick = {
+                        scope.launch {
+                            isMerging = true
+                            mergeProgress = 0.05f
+                            mergeMessage = "شروع رندر سلسله‌مراتبی تایم‌لاین..."
+                            val res = CommercialVideoMerger.mergeCommercialProject(
+                                context = context,
+                                project = project,
+                                product = product,
+                                workDir = storage.mediaDir("commercial_merge"),
+                                onProgress = { p, msg ->
+                                    mergeProgress = p
+                                    mergeMessage = msg
+                                }
+                            )
+                            isMerging = false
+                            res.onSuccess { mp4 ->
+                                onUpdate(project.copy(finalOutputPath = mp4.absolutePath, stage = ProjectStage.ASSEMBLED))
+                                onShowMessage("ویدئوی تبلیغاتی نهایی آماده شد ✅")
+                            }.onFailure { err ->
+                                onShowMessage(err.localizedMessage ?: "خطا در رندر نهایی")
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) {
+                    if (isMerging) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                        Spacer(Modifier.width(8.dp))
+                        Text(mergeMessage ?: "در حال ادغام...", color = Color.Black)
+                    } else {
+                        Icon(Icons.Rounded.MovieCreation, contentDescription = null, tint = Color.Black)
+                        Spacer(Modifier.width(8.dp))
+                        Text("ادغام تایم‌لاین و ساخت MP4 نهایی", color = Color.Black)
+                    }
                 }
             }
 
@@ -737,30 +741,34 @@ fun CommercialTimelineStudio(
             val outFile = project.finalOutputPath.takeIf { it.isNotBlank() }?.let(::File)
             if (outFile != null && outFile.exists()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        scope.launch {
-                            val uri = VideoAudioMuxer.saveVideoToGallery(context, outFile, "DadeyarAd_${System.currentTimeMillis()}")
-                            onShowMessage(if (uri != null) "در گالری ذخیره شد ✅" else "خطا در ذخیره")
-                        }
-                    }) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("ذخیره در گالری", color = Color.Black)
-                    }
-                    OutlinedButton(onClick = {
-                        runCatching {
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
-                            val intent = Intent(Intent.ACTION_SEND).apply {
-                                type = "video/mp4"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    StudioTooltip("ذخیره فایل MP4 نهایی در گالری (Movies/DadeyarStudio)") {
+                        Button(onClick = {
+                            scope.launch {
+                                val uri = VideoAudioMuxer.saveVideoToGallery(context, outFile, "DadeyarAd_${System.currentTimeMillis()}")
+                                onShowMessage(if (uri != null) "در گالری ذخیره شد ✅" else "خطا در ذخیره")
                             }
-                            context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری ویدئو"))
+                        }) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("ذخیره در گالری", color = Color.Black)
                         }
-                    }) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("ارسال به مشتری")
+                    }
+                    StudioTooltip("اشتراک‌گذاری مستقیم ویدئو در پیام‌رسان‌ها یا ارسال برای مشتری") {
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "video/mp4"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری ویدئو"))
+                            }
+                        }) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("ارسال به مشتری")
+                        }
                     }
                 }
             }
@@ -805,22 +813,25 @@ fun CommercialTimelineStudio(
                             )
                             Text(bgm.titleFa, modifier = Modifier.weight(1f))
                             if (bgm != BgmStyle.NONE) {
-                                androidx.compose.material3.IconButton(onClick = {
-                                    if (previewingBgm == bgm) {
-                                        bgmPreviewPlayer.stop()
-                                        previewingBgm = null
-                                    } else {
-                                        previewingBgm = bgm
-                                        scope.launch {
-                                            val sampleWav = File(context.cacheDir, "bgm_prev_${bgm.name}.wav")
-                                            withContext(Dispatchers.IO) {
-                                                val pcm = BgmSynthesizer.generateMono44100(bgm, 4.5f)
-                                                WavUtils.writeWav(sampleWav, WavUtils.normalizeAndSoftLimit(pcm), 44100, 1)
+                                StudioTooltipIconButton(
+                                    tooltipFa = if (previewingBgm == bgm) "توقف پیش‌نمایش موزیک" else "شنیدن نمونه صدای این سبک",
+                                    onClick = {
+                                        if (previewingBgm == bgm) {
+                                            bgmPreviewPlayer.stop()
+                                            previewingBgm = null
+                                        } else {
+                                            previewingBgm = bgm
+                                            scope.launch {
+                                                val sampleWav = File(context.cacheDir, "bgm_prev_${bgm.name}.wav")
+                                                withContext(Dispatchers.IO) {
+                                                    val pcm = BgmSynthesizer.generateMono44100(bgm, 4.5f)
+                                                    WavUtils.writeWav(sampleWav, WavUtils.normalizeAndSoftLimit(pcm), 44100, 1)
+                                                }
+                                                bgmPreviewPlayer.play(sampleWav) { previewingBgm = null }
                                             }
-                                            bgmPreviewPlayer.play(sampleWav) { previewingBgm = null }
                                         }
                                     }
-                                }) {
+                                ) {
                                     Icon(
                                         if (previewingBgm == bgm) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                                         contentDescription = "پیش‌نمایش موزیک"
@@ -840,6 +851,18 @@ fun CommercialTimelineStudio(
         )
     }
 
+    if (showTransitionDialog) {
+        TransitionPickerDialog(
+            currentStyle = project.transitionStyle,
+            onSelect = { tr ->
+                onUpdate(project.copy(transitionStyle = tr))
+                showTransitionDialog = false
+                onShowMessage("ترنزیشن روی «${tr.titleFa}» تنظیم شد")
+            },
+            onDismiss = { showTransitionDialog = false }
+        )
+    }
+
     previewModalVideoPath?.let { path ->
         VideoPreviewModal(
             videoPath = path,
@@ -848,7 +871,7 @@ fun CommercialTimelineStudio(
         )
     }
 
-    shotGenTargetIdx?.let { targetIdx ->
+    shotGenTarget?.let { (targetIdx, initialSrc) ->
         project.scenes.getOrNull(targetIdx)?.let { targetScene ->
             CommercialShotGeneratorDialog(
                 settings = settings,
@@ -858,16 +881,20 @@ fun CommercialTimelineStudio(
                 character = character,
                 environment = environment,
                 product = product,
-                onDismiss = { shotGenTargetIdx = null },
+                initialSource = initialSrc,
+                onDismiss = { shotGenTarget = null },
                 onVideoGenerated = { mp4File, methodLabelFa ->
                     val list = project.scenes.toMutableList().also {
                         it[targetIdx] = it[targetIdx].copy(
                             renderedClipPath = mp4File.absolutePath,
-                            isCompletedInFlow = true
+                            isCompletedInFlow = true,
+                            trimStartSec = 0f,
+                            trimEndSec = 0f
                         )
                     }
                     onUpdate(project.copy(scenes = list, stage = ProjectStage.FLOW_IN_PROGRESS))
-                    shotGenTargetIdx = null
+                    shotGenTarget = null
+                    audioVersion++
                     onShowMessage("شات ${targetIdx + 1} با روش «$methodLabelFa» ساخته و روی تایم‌لاین قرار گرفت ✅")
                 },
                 onSettingsAutoUpdated = onSettingsAutoUpdated

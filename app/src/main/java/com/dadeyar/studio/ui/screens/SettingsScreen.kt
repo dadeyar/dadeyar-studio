@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -39,6 +40,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -85,6 +87,8 @@ import com.dadeyar.studio.security.LicenseDuration
 import com.dadeyar.studio.security.LicenseStatus
 import com.dadeyar.studio.ui.components.HelpInfoButton
 import com.dadeyar.studio.ui.components.HelpTopic
+import com.dadeyar.studio.ui.components.StudioTooltip
+import com.dadeyar.studio.ui.components.StudioTooltipIconButton
 import com.dadeyar.studio.ui.screens.commercial.COLAB_NOTEBOOK_URL
 import kotlinx.coroutines.launch
 
@@ -176,13 +180,15 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("تنظیمات هسته و اتصال API", style = MaterialTheme.typography.headlineMedium)
-                Button(onClick = {
-                    onSaveSettings(draft)
-                    savedToast = true
-                }) {
-                    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("ذخیره تنظیمات")
+                StudioTooltip("ذخیره دائمی تمام تغییرات تنظیمات در حافظه امن دستگاه") {
+                    Button(onClick = {
+                        onSaveSettings(draft)
+                        savedToast = true
+                    }) {
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("ذخیره تنظیمات")
+                    }
                 }
             }
 
@@ -219,17 +225,19 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Button(
-                        onClick = {
-                            draft = ApiChannelResolver.applyFreeDefaultsPreset(draft)
-                            onSaveSettings(draft)
-                            freePresetAppliedToast = true
-                            savedToast = true
+                    StudioTooltip("پر کردن خودکار آدرس سرورهای رایگان HuggingFace بدون تغییر در کلید API اصلی شما") {
+                        Button(
+                            onClick = {
+                                draft = ApiChannelResolver.applyFreeDefaultsPreset(draft)
+                                onSaveSettings(draft)
+                                freePresetAppliedToast = true
+                                savedToast = true
+                            }
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("پر کردن خودکار آدرس‌های رایگان پیش‌فرض")
                         }
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("پر کردن خودکار آدرس‌های رایگان پیش‌فرض")
                     }
                     if (freePresetAppliedToast) {
                         Text(
@@ -281,7 +289,11 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = draft.aiApiKey,
                             onValueChange = {
-                                draft = draft.copy(aiApiKey = it)
+                                draft = if (draft.syncMainAiToRelay) {
+                                    draft.copy(aiApiKey = it, relayApiKey = it.trim())
+                                } else {
+                                    draft.copy(aiApiKey = it)
+                                }
                                 savedToast = false
                             },
                             label = { Text("کلید API هوش مصنوعی") },
@@ -293,7 +305,10 @@ fun SettingsScreen(
                                 androidx.compose.ui.text.input.PasswordVisualTransformation()
                             },
                             trailingIcon = {
-                                IconButton(onClick = { showApiKey = !showApiKey }) {
+                                StudioTooltipIconButton(
+                                    tooltipFa = if (showApiKey) "مخفی کردن کلید" else "نمایش کلید",
+                                    onClick = { showApiKey = !showApiKey }
+                                ) {
                                     Icon(
                                         if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                         contentDescription = null
@@ -332,7 +347,11 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = draft.aiCustomBaseUrl,
                             onValueChange = {
-                                draft = draft.copy(aiCustomBaseUrl = it)
+                                draft = if (draft.syncMainAiToRelay) {
+                                    draft.copy(aiCustomBaseUrl = it, relayBaseUrl = it.trim())
+                                } else {
+                                    draft.copy(aiCustomBaseUrl = it)
+                                }
                                 savedToast = false
                             },
                             label = { Text("آدرس Endpoint / گیت‌وی (اختیاری)") },
@@ -347,6 +366,68 @@ fun SettingsScreen(
                             },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    // Optional 1-click sync from Main AI channel to VPN-Free Gateway Relay (1-B)
+                    val toggleMainToRelay: (Boolean) -> Unit = { checked ->
+                        draft = if (checked) {
+                            draft.copy(
+                                syncMainAiToRelay = true,
+                                useGatewayRelay = true,
+                                relayBaseUrl = draft.aiCustomBaseUrl.trim(),
+                                relayApiKey = draft.aiApiKey.trim()
+                            )
+                        } else {
+                            draft.copy(syncMainAiToRelay = false)
+                        }
+                        savedToast = false
+                    }
+                    StudioTooltip("با فعال کردن این تیک، کلید و آدرس گیت‌وی همین بخش به‌صورت خودکار برای رله بدون فیلترشکن (بخش ۱-ب) نیز تنظیم می‌شوند") {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (draft.syncMainAiToRelay) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (draft.syncMainAiToRelay) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { toggleMainToRelay(!draft.syncMainAiToRelay) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Checkbox(
+                                    checked = draft.syncMainAiToRelay,
+                                    onCheckedChange = toggleMainToRelay
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        "استفاده از این کلید و آدرس گیت‌وی برای «حالت بدون فیلترشکن — رله امن گیت‌وی (Relay)»",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    Text(
+                                        "اختیاری: با انتخاب این تیک، کلید و آدرس گیت‌وی بالا خودکار در بخش ۱-ب هم تنظیم و رله فعال می‌شود (بخش ۱-ب همچنان جداگانه قابل ویرایش است).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (draft.syncMainAiToRelay && draft.aiCustomBaseUrl.isBlank()) {
+                        Text(
+                            "توجه: برای کارکرد رله امن گیت‌وی، آدرس گیت‌وی (مثلاً https://api.dadeyar.ir/v1) را در فیلد Endpoint بالا وارد کنید.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFFBBF24)
                         )
                     }
 
@@ -378,38 +459,42 @@ fun SettingsScreen(
 
                     // Live fetch models & advanced specialized model routing
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            enabled = !loadingModels && draft.aiApiKey.isNotBlank(),
-                            onClick = {
-                                scope.launch {
-                                    loadingModels = true
-                                    modelsStatusMsg = null
-                                    val res = aiService.fetchAvailableModels(draft)
-                                    loadingModels = false
-                                    res.onSuccess { list ->
-                                        fetchedModels = list
-                                        modelsStatusMsg = "${list.size} مدل فعال از سرور دریافت شد ✅"
-                                    }.onFailure { err ->
-                                        modelsStatusMsg = err.localizedMessage ?: "خطا در دریافت لیست مدل‌ها"
+                        StudioTooltip("دریافت مستقیم فهرست مدل‌های فعال از سرور متصل") {
+                            OutlinedButton(
+                                enabled = !loadingModels && draft.aiApiKey.isNotBlank(),
+                                onClick = {
+                                    scope.launch {
+                                        loadingModels = true
+                                        modelsStatusMsg = null
+                                        val res = aiService.fetchAvailableModels(draft)
+                                        loadingModels = false
+                                        res.onSuccess { list ->
+                                            fetchedModels = list
+                                            modelsStatusMsg = "${list.size} مدل فعال از سرور دریافت شد ✅"
+                                        }.onFailure { err ->
+                                            modelsStatusMsg = err.localizedMessage ?: "خطا در دریافت لیست مدل‌ها"
+                                        }
                                     }
                                 }
+                            ) {
+                                if (loadingModels) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text("دریافت لیست مدل‌های سرور")
                             }
-                        ) {
-                            if (loadingModels) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            Text("دریافت لیست مدل‌های سرور")
                         }
 
-                        OutlinedButton(
-                            onClick = { showAdvancedModels = !showAdvancedModels }
-                        ) {
-                            Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (showAdvancedModels) "بستن مدل‌های تخصصی (STT/TTS/بینایی)" else "تنظیم مدل‌های تخصصی (STT/TTS/بینایی)")
+                        StudioTooltip("تنظیم مدل مجزا برای تحلیل تصویر، تبدیل گفتار به متن (STT) و تبدیل متن به گفتار (TTS)") {
+                            OutlinedButton(
+                                onClick = { showAdvancedModels = !showAdvancedModels }
+                            ) {
+                                Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (showAdvancedModels) "بستن مدل‌های تخصصی (STT/TTS/بینایی)" else "تنظیم مدل‌های تخصصی (STT/TTS/بینایی)")
+                            }
                         }
                     }
 
@@ -433,7 +518,7 @@ fun SettingsScreen(
                         }
                         val shown = fetchedModels
                             .filter { modelsSearch.isBlank() || it.contains(modelsSearch.trim(), ignoreCase = true) }
-                            .take(24)
+                            .take(60)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             shown.forEach { m ->
                                 FilterChip(
@@ -507,27 +592,29 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        OutlinedButton(
-                            enabled = !testingAi,
-                            onClick = {
-                                onSaveSettings(draft)
-                                testingAi = true
-                                aiTestMessage = null
-                                scope.launch {
-                                    val res = aiService.testConnection(draft)
-                                    testingAi = false
-                                    aiTestOk = res.isSuccess
-                                    aiTestMessage = res.getOrElse { it.localizedMessage ?: "خطا در اتصال" }
+                        StudioTooltip("ارسال پیام آزمایشی برای اطمینان از صحت کلید و آدرس مدل") {
+                            OutlinedButton(
+                                enabled = !testingAi,
+                                onClick = {
+                                    onSaveSettings(draft)
+                                    testingAi = true
+                                    aiTestMessage = null
+                                    scope.launch {
+                                        val res = aiService.testConnection(draft)
+                                        testingAi = false
+                                        aiTestOk = res.isSuccess
+                                        aiTestMessage = res.getOrElse { it.localizedMessage ?: "خطا در اتصال" }
+                                    }
                                 }
+                            ) {
+                                if (testingAi) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text("تست اتصال هوش مصنوعی")
                             }
-                        ) {
-                            if (testingAi) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            Text("تست اتصال هوش مصنوعی")
                         }
                         if (aiTestMessage != null) {
                             Text(
@@ -581,16 +668,24 @@ fun SettingsScreen(
                         )
                     }
 
-                    Text(
-                        "اگر فیلدهای زیر خالی بمانند، آدرس و کلید API بخش ۱ به‌صورت خودکار برای رله استفاده می‌شوند:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (draft.syncMainAiToRelay) {
+                        Text(
+                            "همگام با کلید و گیت‌وی کانال اصلی (بخش ۱) ✓ — تغییر دستی فیلدهای زیر این همگام‌سازی را جدا می‌کند.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF34D399)
+                        )
+                    } else {
+                        Text(
+                            "اگر فیلدهای زیر خالی بمانند، آدرس و کلید API بخش ۱ به‌صورت خودکار برای رله استفاده می‌شوند:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         OutlinedTextField(
                             value = draft.relayBaseUrl,
-                            onValueChange = { draft = draft.copy(relayBaseUrl = it); savedToast = false },
+                            onValueChange = { draft = draft.copy(relayBaseUrl = it, syncMainAiToRelay = false); savedToast = false },
                             label = { Text("آدرس سرور رله گیت‌وی (اختیاری)") },
                             placeholder = { Text("پیش‌فرض: همان آدرس بخش ۱") },
                             singleLine = true,
@@ -598,7 +693,7 @@ fun SettingsScreen(
                         )
                         OutlinedTextField(
                             value = draft.relayApiKey,
-                            onValueChange = { draft = draft.copy(relayApiKey = it); savedToast = false },
+                            onValueChange = { draft = draft.copy(relayApiKey = it, syncMainAiToRelay = false); savedToast = false },
                             label = { Text("کلید API اختصاصی رله (اختیاری)") },
                             placeholder = { Text("پیش‌فرض: همان کلید API بخش ۱") },
                             singleLine = true,
@@ -608,7 +703,10 @@ fun SettingsScreen(
                                 androidx.compose.ui.text.input.PasswordVisualTransformation()
                             },
                             trailingIcon = {
-                                IconButton(onClick = { showRelayKey = !showRelayKey }) {
+                                StudioTooltipIconButton(
+                                    tooltipFa = if (showRelayKey) "مخفی کردن کلید رله" else "نمایش کلید رله",
+                                    onClick = { showRelayKey = !showRelayKey }
+                                ) {
                                     Icon(
                                         if (showRelayKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                         contentDescription = null
@@ -623,27 +721,29 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        OutlinedButton(
-                            enabled = !testingRelay,
-                            onClick = {
-                                scope.launch {
-                                    testingRelay = true
-                                    relayStatusMsg = null
-                                    val cfg = GatewayRelayConfig.fromSettings(draft.copy(useGatewayRelay = true))
-                                    val res = GatewayRelayConfig.checkCapabilities(cfg)
-                                    testingRelay = false
-                                    relayStatusOk = res.isSuccess
-                                    relayStatusMsg = res.getOrElse { it.localizedMessage ?: "خطا در بررسی رله" }
+                        StudioTooltip("بررسی آنلاین دسترسی رله گیت‌وی برای عبور HuggingFace و اینستاگرام") {
+                            OutlinedButton(
+                                enabled = !testingRelay,
+                                onClick = {
+                                    scope.launch {
+                                        testingRelay = true
+                                        relayStatusMsg = null
+                                        val cfg = GatewayRelayConfig.fromSettings(draft.copy(useGatewayRelay = true))
+                                        val res = GatewayRelayConfig.checkCapabilities(cfg)
+                                        testingRelay = false
+                                        relayStatusOk = res.isSuccess
+                                        relayStatusMsg = res.getOrElse { it.localizedMessage ?: "خطا در بررسی رله" }
+                                    }
                                 }
+                            ) {
+                                if (testingRelay) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text("تست وضعیت رله (/v1/relay/capabilities)")
                             }
-                        ) {
-                            if (testingRelay) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            Text("تست وضعیت رله (/v1/relay/capabilities)")
                         }
                         relayStatusMsg?.let { msg ->
                             Text(
@@ -711,57 +811,63 @@ fun SettingsScreen(
                                 )
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        ColabNotebookHelper.exportNotebookAndShare(context)
-                                            .onSuccess {
-                                                colabTestOk = true
-                                                colabTestMsg = "فایل نوت‌بوک (.ipynb) در Downloads/DadeyarStudio ذخیره شد ✅"
-                                            }
-                                            .onFailure {
-                                                colabTestOk = false
-                                                colabTestMsg = it.localizedMessage ?: "خطا در ذخیره فایل نوت‌بوک"
-                                            }
-                                    }
-                                ) {
-                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("ارسال / ذخیره نوت‌بوک (.ipynb)")
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        clipboard.setText(AnnotatedString(ColabNotebookHelper.getOneCellColabScript()))
-                                        colabTestOk = true
-                                        colabTestMsg = "کد آماده کپی شد ✅ فقط در Colab جدید Paste و اجرا کنید."
-                                        runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(COLAB_NOTEBOOK_URL)))
+                                StudioTooltip("ذخیره فایل نوت‌بوک آفلاین Colab روی دستگاه برای اجرا روی GPU رایگان") {
+                                    OutlinedButton(
+                                        onClick = {
+                                            ColabNotebookHelper.exportNotebookAndShare(context)
+                                                .onSuccess {
+                                                    colabTestOk = true
+                                                    colabTestMsg = "فایل نوت‌بوک (.ipynb) در Downloads/DadeyarStudio ذخیره شد ✅"
+                                                }
+                                                .onFailure {
+                                                    colabTestOk = false
+                                                    colabTestMsg = it.localizedMessage ?: "خطا در ذخیره فایل نوت‌بوک"
+                                                }
                                         }
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("ارسال / ذخیره نوت‌بوک (.ipynb)")
                                     }
-                                ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("کپی کد ۱-سلولی + Colab جدید")
                                 }
-                                OutlinedButton(
-                                    enabled = !testingColab && draft.colabVideoServerUrl.isNotBlank(),
-                                    onClick = {
-                                        scope.launch {
-                                            testingColab = true
-                                            colabTestMsg = null
-                                            val res = MultiSourceVideoGenerator().testColabServer(draft.colabVideoServerUrl)
-                                            testingColab = false
-                                            colabTestOk = res.isSuccess
-                                            colabTestMsg = res.getOrElse { it.localizedMessage ?: "خطا در اتصال" }
+                                StudioTooltip("کپی کد ۱-سلولی و باز کردن صفحه Google Colab در مرورگر") {
+                                    OutlinedButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(ColabNotebookHelper.getOneCellColabScript()))
+                                            colabTestOk = true
+                                            colabTestMsg = "کد آماده کپی شد ✅ فقط در Colab جدید Paste و اجرا کنید."
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(COLAB_NOTEBOOK_URL)))
+                                            }
                                         }
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("کپی کد ۱-سلولی + Colab جدید")
                                     }
-                                ) {
-                                    if (testingColab) {
-                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                                }
+                                StudioTooltip("بررسی سلامت و آنلاین بودن سرور تونل Colab / Kaggle") {
+                                    OutlinedButton(
+                                        enabled = !testingColab && draft.colabVideoServerUrl.isNotBlank(),
+                                        onClick = {
+                                            scope.launch {
+                                                testingColab = true
+                                                colabTestMsg = null
+                                                val res = MultiSourceVideoGenerator().testColabServer(draft.colabVideoServerUrl)
+                                                testingColab = false
+                                                colabTestOk = res.isSuccess
+                                                colabTestMsg = res.getOrElse { it.localizedMessage ?: "خطا در اتصال" }
+                                            }
+                                        }
+                                    ) {
+                                        if (testingColab) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("تست لینک Colab")
                                     }
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("تست لینک Colab")
                                 }
                             }
                             Row(
@@ -884,26 +990,28 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                                OutlinedButton(
-                                    enabled = !testingVideoApi,
-                                    onClick = {
-                                        scope.launch {
-                                            testingVideoApi = true
-                                            videoApiMsg = null
-                                            val res = MultiSourceVideoGenerator().testVideoApiChannel(draft)
-                                            testingVideoApi = false
-                                            videoApiOk = res.isSuccess
-                                            videoApiMsg = res.getOrElse { it.localizedMessage ?: "خطا در تست کانال ویدئو" }
+                                StudioTooltip("آزمایش اتصال به کانال API ساخت ویدئو") {
+                                    OutlinedButton(
+                                        enabled = !testingVideoApi,
+                                        onClick = {
+                                            scope.launch {
+                                                testingVideoApi = true
+                                                videoApiMsg = null
+                                                val res = MultiSourceVideoGenerator().testVideoApiChannel(draft)
+                                                testingVideoApi = false
+                                                videoApiOk = res.isSuccess
+                                                videoApiMsg = res.getOrElse { it.localizedMessage ?: "خطا در تست کانال ویدئو" }
+                                            }
                                         }
+                                    ) {
+                                        if (testingVideoApi) {
+                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        } else {
+                                            Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("تست کانال Video API")
                                     }
-                                ) {
-                                    if (testingVideoApi) {
-                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    }
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("تست کانال Video API")
                                 }
                                 videoApiMsg?.let { msg ->
                                     Text(
@@ -995,26 +1103,28 @@ fun SettingsScreen(
                                     )
                                 }
                             }
-                            OutlinedButton(
-                                enabled = !testingImageApi,
-                                onClick = {
-                                    scope.launch {
-                                        testingImageApi = true
-                                        imageApiMsg = null
-                                        val res = AiImageGeneratorService().testImageApiChannel(draft)
-                                        testingImageApi = false
-                                        imageApiOk = res.isSuccess
-                                        imageApiMsg = res.getOrElse { it.localizedMessage ?: "خطا در تست کانال تصویر" }
+                            StudioTooltip("آزمایش اتصال به کانال API ساخت تصویر") {
+                                OutlinedButton(
+                                    enabled = !testingImageApi,
+                                    onClick = {
+                                        scope.launch {
+                                            testingImageApi = true
+                                            imageApiMsg = null
+                                            val res = AiImageGeneratorService().testImageApiChannel(draft)
+                                            testingImageApi = false
+                                            imageApiOk = res.isSuccess
+                                            imageApiMsg = res.getOrElse { it.localizedMessage ?: "خطا در تست کانال تصویر" }
+                                        }
                                     }
+                                ) {
+                                    if (testingImageApi) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("تست کانال ساخت تصویر")
                                 }
-                            ) {
-                                if (testingImageApi) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
-                                }
-                                Spacer(Modifier.width(6.dp))
-                                Text("تست کانال ساخت تصویر")
                             }
                             imageApiMsg?.let { msg ->
                                 Text(

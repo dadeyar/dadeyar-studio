@@ -4,9 +4,14 @@ import com.dadeyar.studio.data.AiProviderType
 import com.dadeyar.studio.data.AiThinkingEffort
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.GeminiVoice
+import com.dadeyar.studio.engine.ColabNotebookHelper
+import com.dadeyar.studio.motion.model.MotionVoiceSource
+import com.dadeyar.studio.motion.model.SampleMotionProjects
+import com.dadeyar.studio.network.AiImageGeneratorService
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.GatewayRelayConfig
 import com.dadeyar.studio.network.GeminiTtsService
+import com.dadeyar.studio.network.MultiSourceVideoGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -182,5 +187,105 @@ class GatewayAndMultiModelTests {
         assertFalse(directRelay.isActive)
         assertEquals("https://graph.facebook.com/v21.0/12345/media", directRelay.metaGraphUrl("12345/media"))
         assertEquals("https://tmpfiles.org/api/v1/upload", directRelay.mediaUploadUrl(""))
+    }
+
+    @Test
+    fun syncMainAiToRelayUsesMainAiCredentialsAndPreservesManualOverrideWhenDisabled() {
+        val synced = AppSettings(
+            aiCustomBaseUrl = "https://main.dadeyar.ir/v1/chat/completions",
+            aiApiKey = "main-key-123",
+            relayBaseUrl = "https://old-relay.example.com",
+            relayApiKey = "old-relay-key",
+            syncMainAiToRelay = true,
+            useGatewayRelay = true
+        )
+        val syncedCfg = GatewayRelayConfig.fromSettings(synced)
+        assertTrue(syncedCfg.isActive)
+        assertEquals("https://main.dadeyar.ir", syncedCfg.gatewayRoot)
+        assertEquals("main-key-123", syncedCfg.apiKey)
+
+        val separate = synced.copy(syncMainAiToRelay = false)
+        val separateCfg = GatewayRelayConfig.fromSettings(separate)
+        assertTrue(separateCfg.isActive)
+        assertEquals("https://old-relay.example.com", separateCfg.gatewayRoot)
+        assertEquals("old-relay-key", separateCfg.apiKey)
+    }
+
+    @Test
+    fun parseCapabilitiesSummaryReadsNestedLimitsAndHfTokenStatus() {
+        val jsonOk = """
+            {
+              "ok": true,
+              "hf_token_configured": true,
+              "relays": {},
+              "limits": {
+                "max_upload_bytes": 26214400,
+                "media_ttl_seconds": 7200,
+                "stage_dir_cap_bytes": 419430400
+              }
+            }
+        """.trimIndent()
+        val summaryOk = GatewayRelayConfig.parseCapabilitiesSummary(jsonOk, "https://api.dadeyarsolutions.ir")
+        assertTrue(summaryOk.contains("HF_TOKEN/ZeroGPU فعال ✅"))
+        assertTrue(summaryOk.contains("سقف آپلود: 25MB"))
+        assertTrue(summaryOk.contains("نگهداری فایل: 2h"))
+
+        val jsonNoToken = """{"ok": true, "hf_token_configured": false, "limits": {"max_upload_bytes": 10485760, "media_ttl_seconds": 3600}}"""
+        val summaryNoToken = GatewayRelayConfig.parseCapabilitiesSummary(jsonNoToken, "https://api.dadeyarsolutions.ir")
+        assertTrue(summaryNoToken.contains("HF_TOKEN روی سرور تنظیم نشده ⚠️"))
+        assertTrue(summaryNoToken.contains("سقف آپلود: 10MB"))
+        assertTrue(summaryNoToken.contains("نگهداری فایل: 1h"))
+    }
+
+    @Test
+    fun friendlyHttpErrorExtractsDetailAndErrorMessageFor429And502() {
+        val err429 = AiProviderService.friendlyHttpError(429, """{"detail": "RPM limit exceeded"}""")
+        assertTrue(err429.contains("429"))
+        assertTrue(err429.contains("RPM limit exceeded"))
+
+        val err502 = AiProviderService.friendlyHttpError(502, """{"error": {"message": "Upstream pool busy"}}""")
+        assertTrue(err502.contains("502"))
+        assertTrue(err502.contains("Upstream pool busy"))
+    }
+
+    @Test
+    fun fluxInferPayloadMatchesSchnell6AndDev7Schemas() {
+        val schnell = AiImageGeneratorService.buildFluxInferPayload("Luxury perfume bottle", 768, 1344, 6)
+        assertEquals("""{"data": ["Luxury perfume bottle", 0, true, 768, 1344, 4]}""", schnell)
+
+        val dev = AiImageGeneratorService.buildFluxInferPayload("Luxury perfume bottle", 1344, 768, 7)
+        assertEquals("""{"data": ["Luxury perfume bottle", 0, true, 1344, 768, 3.5, 28]}""", dev)
+    }
+
+    @Test
+    fun colabOneCellScriptMatchesClientContractAndT4Offload() {
+        val script = ColabNotebookHelper.getOneCellColabScript()
+        assertTrue(script.contains("\"status\": \"completed\""))
+        assertTrue(script.contains("duration_sec: float"))
+        assertTrue(script.contains("image_base64: str"))
+        assertTrue(script.contains("enable_model_cpu_offload()"))
+        assertTrue(script.contains("LTXImageToVideoPipeline.from_pipe"))
+    }
+
+    @Test
+    fun videoApiResponseParsingAndRelativeMediaUrlResolution() {
+        val queued = MultiSourceVideoGenerator.parseVideoApiResponse("""{"task_id": "vid_123", "status": "queued"}""")
+        assertEquals("vid_123", queued.taskId)
+        assertEquals(null, queued.videoUrl)
+
+        val completed = MultiSourceVideoGenerator.parseVideoApiResponse(
+            """{"task_id": "vid_123", "status": "completed", "video_url": "/v1/relay/media/out.mp4"}"""
+        )
+        assertEquals("/v1/relay/media/out.mp4", completed.videoUrl)
+        assertEquals(
+            "https://api.dadeyarsolutions.ir/v1/relay/media/out.mp4",
+            MultiSourceVideoGenerator.resolveMediaDownloadUrl("/v1/relay/media/out.mp4", "https://api.dadeyarsolutions.ir/v1")
+        )
+    }
+
+    @Test
+    fun newEmptyMotionProjectDefaultsToGeminiTts() {
+        val proj = SampleMotionProjects.createEmptyManualProject("تست")
+        assertEquals(MotionVoiceSource.GEMINI_TTS, proj.voiceSource)
     }
 }

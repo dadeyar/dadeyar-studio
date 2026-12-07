@@ -78,7 +78,7 @@ class LipSyncVoiceReplacer(
         if (dialogueTextDiacritized.isBlank()) {
             extractedFlowWav.delete()
             return@withContext Result.failure(
-                RuntimeException("متن دیالوگ سکانس خالی است؛ برای تولید صدای گوینده، متن فارسی سکانس را در گام ۵ یا ۶ وارد کنید.")
+                RuntimeException("متن دیالوگ سکانس خالی است؛ برای تولید صدای گوینده، متن فارسی سکانس را در تب «دیالوگ و سناریو» وارد کنید.")
             )
         }
 

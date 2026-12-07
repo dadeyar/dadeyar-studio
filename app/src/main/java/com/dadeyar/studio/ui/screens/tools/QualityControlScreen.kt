@@ -63,7 +63,7 @@ fun QualityControlScreen(
     var logs by remember { mutableStateOf(telemetry.getLogs()) }
     var filterCategory by remember { mutableStateOf<QualityReportCategory?>(null) }
 
-    var feedbackComponent by remember { mutableStateOf("استودیو / ویزارد") }
+    var feedbackComponent by remember { mutableStateOf("استودیو / تایم‌لاین") }
     var feedbackTitle by remember { mutableStateOf("") }
     var feedbackBody by remember { mutableStateOf("") }
     var feedbackSeverity by remember { mutableStateOf(QualitySeverity.ERROR) }

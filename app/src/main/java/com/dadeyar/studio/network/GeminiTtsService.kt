@@ -32,8 +32,8 @@ class GeminiTtsService {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val defaultGeminiTtsModels = listOf(
-        "gemini-3.8-flash-tts",
-        "gemini-2.5-flash-preview-tts"
+        "gemini-2.5-flash-preview-tts",
+        "gemini-3.8-flash-tts"
     )
 
     suspend fun synthesizeSpeech(
@@ -160,7 +160,7 @@ class GeminiTtsService {
         return Result.failure(RuntimeException(lastError))
     }
 
-    private fun synthesizeViaOpenAiSpeech(
+    private suspend fun synthesizeViaOpenAiSpeech(
         settings: AppSettings,
         baseUrl: String,
         cleanKey: String,
@@ -178,55 +178,70 @@ class GeminiTtsService {
             speed = voiceConfig.speed.multiplier
         )
 
-        val req = Request.Builder()
-            .url(endpoint)
-            .header("Authorization", "Bearer $cleanKey")
-            .post(payload.toRequestBody(jsonMediaType))
-            .build()
+        var lastErrorMsg = "خطای تولید صوت /v1/audio/speech"
+        for (attempt in 0..1) {
+            val req = Request.Builder()
+                .url(endpoint)
+                .header("Authorization", "Bearer $cleanKey")
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
 
-        return try {
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    val errBody = resp.body?.string().orEmpty()
-                    val msg = "خطای سرویس تولید صوت (${resp.code}): ${errBody.take(140)}"
-                    com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
-                        category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
-                        component = "GeminiTtsService(OpenAI:$ttsModel)",
-                        title = "خطای تولید صوت /v1/audio/speech (${resp.code})",
-                        causeSummary = msg
-                    )
-                    return Result.failure(RuntimeException(msg))
-                }
-                val bytes = resp.body?.bytes() ?: return Result.failure(IllegalStateException("فایل صوتی خروجی خالی بود."))
-                outWavFile.parentFile?.mkdirs()
-                if (bytes.size > 44 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF") {
-                    outWavFile.writeBytes(bytes)
-                } else {
-                    val tempFile = File(outWavFile.parentFile, "tts_raw_${System.currentTimeMillis()}.tmp")
-                    try {
-                        tempFile.writeBytes(bytes)
-                        val decRes = AudioDecoder.decodeFileToMono44100Wav(tempFile, outWavFile)
-                        if (decRes.isFailure) {
-                            tempFile.copyTo(outWavFile, overwrite = true)
+            try {
+                var shouldRetry429 = false
+                val res = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        val errBody = resp.body?.string().orEmpty()
+                        if (resp.code == 429 && attempt == 0) {
+                            shouldRetry429 = true
+                            return@use null
                         }
-                    } finally {
-                        tempFile.delete()
+                        val friendly = AiProviderService.friendlyHttpError(resp.code, errBody)
+                        lastErrorMsg = "خطای سرویس تولید صوت (${resp.code}): $friendly"
+                        com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                            category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                            component = "GeminiTtsService(OpenAI:$ttsModel)",
+                            title = "خطای تولید صوت /v1/audio/speech (${resp.code})",
+                            causeSummary = lastErrorMsg
+                        )
+                        return@use Result.failure<Float>(RuntimeException(lastErrorMsg))
                     }
+                    val bytes = resp.body?.bytes()
+                        ?: return@use Result.failure<Float>(IllegalStateException("فایل صوتی خروجی خالی بود."))
+                    outWavFile.parentFile?.mkdirs()
+                    if (bytes.size > 44 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF") {
+                        outWavFile.writeBytes(bytes)
+                    } else {
+                        val tempFile = File(outWavFile.parentFile, "tts_raw_${System.currentTimeMillis()}.tmp")
+                        try {
+                            tempFile.writeBytes(bytes)
+                            val decRes = AudioDecoder.decodeFileToMono44100Wav(tempFile, outWavFile)
+                            if (decRes.isFailure) {
+                                tempFile.copyTo(outWavFile, overwrite = true)
+                            }
+                        } finally {
+                            tempFile.delete()
+                        }
+                    }
+                    val dur = WavUtils.getWavDurationSec(outWavFile).coerceAtLeast(1.5f)
+                    Result.success(dur)
                 }
-                val dur = WavUtils.getWavDurationSec(outWavFile).coerceAtLeast(1.5f)
-                Result.success(dur)
-            }
-        } catch (e: Exception) {
-            if (e !is kotlinx.coroutines.CancellationException) {
+                if (shouldRetry429) {
+                    delay(3000L)
+                    continue
+                }
+                if (res != null) return res
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
                     category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
                     component = "GeminiTtsService(OpenAI:$ttsModel)",
                     title = "اختلال اتصال به سرویس /v1/audio/speech",
                     throwable = e
                 )
+                return Result.failure(RuntimeException("خطای تولید صوت OpenAI/Gateway: ${e.localizedMessage ?: "نامشخص"}", e))
             }
-            Result.failure(RuntimeException("خطای تولید صوت OpenAI/Gateway: ${e.localizedMessage ?: "نامشخص"}", e))
         }
+        return Result.failure(RuntimeException(lastErrorMsg))
     }
 
     private fun extractAudioInlineData(rawResponse: String): Pair<String, String> {

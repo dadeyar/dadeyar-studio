@@ -57,6 +57,7 @@ import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.OmniVoiceSpaceService
 import com.dadeyar.studio.network.StudioAiWorkflows
 import com.dadeyar.studio.network.VoiceStudioService
+import com.dadeyar.studio.ui.components.StudioTooltip
 import com.dadeyar.studio.ui.screens.tools.AutoDubScreen
 import com.dadeyar.studio.ui.screens.tools.CharacterStudioScreen
 import com.dadeyar.studio.ui.screens.tools.EnvironmentStudioScreen
@@ -299,39 +300,41 @@ fun ToolsHubScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             modules.forEach { mod ->
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier
-                        .width(340.dp)
-                        .border(1.dp, mod.accent.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                        .clickable { activeRoute = mod.route }
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                StudioTooltip("باز کردن ${mod.title}") {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .width(340.dp)
+                            .border(1.dp, mod.accent.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                            .clickable { activeRoute = mod.route }
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(mod.icon, contentDescription = null, tint = mod.accent, modifier = Modifier.size(28.dp))
-                            AssistChip(
-                                onClick = { activeRoute = mod.route },
-                                label = { Text(mod.statusBadge) },
-                                colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = mod.accent.copy(alpha = 0.16f),
-                                    labelColor = mod.accent
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(mod.icon, contentDescription = null, tint = mod.accent, modifier = Modifier.size(28.dp))
+                                AssistChip(
+                                    onClick = { activeRoute = mod.route },
+                                    label = { Text(mod.statusBadge) },
+                                    colors = AssistChipDefaults.assistChipColors(
+                                        containerColor = mod.accent.copy(alpha = 0.16f),
+                                        labelColor = mod.accent
+                                    )
                                 )
+                            }
+                            Text(mod.title, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                mod.description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Text(mod.title, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            mod.description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }

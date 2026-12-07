@@ -296,6 +296,7 @@ fun VideoPreviewModal(
                                     setVideoURI(Uri.fromFile(file))
                                     setOnPreparedListener { mp ->
                                         mp.isLooping = true
+                                        mp.setVolume(1.0f, 1.0f)
                                         start()
                                     }
                                 }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
@@ -38,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,21 +53,22 @@ import com.dadeyar.studio.data.ProjectType
 import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
+import com.dadeyar.studio.motion.model.MotionProject
+import com.dadeyar.studio.motion.model.SampleMotionProjects
+import com.dadeyar.studio.motion.storage.MotionStorage
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.OmniVoiceSpaceService
 import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.security.LicenseStatus
-import com.dadeyar.studio.ui.screens.commercial.CommercialWizardScreen
-import com.dadeyar.studio.ui.screens.motion.MotionStudioScreen
+import com.dadeyar.studio.ui.components.StudioTooltip
 
-enum class StudioDestination(val labelFa: String, val icon: ImageVector) {
-    HOME("خانه", Icons.Rounded.Home),
-    COMMERCIAL("تبلیغات", Icons.Rounded.MovieCreation),
-    MOTION("موشن‌گرافیک", Icons.Rounded.AutoAwesome),
-    TOOLS("ابزارها", Icons.Rounded.Build),
-    SETTINGS("تنظیمات", Icons.Rounded.Settings),
-    ABOUT("درباره ما", Icons.Rounded.Info)
+enum class StudioDestination(val labelFa: String, val icon: ImageVector, val tooltipFa: String) {
+    HOME("خانه", Icons.Rounded.Home, "نمای کلی پروژه‌ها، قالب‌های آماده و شروع سریع"),
+    STUDIO("استودیو", Icons.Rounded.MovieCreation, "استودیوی یکپارچه ویدئو، تبلیغات و موشن‌گرافیک"),
+    TOOLS("ابزارها", Icons.Rounded.Build, "دوبله، کلون صدا، گفتار به متن، کاراکتر، محصول و محیط"),
+    SETTINGS("تنظیمات", Icons.Rounded.Settings, "کلیدهای API، رله بدون فیلترشکن، Colab و گزارش‌ها"),
+    ABOUT("درباره ما", Icons.Rounded.Info, "معرفی راهکار های داده یار و سازنده برنامه")
 }
 
 @Composable
@@ -80,43 +81,71 @@ fun MainShellScreen(
     omniVoiceService: OmniVoiceSpaceService,
     geminiTtsService: GeminiTtsService
 ) {
+    val context = LocalContext.current
+    val motionStorage = remember(context) { MotionStorage(context) }
+
     var destination by remember { mutableStateOf(StudioDestination.HOME) }
+    var studioMode by remember { mutableStateOf(StudioMode.COMMERCIAL) }
     var directToolRoute by remember { mutableStateOf<ToolRoute?>(null) }
     var returnDestinationAfterTool by remember { mutableStateOf<StudioDestination?>(null) }
+
     var settings by remember { mutableStateOf(storage.getSettings()) }
     var projects by remember { mutableStateOf(storage.getProjects()) }
+    var motionProjects by remember { mutableStateOf(motionStorage.loadProjects()) }
     var characters by remember { mutableStateOf(storage.getCharacters()) }
     var environments by remember { mutableStateOf(storage.getEnvironments()) }
     var products by remember { mutableStateOf(storage.getProducts()) }
     var voiceProfiles by remember { mutableStateOf(storage.getVoiceProfiles()) }
-    var activeProjectId by remember { mutableStateOf(projects.firstOrNull()?.id) }
+
+    val commercialProjects = remember(projects) {
+        projects.filter { it.projectType == ProjectType.COMMERCIAL_AD }
+    }
+    var activeCommercialProjectId by remember {
+        mutableStateOf(commercialProjects.firstOrNull()?.id)
+    }
+    var activeMotionProjectId by remember {
+        mutableStateOf(motionProjects.first().id)
+    }
 
     LaunchedEffect(destination) {
         characters = storage.getCharacters()
         environments = storage.getEnvironments()
         products = storage.getProducts()
         voiceProfiles = storage.getVoiceProfiles()
+        motionProjects = motionStorage.loadProjects()
     }
 
-    val activeProject = projects.firstOrNull { it.id == activeProjectId } ?: projects.firstOrNull()
+    val activeCommercialProject = commercialProjects.firstOrNull { it.id == activeCommercialProjectId }
+        ?: commercialProjects.firstOrNull()
+    val activeMotionProject = motionProjects.firstOrNull { it.id == activeMotionProjectId }
+        ?: motionProjects.first()
 
     val onCreateProject: (String, String, ProjectType, AspectRatio) -> Unit = { name, client, type, ratio ->
-        val created = StudioProject(
-            name = name,
-            clientName = client,
-            projectType = type,
-            aspectRatio = ratio,
-            subtitlesEnabled = settings.defaultSubtitlesEnabled,
-            transitionStyle = settings.defaultTransitionStyle,
-            outroBrandName = settings.defaultBrandName,
-            outroBrandHandle = settings.defaultBrandHandle
-        )
-        projects = storage.upsertProject(created)
-        activeProjectId = created.id
-        destination = if (type == ProjectType.COMMERCIAL_AD) {
-            StudioDestination.COMMERCIAL
+        if (type == ProjectType.COMMERCIAL_AD) {
+            val created = StudioProject(
+                name = name,
+                clientName = client,
+                projectType = ProjectType.COMMERCIAL_AD,
+                aspectRatio = ratio,
+                subtitlesEnabled = settings.defaultSubtitlesEnabled,
+                transitionStyle = settings.defaultTransitionStyle,
+                outroBrandName = settings.defaultBrandName,
+                outroBrandHandle = settings.defaultBrandHandle,
+                scenes = emptyList()
+            )
+            projects = storage.upsertProject(created)
+            activeCommercialProjectId = created.id
+            studioMode = StudioMode.COMMERCIAL
+            destination = StudioDestination.STUDIO
         } else {
-            StudioDestination.MOTION
+            val createdMotion = SampleMotionProjects.createEmptyManualProject(title = name).copy(
+                aspectRatio = ratio,
+                transitionStyle = settings.defaultTransitionStyle
+            )
+            motionProjects = motionStorage.upsertProject(createdMotion)
+            activeMotionProjectId = createdMotion.id
+            studioMode = StudioMode.MOTION
+            destination = StudioDestination.STUDIO
         }
     }
 
@@ -129,15 +158,41 @@ fun MainShellScreen(
         )
         val created = tpl.applyToProject(base)
         projects = storage.upsertProject(created)
-        activeProjectId = created.id
-        destination = StudioDestination.COMMERCIAL
+        activeCommercialProjectId = created.id
+        studioMode = StudioMode.COMMERCIAL
+        destination = StudioDestination.STUDIO
+    }
+
+    val onOpenCommercialProject: (StudioProject) -> Unit = { proj ->
+        activeCommercialProjectId = proj.id
+        studioMode = StudioMode.COMMERCIAL
+        destination = StudioDestination.STUDIO
+    }
+
+    val onOpenMotionProject: (MotionProject) -> Unit = { proj ->
+        activeMotionProjectId = proj.id
+        studioMode = StudioMode.MOTION
+        destination = StudioDestination.STUDIO
+    }
+
+    val onDeleteCommercialProject: (String) -> Unit = { id ->
+        projects = storage.deleteProject(id)
+        if (activeCommercialProjectId == id) {
+            activeCommercialProjectId = projects.firstOrNull { it.projectType == ProjectType.COMMERCIAL_AD }?.id
+        }
+    }
+
+    val onDeleteMotionProject: (String) -> Unit = { id ->
+        motionProjects = motionStorage.deleteProject(id)
+        if (activeMotionProjectId == id || motionProjects.none { it.id == activeMotionProjectId }) {
+            activeMotionProjectId = motionProjects.first().id
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTabletWide = maxWidth >= 600.dp
 
         if (isTabletWide) {
-            // Xiaomi Pad 7 / Tablet wide layout (NavigationRail)
             Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
                 Row(
                     modifier = Modifier
@@ -167,8 +222,16 @@ fun MainShellScreen(
                         StudioDestination.entries.forEach { item ->
                             NavigationRailItem(
                                 selected = destination == item,
-                                onClick = { destination = item },
-                                icon = { Icon(item.icon, contentDescription = item.labelFa) },
+                                onClick = {
+                                    directToolRoute = null
+                                    returnDestinationAfterTool = null
+                                    destination = item
+                                },
+                                icon = {
+                                    StudioTooltip(item.tooltipFa) {
+                                        Icon(item.icon, contentDescription = item.labelFa)
+                                    }
+                                },
                                 label = { Text(item.labelFa) }
                             )
                         }
@@ -178,12 +241,18 @@ fun MainShellScreen(
 
                     DestinationContent(
                         destination = destination,
+                        studioMode = studioMode,
+                        onChangeStudioMode = { studioMode = it },
                         storage = storage,
+                        motionStorage = motionStorage,
                         settings = settings,
                         deviceId = deviceId,
                         licenseStatus = licenseStatus,
-                        projects = projects,
-                        activeProject = activeProject,
+                        allStudioProjects = projects,
+                        commercialProjects = commercialProjects,
+                        activeCommercialProject = activeCommercialProject,
+                        motionProjects = motionProjects,
+                        activeMotionProject = activeMotionProject,
                         characters = characters,
                         environments = environments,
                         products = products,
@@ -194,16 +263,12 @@ fun MainShellScreen(
                         geminiTtsService = geminiTtsService,
                         onCreateProject = onCreateProject,
                         onCreateFromTemplate = onCreateFromTemplate,
-                        onOpenProject = { proj ->
-                            activeProjectId = proj.id
-                            destination = if (proj.projectType == ProjectType.COMMERCIAL_AD) {
-                                StudioDestination.COMMERCIAL
-                            } else {
-                                StudioDestination.MOTION
-                            }
-                        },
-                        onDeleteProject = { id -> projects = storage.deleteProject(id) },
+                        onOpenCommercialProject = onOpenCommercialProject,
+                        onOpenMotionProject = onOpenMotionProject,
+                        onDeleteCommercialProject = onDeleteCommercialProject,
+                        onDeleteMotionProject = onDeleteMotionProject,
                         onProjectsChanged = { projects = it },
+                        onMotionProjectsChanged = { motionProjects = it },
                         onCharactersChanged = { characters = it },
                         onEnvironmentsChanged = { environments = it },
                         onProductsChanged = { products = it },
@@ -233,7 +298,6 @@ fun MainShellScreen(
                 }
             }
         } else {
-            // Compact / Phone / Split-Screen layout (Bottom NavigationBar)
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 bottomBar = {
@@ -246,7 +310,11 @@ fun MainShellScreen(
                                     returnDestinationAfterTool = null
                                     destination = item
                                 },
-                                icon = { Icon(item.icon, contentDescription = item.labelFa) },
+                                icon = {
+                                    StudioTooltip(item.tooltipFa) {
+                                        Icon(item.icon, contentDescription = item.labelFa)
+                                    }
+                                },
                                 label = { Text(item.labelFa, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             )
                         }
@@ -256,12 +324,18 @@ fun MainShellScreen(
                 Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                     DestinationContent(
                         destination = destination,
+                        studioMode = studioMode,
+                        onChangeStudioMode = { studioMode = it },
                         storage = storage,
+                        motionStorage = motionStorage,
                         settings = settings,
                         deviceId = deviceId,
                         licenseStatus = licenseStatus,
-                        projects = projects,
-                        activeProject = activeProject,
+                        allStudioProjects = projects,
+                        commercialProjects = commercialProjects,
+                        activeCommercialProject = activeCommercialProject,
+                        motionProjects = motionProjects,
+                        activeMotionProject = activeMotionProject,
                         characters = characters,
                         environments = environments,
                         products = products,
@@ -272,16 +346,12 @@ fun MainShellScreen(
                         geminiTtsService = geminiTtsService,
                         onCreateProject = onCreateProject,
                         onCreateFromTemplate = onCreateFromTemplate,
-                        onOpenProject = { proj ->
-                            activeProjectId = proj.id
-                            destination = if (proj.projectType == ProjectType.COMMERCIAL_AD) {
-                                StudioDestination.COMMERCIAL
-                            } else {
-                                StudioDestination.MOTION
-                            }
-                        },
-                        onDeleteProject = { id -> projects = storage.deleteProject(id) },
+                        onOpenCommercialProject = onOpenCommercialProject,
+                        onOpenMotionProject = onOpenMotionProject,
+                        onDeleteCommercialProject = onDeleteCommercialProject,
+                        onDeleteMotionProject = onDeleteMotionProject,
                         onProjectsChanged = { projects = it },
+                        onMotionProjectsChanged = { motionProjects = it },
                         onCharactersChanged = { characters = it },
                         onEnvironmentsChanged = { environments = it },
                         onProductsChanged = { products = it },
@@ -317,12 +387,18 @@ fun MainShellScreen(
 @Composable
 private fun DestinationContent(
     destination: StudioDestination,
+    studioMode: StudioMode,
+    onChangeStudioMode: (StudioMode) -> Unit,
     storage: StudioStorage,
+    motionStorage: MotionStorage,
     settings: AppSettings,
     deviceId: String,
     licenseStatus: LicenseStatus,
-    projects: List<StudioProject>,
-    activeProject: StudioProject?,
+    allStudioProjects: List<StudioProject>,
+    commercialProjects: List<StudioProject>,
+    activeCommercialProject: StudioProject?,
+    motionProjects: List<MotionProject>,
+    activeMotionProject: MotionProject,
     characters: List<CharacterPreset>,
     environments: List<EnvironmentPreset>,
     products: List<ProductAsset>,
@@ -333,9 +409,12 @@ private fun DestinationContent(
     geminiTtsService: GeminiTtsService,
     onCreateProject: (String, String, ProjectType, AspectRatio) -> Unit,
     onCreateFromTemplate: (CommercialAdTemplate) -> Unit,
-    onOpenProject: (StudioProject) -> Unit,
-    onDeleteProject: (String) -> Unit,
+    onOpenCommercialProject: (StudioProject) -> Unit,
+    onOpenMotionProject: (MotionProject) -> Unit,
+    onDeleteCommercialProject: (String) -> Unit,
+    onDeleteMotionProject: (String) -> Unit,
     onProjectsChanged: (List<StudioProject>) -> Unit,
+    onMotionProjectsChanged: (List<MotionProject>) -> Unit,
     onCharactersChanged: (List<CharacterPreset>) -> Unit,
     onEnvironmentsChanged: (List<EnvironmentPreset>) -> Unit,
     onProductsChanged: (List<ProductAsset>) -> Unit,
@@ -350,44 +429,47 @@ private fun DestinationContent(
         StudioDestination.HOME -> HomeScreen(
             settings = settings,
             licenseStatus = licenseStatus,
-            projects = projects,
+            commercialProjects = commercialProjects,
+            motionProjects = motionProjects,
             onCreateProject = onCreateProject,
             onCreateFromTemplate = onCreateFromTemplate,
-            onOpenProject = onOpenProject,
-            onDeleteProject = onDeleteProject,
+            onOpenCommercialProject = onOpenCommercialProject,
+            onOpenMotionProject = onOpenMotionProject,
+            onDeleteCommercialProject = onDeleteCommercialProject,
+            onDeleteMotionProject = onDeleteMotionProject,
             onGoSettings = { onNavigate(StudioDestination.SETTINGS) },
             onGoTools = { onNavigate(StudioDestination.TOOLS) }
         )
-        StudioDestination.COMMERCIAL -> CommercialWizardScreen(
+        StudioDestination.STUDIO -> UnifiedStudioScreen(
+            studioMode = studioMode,
+            onChangeStudioMode = onChangeStudioMode,
             storage = storage,
+            motionStorage = motionStorage,
             settings = settings,
-            project = activeProject,
+            commercialProjects = commercialProjects,
+            activeCommercialProject = activeCommercialProject,
+            motionProjects = motionProjects,
+            activeMotionProject = activeMotionProject,
             characters = characters,
             environments = environments,
             products = products,
             voiceProfiles = voiceProfiles,
             aiService = aiService,
+            voiceStudioService = voiceStudioService,
             omniVoiceService = omniVoiceService,
-            onProjectUpdated = { updated ->
-                onProjectsChanged(storage.upsertProject(updated))
-            },
-            onCreateDefaultProject = {
-                onCreateProject("تبلیغ جدید", "", ProjectType.COMMERCIAL_AD, settings.defaultAspectRatio)
-            },
+            geminiTtsService = geminiTtsService,
+            onSelectCommercialProject = onOpenCommercialProject,
+            onDeleteCommercialProject = onDeleteCommercialProject,
+            onCommercialProjectUpdated = { updated -> onProjectsChanged(storage.upsertProject(updated)) },
+            onSelectMotionProject = onOpenMotionProject,
+            onDeleteMotionProject = onDeleteMotionProject,
+            onMotionProjectsChanged = onMotionProjectsChanged,
+            onCreateProject = onCreateProject,
             onProductsChanged = onProductsChanged,
             onEnvironmentsChanged = onEnvironmentsChanged,
             onVoiceProfilesChanged = onVoiceProfilesChanged,
             onSettingsAutoUpdated = onSaveSettings,
-            onGoTools = { onNavigate(StudioDestination.TOOLS) },
             onOpenDirectTool = onOpenDirectTool
-        )
-        StudioDestination.MOTION -> MotionStudioScreen(
-            settings = settings,
-            aiService = aiService,
-            voiceStudioService = voiceStudioService,
-            omniVoiceService = omniVoiceService,
-            geminiTtsService = geminiTtsService,
-            voiceProfiles = voiceProfiles
         )
         StudioDestination.TOOLS -> ToolsHubScreen(
             storage = storage,
@@ -395,7 +477,7 @@ private fun DestinationContent(
             deviceId = deviceId,
             initialRoute = directToolRoute,
             onBackToCaller = onBackFromDirectTool,
-            projects = projects,
+            projects = allStudioProjects,
             characters = characters,
             environments = environments,
             products = products,

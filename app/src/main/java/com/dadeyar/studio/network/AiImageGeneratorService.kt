@@ -31,7 +31,7 @@ class AiImageGeneratorService {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
+        .readTimeout(310, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
@@ -45,7 +45,8 @@ class AiImageGeneratorService {
                 preferredUrl = settings.hfImageSpaceUrl,
                 fallbackUrls = listOf(ApiChannelResolver.DEFAULT_HF_IMAGE_SPACE),
                 preferredEndpoints = listOf("/infer", "/predict", "/generate"),
-                relayConfig = GatewayRelayConfig.fromSettings(settings)
+                relayConfig = GatewayRelayConfig.fromSettings(settings),
+                strictEndpointMatch = true
             )
             return@withContext res.fold(
                 onSuccess = { Result.success("سرویس تصویرسازی رایگان HuggingFace آماده است ✅ (${it.baseUrl})") },
@@ -109,23 +110,15 @@ class AiImageGeneratorService {
                 "https://black-forest-labs-flux-1-dev.hf.space"
             ),
             preferredEndpoints = listOf("/infer", "/predict", "/generate"),
-            relayConfig = relay
+            relayConfig = relay,
+            strictEndpointMatch = true
         )
         val space = spaceRes.getOrElse { return Result.failure(it) }
 
         return try {
             val (w, h) = if (aspectRatio == AspectRatio.PORTRAIT_9_16) 768 to 1344 else 1344 to 768
             val ep = space.apiName.trimStart('/')
-            val rawArgs = mutableListOf(
-                jsonEscape(promptEn),
-                "0",
-                "true",
-                w.toString(),
-                h.toString(),
-                "4"
-            )
-            val count = space.parameterCount.coerceIn(1, 6)
-            val payload = """{"data": [${rawArgs.take(count).joinToString(", ")}]}"""
+            val payload = buildFluxInferPayload(promptEn, w, h, space.parameterCount)
             val callUrl = "${space.baseUrl}/gradio_api/call/$ep"
             val callReq = Request.Builder().url(callUrl).post(payload.toRequestBody(jsonMediaType))
             relay.applyAuthIfNeeded(callReq, callUrl)
@@ -205,14 +198,15 @@ class AiImageGeneratorService {
                     if (resp.code == 404) {
                         error("گیت‌وی یا سرویس فعلی فاقد مسیر تصویرسازی (/v1/images/generations) است (404). لطفاً در تنظیمات بخش ۱-ج گزینه «اولویت با FLUX رایگان HuggingFace» را روشن کنید یا API مجزای تصویر (مثل DALL-E / Flux) بدهید.")
                     }
-                    error("خطای سرویس تصویرسازی (${resp.code}): ${bodyStr.take(150)}")
+                    error("خطای سرویس تصویرسازی (${resp.code}): ${AiProviderService.friendlyHttpError(resp.code, bodyStr)}")
                 }
                 val (b64, url) = extractImageResultFromJson(bodyStr)
                 outImageFile.parentFile?.mkdirs()
                 if (!b64.isNullOrBlank()) {
                     outImageFile.writeBytes(Base64.decode(b64, Base64.DEFAULT))
                 } else if (!url.isNullOrBlank()) {
-                    val dl = Request.Builder().url(url).get().build()
+                    val resolvedUrl = MultiSourceVideoGenerator.resolveMediaDownloadUrl(url, channel.baseUrl)
+                    val dl = Request.Builder().url(resolvedUrl).get().build()
                     client.newCall(dl).execute().use { dResp ->
                         if (!dResp.isSuccessful) error("دانلود تصویر خروجی ناموفق (${dResp.code})")
                         outImageFile.writeBytes(dResp.body?.bytes() ?: error("تصویر خالی بود"))
@@ -237,6 +231,23 @@ class AiImageGeneratorService {
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        fun buildFluxInferPayload(
+            promptEn: String,
+            width: Int,
+            height: Int,
+            paramCount: Int
+        ): String {
+            // flux-1-dev /infer has 7 params (includes guidance_scale=3.5, num_inference_steps=28);
+            // flux-1-schnell /infer has 6 params (steps=4).
+            val args = if (paramCount >= 7) {
+                listOf(jsonEscape(promptEn), "0", "true", width.toString(), height.toString(), "3.5", "28")
+            } else {
+                listOf(jsonEscape(promptEn), "0", "true", width.toString(), height.toString(), "4")
+            }
+            val count = paramCount.coerceIn(1, args.size)
+            return """{"data": [${args.take(count).joinToString(", ")}]}"""
+        }
 
         fun buildImageGenerationsEndpoint(customBaseUrl: String): String =
             "${AiProviderService.normalizeOpenAiApiBase(customBaseUrl)}/images/generations"
