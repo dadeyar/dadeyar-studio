@@ -113,7 +113,7 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
             return Result.failure(IllegalArgumentException("فایل صوتی ویدئو یافت نشد."))
         }
         var multimodalFailure: Throwable? = null
-        if (!settings.preferFreeHfWhisperStt) {
+        if (!settings.preferFreeHfWhisperStt && wavFile16k.length() <= 6_000_000L) {
             val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
             val prompt = """
                 Listen carefully to this video audio track and break all spoken dialogue into natural timed segments.

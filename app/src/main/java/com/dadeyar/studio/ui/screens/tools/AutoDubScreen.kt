@@ -104,6 +104,8 @@ fun AutoDubScreen(
             isBusy = true
             progressMessage = "در حال استخراج صوت ویدئو..."
             sourceVideoUri = uri
+            originalAudioWav?.delete()
+            originalAudioWav = null
             outputMp4File = null
             segments = emptyList()
             val dur = VideoAnalyzer.getVideoDurationSec(context, uri)
@@ -286,89 +288,90 @@ fun AutoDubScreen(
                         scope.launch {
                             isBusy = true
                             val workDir = storage.mediaDir("autodub")
-
-                            // Prepare reference voice sample if cloning
-                            val refFile: File? = when (voiceMode) {
-                                DubVoiceMode.CLONE_ORIGINAL -> {
-                                    progressMessage = "در حال استخراج نمونه صدای گوینده اصلی ویدئو..."
-                                    val firstStart = segments.firstOrNull()?.startSec ?: 0f
-                                    val sample = File(workDir, "auto_ref_${System.currentTimeMillis()}.wav")
-                                    withContext(Dispatchers.IO) {
-                                        VideoAnalyzer.trimWavFile(origWav, sample, startSec = firstStart, durationSec = 6.5f)
+                            val synthesizedFiles = mutableListOf<Pair<Float, File>>()
+                            var autoRefTemp: File? = null
+                            val mixedWav = File(workDir, "dub_mixed_${System.currentTimeMillis()}.wav")
+                            try {
+                                val refFile: File? = when (voiceMode) {
+                                    DubVoiceMode.CLONE_ORIGINAL -> {
+                                        progressMessage = "در حال استخراج نمونه صدای گوینده اصلی ویدئو..."
+                                        val firstStart = segments.firstOrNull()?.startSec ?: 0f
+                                        val sample = File(workDir, "auto_ref_${System.currentTimeMillis()}.wav")
+                                        autoRefTemp = sample
+                                        val trimRes = withContext(Dispatchers.IO) {
+                                            VideoAnalyzer.trimWavFile(origWav, sample, startSec = firstStart, durationSec = 6.5f)
+                                        }
+                                        if (trimRes.isFailure) throw (trimRes.exceptionOrNull() ?: IllegalStateException("خطا در برش نمونه صدای گوینده"))
+                                        sample
                                     }
-                                    sample
+                                    DubVoiceMode.CLONE_CUSTOM -> customRefWav
+                                    DubVoiceMode.GEMINI_TTS -> null
                                 }
-                                DubVoiceMode.CLONE_CUSTOM -> customRefWav
-                                DubVoiceMode.GEMINI_TTS -> null
-                            }
 
-                            if (voiceMode != DubVoiceMode.GEMINI_TTS && (refFile == null || !refFile.exists())) {
-                                isBusy = false
-                                progressMessage = null
-                                snackbar.showSnackbar("نمونه صدای مرجع آماده نیست.")
-                                return@launch
-                            }
-
-                            val synthesizedPairs = mutableListOf<Pair<Float, WavUtils.WavData>>()
-                            for ((i, seg) in segments.withIndex()) {
-                                progressRatio = (i + 1).toFloat() / (segments.size + 1).toFloat()
-                                progressMessage = "تولید صدای دوبله بخش ${i + 1} از ${segments.size}..."
-                                val segWav = File(workDir, "dub_seg_${i}_${System.currentTimeMillis()}.wav")
-                                val synthRes = if (voiceMode == DubVoiceMode.GEMINI_TTS) {
-                                    delay(900L)
-                                    geminiTtsService.synthesizeSpeech(
-                                        settings = settings,
-                                        text = seg.translatedText,
-                                        voiceConfig = VoiceConfig(geminiVoice = selectedGeminiVoice),
-                                        outWavFile = segWav
-                                    )
-                                } else {
-                                    omniVoiceService.cloneAndSynthesize(
-                                        spaceBaseUrl = settings.omniVoiceSpaceUrl,
-                                        targetText = seg.translatedText,
-                                        refAudioFile = refFile!!,
-                                        refText = "",
-                                        speed = 1.0f,
-                                        outWavFile = segWav,
-                                        relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
-                                    )
-                                }
-                                if (synthRes.isFailure) {
-                                    isBusy = false
-                                    progressMessage = null
-                                    snackbar.showSnackbar(synthRes.exceptionOrNull()?.localizedMessage ?: "خطا در تولید صدای بخش ${i + 1}")
+                                if (voiceMode != DubVoiceMode.GEMINI_TTS && (refFile == null || !refFile.exists())) {
+                                    snackbar.showSnackbar("نمونه صدای مرجع آماده نیست.")
                                     return@launch
                                 }
-                                val wavData = withContext(Dispatchers.IO) { WavUtils.readWav(segWav) }
-                                synthesizedPairs.add(seg.startSec to wavData)
-                            }
 
-                            progressMessage = "در حال میکس صدای دوبله و ترکیب نهایی با تصویر..."
-                            val mixedWav = File(workDir, "dub_mixed_${System.currentTimeMillis()}.wav")
-                            withContext(Dispatchers.IO) {
-                                val origMono = if (keepAmbientBed) {
-                                    WavUtils.toMono44100(WavUtils.readWav(origWav))
-                                } else null
-                                DubTrackAssembler.assembleDubTrack(
-                                    totalDurationSec = videoDurationSec,
-                                    segments = synthesizedPairs,
-                                    originalMono44100 = origMono,
-                                    keepAmbientBed = keepAmbientBed,
-                                    outWavFile = mixedWav
-                                )
-                            }
+                                for ((i, seg) in segments.withIndex()) {
+                                    progressRatio = (i + 1).toFloat() / (segments.size + 1).toFloat()
+                                    progressMessage = "تولید صدای دوبله بخش ${i + 1} از ${segments.size}..."
+                                    val segWav = File(workDir, "dub_seg_${i}_${System.currentTimeMillis()}.wav")
+                                    val synthRes = if (voiceMode == DubVoiceMode.GEMINI_TTS) {
+                                        delay(900L)
+                                        geminiTtsService.synthesizeSpeech(
+                                            settings = settings,
+                                            text = seg.translatedText,
+                                            voiceConfig = VoiceConfig(geminiVoice = selectedGeminiVoice),
+                                            outWavFile = segWav
+                                        )
+                                    } else {
+                                        omniVoiceService.cloneAndSynthesize(
+                                            spaceBaseUrl = settings.omniVoiceSpaceUrl,
+                                            targetText = seg.translatedText,
+                                            refAudioFile = refFile!!,
+                                            refText = "",
+                                            speed = 1.0f,
+                                            outWavFile = segWav,
+                                            relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
+                                        )
+                                    }
+                                    if (synthRes.isFailure) {
+                                        snackbar.showSnackbar(synthRes.exceptionOrNull()?.localizedMessage ?: "خطا در تولید صدای بخش ${i + 1}")
+                                        return@launch
+                                    }
+                                    synthesizedFiles.add(seg.startSec to segWav)
+                                }
 
-                            val outMp4 = File(workDir, "DadeyarDub_${System.currentTimeMillis()}.mp4")
-                            val muxRes = VideoAudioMuxer.muxVideoWithDubbedWav(context, videoUri, mixedWav, outMp4)
-                            isBusy = false
-                            progressMessage = null
-                            progressRatio = 0f
+                                progressMessage = "در حال میکس صدای دوبله و ترکیب نهایی با تصویر..."
+                                withContext(Dispatchers.IO) {
+                                    DubTrackAssembler.assembleDubTrackFromFile(
+                                        totalDurationSec = videoDurationSec,
+                                        segments = synthesizedFiles,
+                                        originalWavFile = if (keepAmbientBed) origWav else null,
+                                        keepAmbientBed = keepAmbientBed,
+                                        outWavFile = mixedWav
+                                    )
+                                }
 
-                            muxRes.onSuccess { file ->
-                                outputMp4File = file
-                                snackbar.showSnackbar("ویدئوی دوبله‌شده با موفقیت ساخته شد ✅")
-                            }.onFailure { err ->
-                                snackbar.showSnackbar(err.localizedMessage ?: "خطا در خروجی گرفتن ویدئو")
+                                val outMp4 = File(workDir, "DadeyarDub_${System.currentTimeMillis()}.mp4")
+                                val muxRes = VideoAudioMuxer.muxVideoWithDubbedWav(context, videoUri, mixedWav, outMp4)
+                                muxRes.onSuccess { file ->
+                                    outputMp4File = file
+                                    snackbar.showSnackbar("ویدئوی دوبله‌شده با موفقیت ساخته شد ✅")
+                                }.onFailure { err ->
+                                    snackbar.showSnackbar(err.localizedMessage ?: "خطا در خروجی گرفتن ویدئو")
+                                }
+                            } catch (t: Throwable) {
+                                if (t is kotlinx.coroutines.CancellationException) throw t
+                                snackbar.showSnackbar("خطا در فرآیند دوبله: ${t.localizedMessage ?: t.javaClass.simpleName}")
+                            } finally {
+                                isBusy = false
+                                progressMessage = null
+                                progressRatio = 0f
+                                autoRefTemp?.delete()
+                                mixedWav.delete()
+                                synthesizedFiles.forEach { it.second.delete() }
                             }
                         }
                     },

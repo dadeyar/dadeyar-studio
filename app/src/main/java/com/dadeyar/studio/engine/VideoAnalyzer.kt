@@ -7,11 +7,16 @@ import android.net.Uri
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 object VideoAnalyzer {
 
@@ -82,33 +87,118 @@ object VideoAnalyzer {
 
     fun trimWavFile(inWav: File, outWav: File, startSec: Float, durationSec: Float): Result<Float> {
         return runCatching {
-            val wav = WavUtils.readWav(inWav)
-            val mono = WavUtils.toMono44100(wav)
-            val startIdx = (startSec.coerceAtLeast(0f) * 44100f).roundToInt().coerceIn(0, mono.size)
-            val len = (durationSec.coerceAtLeast(1f) * 44100f).roundToInt()
-            val endIdx = min(mono.size, startIdx + len)
-            require(endIdx > startIdx) { "بازه زمانی انتخابی برای برش صدا نامعتبر است." }
-            val slice = mono.copyOfRange(startIdx, endIdx)
-            WavUtils.writeWav(outWav, WavUtils.normalizeAndSoftLimit(slice), sampleRate = 44100, channels = 1)
-            slice.size / 44100f
+            val hdr = WavUtils.readWavHeader(inWav)
+                ?: throw IllegalArgumentException("فایل WAV معتبر نیست.")
+            val ch = hdr.channels.coerceAtLeast(1)
+            val frameBytes = ch * 2
+            val totalFrames = hdr.dataSize / frameBytes.toLong()
+            val startFrame = (startSec.coerceAtLeast(0f).toDouble() * hdr.sampleRate)
+                .roundToLong().coerceIn(0L, totalFrames)
+            val desiredFrames = (durationSec.coerceAtLeast(1f).toDouble() * hdr.sampleRate).roundToLong()
+            val framesToRead = min(totalFrames - startFrame, desiredFrames).toInt()
+            require(framesToRead > 0) { "بازه زمانی انتخابی برای برش صدا نامعتبر است." }
+
+            val bytesToRead = framesToRead * frameBytes
+            val rawBytes = ByteArray(bytesToRead)
+            RandomAccessFile(inWav, "r").use { raf ->
+                raf.seek(hdr.dataOffset + startFrame * frameBytes.toLong())
+                raf.readFully(rawBytes)
+            }
+            val shorts = ShortArray(bytesToRead / 2)
+            ByteBuffer.wrap(rawBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts)
+            val mono44k = WavUtils.toMono44100(WavUtils.WavData(hdr.sampleRate, ch, shorts))
+            WavUtils.writeWav(outWav, WavUtils.normalizeAndSoftLimit(mono44k), sampleRate = 44100, channels = 1)
+            mono44k.size / 44100f
         }
     }
 
     /**
-     * Downsamples a WAV file to compact 16kHz mono WAV for fast Gemini multimodal upload.
+     * Streams & downsamples a WAV file to compact 16kHz mono WAV for fast STT / multimodal upload.
      */
-    fun downsampleWavTo16k(inWav: File, outWav: File, maxSeconds: Float = 120f): Result<File> {
+    fun downsampleWavTo16k(inWav: File, outWav: File, maxSeconds: Float = 300f): Result<File> {
         return runCatching {
-            val wav = WavUtils.readWav(inWav)
-            val mono44k = WavUtils.toMono44100(wav)
-            val maxSamples44k = min(mono44k.size, (maxSeconds * 44100f).roundToInt())
-            val ratio = 44100.0 / 16000.0
-            val outLen = (maxSamples44k / ratio).roundToInt().coerceAtLeast(1)
-            val out = ShortArray(outLen) { i ->
-                val srcIdx = (i * ratio).roundToInt().coerceIn(0, maxSamples44k - 1)
-                mono44k[srcIdx]
+            val hdr = WavUtils.readWavHeader(inWav)
+                ?: throw IllegalArgumentException("فایل WAV معتبر نیست.")
+            val ch = hdr.channels.coerceAtLeast(1)
+            val frameBytes = ch * 2
+            val totalFrames = hdr.dataSize / frameBytes.toLong()
+            val maxFrames = min(totalFrames, (maxSeconds.coerceAtLeast(1f).toDouble() * hdr.sampleRate).roundToLong())
+            require(maxFrames > 0L) { "فایل صوتی خالی است." }
+
+            outWav.parentFile?.mkdirs()
+            val ratio = hdr.sampleRate.toDouble() / 16000.0
+            var nextOutPos = 0.0
+            var globalIdx = 0L
+            var prevMono: Short = 0
+            var hasPrev = false
+            var outSampleCount = 0L
+
+            BufferedOutputStream(FileOutputStream(outWav), 32 * 1024).use { bos ->
+                bos.write(WavUtils.buildWavHeaderBytes(0L, sampleRate = 16000, channels = 1))
+                val outBuf = ByteArray(16384)
+                val outBb = ByteBuffer.wrap(outBuf).order(ByteOrder.LITTLE_ENDIAN)
+                var outPos = 0
+
+                RandomAccessFile(inWav, "r").use { raf ->
+                    raf.seek(hdr.dataOffset)
+                    val readBuf = ByteArray(32 * 1024)
+                    val readBb = ByteBuffer.wrap(readBuf).order(ByteOrder.LITTLE_ENDIAN)
+                    var remainingBytes = maxFrames * frameBytes.toLong()
+
+                    while (remainingBytes >= frameBytes) {
+                        val maxToRead = min(readBuf.size.toLong(), remainingBytes).toInt()
+                        val aligned = maxToRead - (maxToRead % frameBytes)
+                        if (aligned <= 0) break
+                        val n = raf.read(readBuf, 0, aligned)
+                        if (n <= 0) break
+                        val validFrames = n / frameBytes
+                        for (f in 0 until validFrames) {
+                            val base = f * frameBytes
+                            val mono: Short = if (ch == 1) {
+                                readBb.getShort(base)
+                            } else {
+                                var sum = 0
+                                for (c in 0 until ch) sum += readBb.getShort(base + c * 2).toInt()
+                                (sum / ch).toShort()
+                            }
+                            while (nextOutPos <= globalIdx.toDouble() + 1e-9) {
+                                val s = if (!hasPrev || globalIdx == 0L) {
+                                    mono
+                                } else {
+                                    val frac = (nextOutPos - (globalIdx - 1L).toDouble()).coerceIn(0.0, 1.0)
+                                    (prevMono * (1.0 - frac) + mono * frac)
+                                        .roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                                }
+                                if (outPos + 2 > outBuf.size) {
+                                    bos.write(outBuf, 0, outPos)
+                                    outPos = 0
+                                }
+                                outBb.putShort(outPos, s)
+                                outPos += 2
+                                outSampleCount++
+                                nextOutPos += ratio
+                            }
+                            prevMono = mono
+                            hasPrev = true
+                            globalIdx++
+                        }
+                        remainingBytes -= (validFrames * frameBytes).toLong()
+                    }
+                }
+                if (outPos > 0) bos.write(outBuf, 0, outPos)
             }
-            WavUtils.writeWav(outWav, out, sampleRate = 16000, channels = 1)
+
+            // Patch exact data size in WAV header
+            val actualDataBytes = (outSampleCount * 2L).coerceAtMost(0xFFFFFFFEL - 36L).toInt()
+            val patch = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
+            RandomAccessFile(outWav, "rw").use { raf ->
+                raf.seek(4L)
+                patch.clear(); patch.putInt(36 + actualDataBytes)
+                raf.write(patch.array())
+                raf.seek(40L)
+                patch.clear(); patch.putInt(actualDataBytes)
+                raf.write(patch.array())
+            }
             outWav
         }
     }

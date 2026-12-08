@@ -14,8 +14,9 @@ import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
+import kotlin.math.min
 
 /**
  * Fast hardware AAC encoder + zero-reencode video stream muxer for Auto-Dub output.
@@ -31,9 +32,18 @@ object VideoAudioMuxer {
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
         var audioEncoder: MediaCodec? = null
+        var tempConvertedWav: File? = null
         try {
-            val wav = WavUtils.readWav(dubbedWavFile)
-            val mono44k = WavUtils.toMono44100(wav)
+            var sourceWavForMux = dubbedWavFile
+            var hdr = WavUtils.readWavHeader(sourceWavForMux)
+            if (hdr == null || hdr.bitsPerSample != 16 || hdr.sampleRate != 44100 || hdr.channels != 1) {
+                val conv = File(outMp4File.parentFile ?: File("."), "mux_44k_${System.currentTimeMillis()}.wav")
+                tempConvertedWav = conv
+                AudioDecoder.decodeFileToMono44100Wav(dubbedWavFile, conv).getOrThrow()
+                sourceWavForMux = conv
+                hdr = WavUtils.readWavHeader(sourceWavForMux)
+                    ?: throw IllegalStateException("فرمت فایل صوتی دوبله معتبر نیست.")
+            }
 
             extractor.setDataSource(context, sourceVideoUri, null)
             var videoTrackIndex = -1
@@ -61,56 +71,65 @@ object VideoAudioMuxer {
                 start()
             }
 
-            val pcmBytes = ByteArray(mono44k.size * 2)
-            ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(mono44k)
-
             val encodedAudioPackets = mutableListOf<Pair<ByteArray, MediaCodec.BufferInfo>>()
             var encodedAudioFormat: MediaFormat? = null
             val info = MediaCodec.BufferInfo()
-            var offset = 0
             var inputDone = false
             var outputDone = false
             var totalSamplesFed = 0L
+            var remainingAudioBytes = hdr.dataSize
+            val streamChunk = ByteArray(16384)
 
-            while (!outputDone) {
-                if (!inputDone) {
-                    val inIdx = audioEncoder.dequeueInputBuffer(10_000)
-                    if (inIdx >= 0) {
-                        val inBuf = audioEncoder.getInputBuffer(inIdx)!!
-                        inBuf.clear()
-                        if (offset >= pcmBytes.size) {
-                            val ptsUs = totalSamplesFed * 1_000_000L / 44100L
-                            audioEncoder.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            val chunk = minOf(inBuf.remaining(), pcmBytes.size - offset)
-                            inBuf.put(pcmBytes, offset, chunk)
-                            val ptsUs = totalSamplesFed * 1_000_000L / 44100L
-                            audioEncoder.queueInputBuffer(inIdx, 0, chunk, ptsUs, 0)
-                            offset += chunk
-                            totalSamplesFed += (chunk / 2)
-                        }
-                    }
-                }
-                val outIdx = audioEncoder.dequeueOutputBuffer(info, 10_000)
-                when {
-                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        encodedAudioFormat = audioEncoder.outputFormat
-                    }
-                    outIdx >= 0 -> {
-                        val outBuf = audioEncoder.getOutputBuffer(outIdx)!!
-                        if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0) {
-                            val packet = ByteArray(info.size)
-                            outBuf.position(info.offset)
-                            outBuf.get(packet)
-                            val copyInfo = MediaCodec.BufferInfo().apply {
-                                set(0, info.size, info.presentationTimeUs, info.flags)
+            RandomAccessFile(sourceWavForMux, "r").use { raf ->
+                raf.seek(hdr.dataOffset)
+                while (!outputDone) {
+                    if (!inputDone) {
+                        val inIdx = audioEncoder.dequeueInputBuffer(10_000)
+                        if (inIdx >= 0) {
+                            val inBuf = audioEncoder.getInputBuffer(inIdx)!!
+                            inBuf.clear()
+                            if (remainingAudioBytes <= 1L) {
+                                val ptsUs = totalSamplesFed * 1_000_000L / 44100L
+                                audioEncoder.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                val want = min(min(inBuf.remaining(), streamChunk.size).toLong(), remainingAudioBytes).toInt() and 0x7FFFFFFE
+                                val read = if (want > 0) raf.read(streamChunk, 0, want) else -1
+                                if (read <= 1) {
+                                    val ptsUs = totalSamplesFed * 1_000_000L / 44100L
+                                    audioEncoder.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                    inputDone = true
+                                } else {
+                                    val even = read and 0x7FFFFFFE
+                                    inBuf.put(streamChunk, 0, even)
+                                    val ptsUs = totalSamplesFed * 1_000_000L / 44100L
+                                    audioEncoder.queueInputBuffer(inIdx, 0, even, ptsUs, 0)
+                                    remainingAudioBytes -= read.toLong()
+                                    totalSamplesFed += (even / 2)
+                                }
                             }
-                            encodedAudioPackets.add(packet to copyInfo)
                         }
-                        audioEncoder.releaseOutputBuffer(outIdx, false)
-                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            outputDone = true
+                    }
+                    val outIdx = audioEncoder.dequeueOutputBuffer(info, 10_000)
+                    when {
+                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            encodedAudioFormat = audioEncoder.outputFormat
+                        }
+                        outIdx >= 0 -> {
+                            val outBuf = audioEncoder.getOutputBuffer(outIdx)!!
+                            if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0) {
+                                val packet = ByteArray(info.size)
+                                outBuf.position(info.offset)
+                                outBuf.get(packet)
+                                val copyInfo = MediaCodec.BufferInfo().apply {
+                                    set(0, info.size, info.presentationTimeUs, info.flags)
+                                }
+                                encodedAudioPackets.add(packet to copyInfo)
+                            }
+                            audioEncoder.releaseOutputBuffer(outIdx, false)
+                            if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                outputDone = true
+                            }
                         }
                     }
                 }
@@ -127,7 +146,11 @@ object VideoAudioMuxer {
             muxer.start()
 
             extractor.selectTrack(videoTrackIndex)
-            val vBuf = ByteBuffer.allocate(512 * 1024)
+            val maxInputHint = if (videoFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                videoFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+            } else 0
+            val vBufSize = maxInputHint.coerceIn(2 * 1024 * 1024, 4 * 1024 * 1024)
+            val vBuf = ByteBuffer.allocate(vBufSize)
             val vInfo = MediaCodec.BufferInfo()
             while (true) {
                 val sampleSize = extractor.readSampleData(vBuf, 0)
@@ -153,6 +176,7 @@ object VideoAudioMuxer {
         } catch (e: Exception) {
             Result.failure(RuntimeException("خطا در ترکیب ویدئو و صدای دوبله: ${e.localizedMessage ?: "نامشخص"}", e))
         } finally {
+            tempConvertedWav?.delete()
             runCatching { audioEncoder?.stop() }
             runCatching { audioEncoder?.release() }
             runCatching { muxer?.release() }

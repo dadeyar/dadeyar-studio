@@ -1,7 +1,11 @@
 package com.dadeyar.studio.engine
 
-import java.io.ByteArrayOutputStream
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -12,45 +16,132 @@ import kotlin.math.tanh
 
 object WavUtils {
 
+    data class WavHeaderInfo(
+        val sampleRate: Int,
+        val channels: Int,
+        val bitsPerSample: Int,
+        val dataOffset: Long,
+        val dataSize: Long
+    )
+
     data class WavData(
         val sampleRate: Int,
         val channels: Int,
         val samples: ShortArray
     )
 
+    fun buildWavHeaderBytes(dataSize: Long, sampleRate: Int = 44100, channels: Int = 1): ByteArray {
+        val clampedSize = dataSize.coerceAtLeast(0L).coerceAtMost(0xFFFFFFFEL - 36L).toInt()
+        val buf = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+        buf.put('R'.code.toByte())
+        buf.put('I'.code.toByte())
+        buf.put('F'.code.toByte())
+        buf.put('F'.code.toByte())
+        buf.putInt(36 + clampedSize)
+        buf.put('W'.code.toByte())
+        buf.put('A'.code.toByte())
+        buf.put('V'.code.toByte())
+        buf.put('E'.code.toByte())
+        buf.put('f'.code.toByte())
+        buf.put('m'.code.toByte())
+        buf.put('t'.code.toByte())
+        buf.put(' '.code.toByte())
+        buf.putInt(16)
+        buf.putShort(1)
+        buf.putShort(channels.toShort())
+        buf.putInt(sampleRate)
+        buf.putInt(sampleRate * channels * 2)
+        buf.putShort((channels * 2).toShort())
+        buf.putShort(16)
+        buf.put('d'.code.toByte())
+        buf.put('a'.code.toByte())
+        buf.put('t'.code.toByte())
+        buf.put('a'.code.toByte())
+        buf.putInt(clampedSize)
+        return buf.array()
+    }
+
+    /**
+     * Reads only RIFF/WAVE chunk headers in O(1) memory.
+     * Immediately returns null on MP4/MP3/M4A files after inspecting the first 12 bytes.
+     */
+    fun readWavHeader(file: File): WavHeaderInfo? {
+        if (!file.exists() || file.length() < 44L) return null
+        return runCatching {
+            RandomAccessFile(file, "r").use { raf ->
+                val len = raf.length()
+                val intro = ByteArray(12)
+                raf.readFully(intro)
+                if (String(intro, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                    String(intro, 8, 4, Charsets.US_ASCII) != "WAVE"
+                ) {
+                    return null
+                }
+                var pos = 12L
+                var sampleRate = 44100
+                var channels = 1
+                var bitsPerSample = 16
+                var dataOffset = -1L
+                var dataSize = 0L
+                val chunkHdr = ByteArray(8)
+                val fmtBuf = ByteArray(16)
+
+                while (pos + 8L <= len) {
+                    raf.seek(pos)
+                    raf.readFully(chunkHdr)
+                    val hdrBb = ByteBuffer.wrap(chunkHdr).order(ByteOrder.LITTLE_ENDIAN)
+                    val chunkId = String(chunkHdr, 0, 4, Charsets.US_ASCII)
+                    val rawSize = hdrBb.getInt(4).toLong() and 0xFFFFFFFFL
+                    val dataStart = pos + 8L
+                    val safeSize = min(rawSize, (len - dataStart).coerceAtLeast(0L))
+
+                    if (chunkId == "fmt " && safeSize >= 16L) {
+                        raf.seek(dataStart)
+                        raf.readFully(fmtBuf)
+                        val fmtBb = ByteBuffer.wrap(fmtBuf).order(ByteOrder.LITTLE_ENDIAN)
+                        channels = fmtBb.getShort(2).toInt() and 0xFFFF
+                        sampleRate = fmtBb.getInt(4)
+                        bitsPerSample = fmtBb.getShort(14).toInt() and 0xFFFF
+                    } else if (chunkId == "data" && safeSize > 0L) {
+                        dataOffset = dataStart
+                        dataSize = safeSize
+                        break
+                    }
+                    if (rawSize <= 0L) break
+                    pos = dataStart + rawSize + (rawSize and 1L)
+                }
+
+                if (dataOffset < 0L || sampleRate <= 0 || channels <= 0) null
+                else WavHeaderInfo(
+                    sampleRate = sampleRate,
+                    channels = channels,
+                    bitsPerSample = bitsPerSample,
+                    dataOffset = dataOffset,
+                    dataSize = dataSize
+                )
+            }
+        }.getOrNull()
+    }
+
     fun writeWav(file: File, samples: ShortArray, sampleRate: Int = 44100, channels: Int = 1) {
         file.parentFile?.mkdirs()
-        val dataSize = samples.size * 2
-        val buffer = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
-        buffer.put('R'.code.toByte())
-        buffer.put('I'.code.toByte())
-        buffer.put('F'.code.toByte())
-        buffer.put('F'.code.toByte())
-        buffer.putInt(36 + dataSize)
-        buffer.put('W'.code.toByte())
-        buffer.put('A'.code.toByte())
-        buffer.put('V'.code.toByte())
-        buffer.put('E'.code.toByte())
-        buffer.put('f'.code.toByte())
-        buffer.put('m'.code.toByte())
-        buffer.put('t'.code.toByte())
-        buffer.put(' '.code.toByte())
-        buffer.putInt(16)
-        buffer.putShort(1)
-        buffer.putShort(channels.toShort())
-        buffer.putInt(sampleRate)
-        buffer.putInt(sampleRate * channels * 2)
-        buffer.putShort((channels * 2).toShort())
-        buffer.putShort(16)
-        buffer.put('d'.code.toByte())
-        buffer.put('a'.code.toByte())
-        buffer.put('t'.code.toByte())
-        buffer.put('a'.code.toByte())
-        buffer.putInt(dataSize)
-        for (s in samples) {
-            buffer.putShort(s)
+        val dataSize = samples.size.toLong() * 2L
+        BufferedOutputStream(FileOutputStream(file), 32 * 1024).use { bos ->
+            bos.write(buildWavHeaderBytes(dataSize, sampleRate, channels))
+            val chunkSamples = 8192
+            val byteBuf = ByteArray(chunkSamples * 2)
+            val bb = ByteBuffer.wrap(byteBuf).order(ByteOrder.LITTLE_ENDIAN)
+            var idx = 0
+            while (idx < samples.size) {
+                val count = min(chunkSamples, samples.size - idx)
+                bb.clear()
+                for (j in 0 until count) {
+                    bb.putShort(samples[idx + j])
+                }
+                bos.write(byteBuf, 0, count * 2)
+                idx += count
+            }
         }
-        file.writeBytes(buffer.array())
     }
 
     fun wrapPcmToWav(pcmBytes: ByteArray, outFile: File, sampleRate: Int = 24000, channels: Int = 1) {
@@ -61,50 +152,86 @@ object WavUtils {
     }
 
     fun readWav(file: File): WavData {
-        val bytes = file.readBytes()
-        require(bytes.size >= 44) { "Invalid WAV file: too small (${bytes.size} bytes)" }
-        val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        val riff = String(bytes, 0, 4, Charsets.US_ASCII)
-        val wave = String(bytes, 8, 4, Charsets.US_ASCII)
-        require(riff == "RIFF" && wave == "WAVE") { "Not a valid RIFF/WAVE file" }
-
-        var pos = 12
-        var sampleRate = 44100
-        var channels = 1
-        var bitsPerSample = 16
-        val pcmOut = ByteArrayOutputStream()
-
-        while (pos + 8 <= bytes.size) {
-            val chunkId = String(bytes, pos, 4, Charsets.US_ASCII)
-            val chunkSize = bb.getInt(pos + 4)
-            val dataStart = pos + 8
-            val safeSize = min(chunkSize.coerceAtLeast(0), bytes.size - dataStart)
-            if (chunkId == "fmt " && safeSize >= 16) {
-                channels = bb.getShort(dataStart + 2).toInt() and 0xFFFF
-                sampleRate = bb.getInt(dataStart + 4)
-                bitsPerSample = bb.getShort(dataStart + 14).toInt() and 0xFFFF
-            } else if (chunkId == "data" && safeSize > 0) {
-                pcmOut.write(bytes, dataStart, safeSize)
+        require(file.exists() && file.length() >= 44L) { "Invalid WAV file: too small (${file.length()} bytes)" }
+        val hdr = readWavHeader(file) ?: throw IllegalArgumentException("Not a valid RIFF/WAVE file")
+        require(hdr.bitsPerSample == 16) { "Only 16-bit PCM WAV supported, got ${hdr.bitsPerSample}" }
+        val totalShorts = (hdr.dataSize / 2L).toInt()
+        val shorts = ShortArray(totalShorts)
+        RandomAccessFile(file, "r").use { raf ->
+            raf.seek(hdr.dataOffset)
+            val chunkBytes = ByteArray(64 * 1024)
+            val chunkBb = ByteBuffer.wrap(chunkBytes).order(ByteOrder.LITTLE_ENDIAN)
+            var outIdx = 0
+            var remaining = (totalShorts.toLong() * 2L)
+            while (remaining > 0L) {
+                val toRead = min(chunkBytes.size.toLong(), remaining).toInt() and 0x7FFFFFFE
+                if (toRead <= 0) break
+                val read = raf.read(chunkBytes, 0, toRead)
+                if (read <= 1) break
+                val validBytes = read and 0x7FFFFFFE
+                chunkBb.clear()
+                for (i in 0 until validBytes / 2) {
+                    if (outIdx < shorts.size) {
+                        shorts[outIdx++] = chunkBb.getShort(i * 2)
+                    }
+                }
+                remaining -= read.toLong()
             }
-            pos = dataStart + chunkSize + (chunkSize and 1)
-            if (chunkSize <= 0) break
         }
-
-        val pcmBytes = pcmOut.toByteArray()
-        require(bitsPerSample == 16) { "Only 16-bit PCM WAV supported, got $bitsPerSample" }
-        val shorts = ShortArray(pcmBytes.size / 2)
-        ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts)
-        return WavData(sampleRate = sampleRate, channels = channels.coerceAtLeast(1), samples = shorts)
+        return WavData(sampleRate = hdr.sampleRate, channels = hdr.channels.coerceAtLeast(1), samples = shorts)
     }
 
     fun getWavDurationSec(file: File): Float {
-        if (!file.exists() || file.length() < 44) return 0f
-        return try {
-            val wav = readWav(file)
-            val frameCount = wav.samples.size.toFloat() / wav.channels
-            frameCount / wav.sampleRate.toFloat()
-        } catch (_: Exception) {
-            0f
+        val hdr = readWavHeader(file) ?: return 0f
+        if (hdr.bitsPerSample != 16) return 0f
+        val frameCount = hdr.dataSize.toDouble() / (hdr.channels.coerceAtLeast(1) * 2.0)
+        return (frameCount / hdr.sampleRate.toDouble()).toFloat()
+    }
+
+    /**
+     * Streams a temporary raw LE-PCM16 mono file into [outWavFile], applying soft-limiting
+     * normalization with ~32KB memory regardless of recording length.
+     */
+    fun normalizeStreamingPcmFileToWav(
+        rawPcmFile: File,
+        sampleCount: Long,
+        maxAbs: Int,
+        outWavFile: File,
+        sampleRate: Int = 44100,
+        targetPeak: Float = 0.88f
+    ) {
+        outWavFile.parentFile?.mkdirs()
+        val outDataBytes = sampleCount * 2L
+        val applyLimit = maxAbs >= 200
+        val gain = if (applyLimit) ((targetPeak * 32767f) / maxAbs.toFloat()).coerceIn(0.5f, 3.0f) else 1f
+        val buf = ByteArray(32 * 1024)
+        val bb = ByteBuffer.wrap(buf).order(ByteOrder.LITTLE_ENDIAN)
+
+        BufferedInputStream(FileInputStream(rawPcmFile), 32 * 1024).use { bis ->
+            BufferedOutputStream(FileOutputStream(outWavFile), 32 * 1024).use { bos ->
+                bos.write(buildWavHeaderBytes(outDataBytes, sampleRate = sampleRate, channels = 1))
+                var remaining = outDataBytes
+                while (remaining > 0L) {
+                    val toRead = min(buf.size.toLong(), remaining).toInt()
+                    val n = bis.read(buf, 0, toRead)
+                    if (n <= 0) break
+                    val even = n and 0x7FFFFFFE
+                    if (even > 0) {
+                        if (applyLimit) {
+                            for (i in 0 until even step 2) {
+                                val s = bb.getShort(i)
+                                val norm = (s.toFloat() * gain) / 32767f
+                                val limited = tanh(norm * 1.15).toFloat() / 1.15f * 1.05f
+                                val clamped = (limited * 32767f).roundToInt()
+                                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                                bb.putShort(i, clamped)
+                            }
+                        }
+                        bos.write(buf, 0, even)
+                    }
+                    remaining -= n.toLong()
+                }
+            }
         }
     }
 

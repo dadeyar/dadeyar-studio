@@ -1,9 +1,16 @@
 package com.dadeyar.studio.engine
 
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * Pure JVM audio timeline assembler for Auto-Dub.
@@ -78,5 +85,141 @@ object DubTrackAssembler {
         val normalized = WavUtils.normalizeAndSoftLimit(outSamples)
         WavUtils.writeWav(outWavFile, normalized, sampleRate = SAMPLE_RATE, channels = 1)
         return finalLen.toFloat() / SAMPLE_RATE.toFloat()
+    }
+
+    /**
+     * Streaming Auto-Dub track assembler using ~1 second chunks (~176KB) instead of loading the entire
+     * ambient recording + dubbed clips into RAM at once.
+     */
+    fun assembleDubTrackFromFile(
+        totalDurationSec: Float,
+        segments: List<Pair<Float, File>>,
+        originalWavFile: File?,
+        keepAmbientBed: Boolean,
+        outWavFile: File
+    ): Float {
+        var requiredSamples = (totalDurationSec.coerceAtLeast(1f).toDouble() * SAMPLE_RATE).roundToLong()
+
+        data class PlacedFile(val start: Long, val end: Long, val samples: ShortArray)
+        val sorted = segments.sortedBy { it.first }
+        val placements = mutableListOf<PlacedFile>()
+        var cursorSample = 0L
+        val gapSamples = (0.08 * SAMPLE_RATE).roundToLong()
+
+        for ((startSec, file) in sorted) {
+            if (!file.exists()) continue
+            val wav = WavUtils.readWav(file)
+            val mono = WavUtils.toMono44100(wav)
+            if (mono.isEmpty()) continue
+            val desiredStart = (startSec.coerceAtLeast(0f).toDouble() * SAMPLE_RATE).roundToLong()
+            val actualStart = max(desiredStart, cursorSample)
+            val actualEnd = actualStart + mono.size.toLong()
+            placements.add(PlacedFile(actualStart, actualEnd, mono))
+            cursorSample = actualEnd + gapSamples
+            requiredSamples = max(requiredSamples, actualEnd)
+        }
+
+        val origHdr = if (keepAmbientBed && originalWavFile != null) {
+            WavUtils.readWavHeader(originalWavFile)?.takeIf { it.bitsPerSample == 16 && it.sampleRate == SAMPLE_RATE }
+        } else null
+        val origSamples = if (origHdr != null) {
+            origHdr.dataSize / (origHdr.channels.coerceAtLeast(1) * 2L)
+        } else 0L
+
+        val finalLen = max(requiredSamples, max(origSamples, SAMPLE_RATE.toLong()))
+        val rawPcm = File(outWavFile.parentFile ?: File("."), "dub_raw_${System.currentTimeMillis()}.raw")
+        rawPcm.parentFile?.mkdirs()
+
+        try {
+            var maxAbs = 0
+            var duckGain = 0.45f
+            val attackStep = 0.004f
+            val releaseStep = 0.0008f
+            val chunkFrames = SAMPLE_RATE // 1 second chunk
+            val speechChunk = FloatArray(chunkFrames)
+            val activeChunk = BooleanArray(chunkFrames)
+            val byteChunk = ByteArray(chunkFrames * 2)
+            val byteBb = ByteBuffer.wrap(byteChunk).order(ByteOrder.LITTLE_ENDIAN)
+
+            val origRaf = if (origHdr != null && originalWavFile != null) {
+                RandomAccessFile(originalWavFile, "r").apply { seek(origHdr.dataOffset) }
+            } else null
+            val origCh = origHdr?.channels?.coerceAtLeast(1) ?: 1
+            val origBuf = ByteArray(chunkFrames * origCh * 2)
+            val origBb = ByteBuffer.wrap(origBuf).order(ByteOrder.LITTLE_ENDIAN)
+
+            try {
+                BufferedOutputStream(FileOutputStream(rawPcm), 32 * 1024).use { bos ->
+                    var framePos = 0L
+                    while (framePos < finalLen) {
+                        val n = min(chunkFrames.toLong(), finalLen - framePos).toInt()
+                        speechChunk.fill(0f, 0, n)
+                        activeChunk.fill(false, 0, n)
+
+                        val chunkEnd = framePos + n
+                        for (pl in placements) {
+                            if (pl.end <= framePos || pl.start >= chunkEnd) continue
+                            val overlapStart = max(framePos, pl.start)
+                            val overlapEnd = min(chunkEnd, pl.end)
+                            for (pos in overlapStart until overlapEnd) {
+                                val localIdx = (pos - framePos).toInt()
+                                val segIdx = (pos - pl.start).toInt()
+                                speechChunk[localIdx] += pl.samples[segIdx].toFloat()
+                                activeChunk[localIdx] = true
+                            }
+                        }
+
+                        var origReadFrames = 0
+                        if (origRaf != null && framePos < origSamples) {
+                            val toReadFrames = min(n.toLong(), origSamples - framePos).toInt()
+                            val toReadBytes = toReadFrames * origCh * 2
+                            var got = 0
+                            while (got < toReadBytes) {
+                                val r = origRaf.read(origBuf, got, toReadBytes - got)
+                                if (r <= 0) break
+                                got += r
+                            }
+                            origReadFrames = got / (origCh * 2)
+                        }
+
+                        for (i in 0 until n) {
+                            val targetDuck = if (activeChunk[i]) 0.14f else 0.45f
+                            duckGain = if (duckGain > targetDuck) {
+                                max(targetDuck, duckGain - attackStep)
+                            } else {
+                                min(targetDuck, duckGain + releaseStep)
+                            }
+                            val amb: Float = if (origRaf != null && i < origReadFrames) {
+                                val base = i * origCh * 2
+                                if (origCh == 1) {
+                                    origBb.getShort(base).toFloat() * duckGain
+                                } else {
+                                    var s = 0
+                                    for (c in 0 until origCh) s += origBb.getShort(base + c * 2).toInt()
+                                    (s / origCh).toFloat() * duckGain
+                                }
+                            } else 0f
+
+                            val mixed = (speechChunk[i] + amb)
+                                .roundToInt()
+                                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                .toShort()
+                            val a = abs(mixed.toInt())
+                            if (a > maxAbs) maxAbs = a
+                            byteBb.putShort(i * 2, mixed)
+                        }
+                        bos.write(byteChunk, 0, n * 2)
+                        framePos += n
+                    }
+                }
+            } finally {
+                runCatching { origRaf?.close() }
+            }
+
+            WavUtils.normalizeStreamingPcmFileToWav(rawPcm, finalLen, maxAbs, outWavFile, sampleRate = SAMPLE_RATE)
+            return finalLen.toFloat() / SAMPLE_RATE.toFloat()
+        } finally {
+            rawPcm.delete()
+        }
     }
 }
