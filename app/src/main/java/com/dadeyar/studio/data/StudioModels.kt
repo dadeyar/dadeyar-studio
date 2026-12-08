@@ -386,6 +386,7 @@ data class AppSettings(
     val voiceStudioApiKey: String = "",
     val omniVoiceSpaceUrl: String = "https://k2-fsa-omnivoice.hf.space",
     val seedVcSpaceUrl: String = "https://plachta-seed-vc.hf.space",
+    val hfAccessToken: String = "",
     val defaultAspectRatio: AspectRatio = AspectRatio.PORTRAIT_9_16,
     val defaultSubtitlesEnabled: Boolean = true,
     val defaultTransitionStyle: SceneTransitionStyle = SceneTransitionStyle.CROSS_FADE,

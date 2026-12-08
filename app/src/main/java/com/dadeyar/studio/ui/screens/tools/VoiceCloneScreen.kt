@@ -71,6 +71,7 @@ import com.dadeyar.studio.engine.VoiceEffectsProcessor
 import com.dadeyar.studio.engine.VoiceRecorder
 import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.network.OmniVoiceSpaceService
+import com.dadeyar.studio.network.SeedVcService
 import com.dadeyar.studio.network.StudioAiWorkflows
 import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.ui.components.HelpInfoButton
@@ -79,6 +80,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -90,6 +92,7 @@ fun VoiceCloneScreen(
     workflows: StudioAiWorkflows,
     omniVoiceService: OmniVoiceSpaceService,
     voiceStudioService: VoiceStudioService,
+    seedVcService: SeedVcService = remember { SeedVcService() },
     onProjectsChanged: (List<StudioProject>) -> Unit,
     onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit = {},
     onBack: () -> Unit
@@ -121,9 +124,21 @@ fun VoiceCloneScreen(
     var useLocalServer by remember { mutableStateOf(false) }
 
     var v2vSourceWav by remember { mutableStateOf<File?>(null) }
-    var v2vLabel by remember { mutableStateOf("فایل صدای جدید را ضبط یا انتخاب کنید تا به متن و سپس صدای کلون‌شده تبدیل شود.") }
+    var v2vDurationSec by remember { mutableFloatStateOf(0f) }
+    var v2vLabel by remember { mutableStateOf("فایل صدای جدید را ضبط یا انتخاب کنید تا با صدای کلون‌شده بازتولید یا به متن تبدیل شود.") }
+    var v2vSubMode by remember { mutableIntStateOf(0) } // 0 = Direct Seed-VC (Singing/Voice), 1 = STT -> OmniVoice
+    var vcSingingMode by remember { mutableStateOf(true) }
+    var vcAutoF0 by remember { mutableStateOf(true) }
+    var vcPitchShift by remember { mutableIntStateOf(0) }
+    var vcUseSubRange by remember { mutableStateOf(true) }
+    var vcStartSec by remember { mutableFloatStateOf(0f) }
+    var vcEndSec by remember { mutableFloatStateOf(25f) }
+    var vcUseColab by remember(settings.colabVideoServerUrl) {
+        mutableStateOf(settings.colabVideoServerUrl.isNotBlank())
+    }
 
     var isBusy by remember { mutableStateOf(false) }
+    var busyProgress by remember { mutableFloatStateOf(0f) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var clonedWavFile by remember { mutableStateOf<File?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
@@ -169,11 +184,21 @@ fun VoiceCloneScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             isBusy = true
+            statusText = "در حال آماده‌سازی فایل صوتی ورودی..."
+            val prevTemp = v2vSourceWav
             val out = File(storage.mediaDir("voice_clone"), "v2v_${System.currentTimeMillis()}.wav")
             val res = AudioDecoder.decodeUriToMono44100Wav(context, uri, out)
             isBusy = false
+            statusText = null
             res.onSuccess { dur ->
+                if (prevTemp != null && prevTemp.name.startsWith("v2v_") && prevTemp.absolutePath != out.absolutePath) {
+                    runCatching { prevTemp.delete() }
+                }
                 v2vSourceWav = out
+                v2vDurationSec = dur
+                vcUseSubRange = dur > 30f
+                vcStartSec = 0f
+                vcEndSec = dur.coerceAtMost(25f)
                 v2vLabel = "صدای ورودی آماده • ${"%.1f".format(dur)} ثانیه"
             }.onFailure { err ->
                 snackbar.showSnackbar(err.localizedMessage ?: "خطا در خواندن فایل ورودی")
@@ -190,6 +215,10 @@ fun VoiceCloneScreen(
                 refLabel = "نمونه مرجع ضبط شد • ${"%.1f".format(dur)} ثانیه"
             } else {
                 val dur = v2vSourceWav?.let { WavUtils.getWavDurationSec(it) } ?: 0f
+                v2vDurationSec = dur
+                vcUseSubRange = dur > 30f
+                vcStartSec = 0f
+                vcEndSec = dur.coerceAtMost(25f)
                 v2vLabel = "صدای ورودی ضبط شد • ${"%.1f".format(dur)} ثانیه"
             }
             return
@@ -468,118 +497,268 @@ fun VoiceCloneScreen(
                 }
                 Text(v2vLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                OutlinedButton(
-                    enabled = v2vSourceWav != null && !isBusy,
-                    onClick = {
-                        val v2v = v2vSourceWav ?: return@OutlinedButton
-                        scope.launch {
-                            isBusy = true
-                            statusText = "در حال استخراج متن از صدای ورودی..."
-                            val compact = File(storage.mediaDir("voice_clone"), "v2v16_${System.currentTimeMillis()}.wav")
-                            withContext(Dispatchers.IO) { VideoAnalyzer.downsampleWavTo16k(v2v, compact) }
-                            val res = workflows.transcribeAudio(settings, compact, addPersianDiacritics = true)
-                            compact.delete()
-                            isBusy = false
-                            statusText = null
-                            res.onSuccess { targetText = it.trim() }
-                                .onFailure { snackbar.showSnackbar(it.localizedMessage ?: "خطا در تبدیل صدا به متن") }
-                        }
-                    }
-                ) {
-                    Text("استخراج متن از صدای ورودی (اعراب‌گذاری خودکار)")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = v2vSubMode == 0,
+                        onClick = { v2vSubMode = 0 },
+                        label = { Text("تبدیل مستقیم صدا / ترانه (Seed-VC)") }
+                    )
+                    FilterChip(
+                        selected = v2vSubMode == 1,
+                        onClick = { v2vSubMode = 1 },
+                        label = { Text("تبدیل صدا به متن + بازخوانی (STT → OmniVoice)") }
+                    )
                 }
-            }
 
-            OutlinedTextField(
-                value = targetText,
-                onValueChange = { targetText = it },
-                label = { Text("متنی که با صدای کلون‌شده خوانده شود") },
-                modifier = Modifier.fillMaxWidth().height(120.dp)
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(
-                    enabled = targetText.isNotBlank() && !isBusy,
-                    onClick = {
-                        scope.launch {
-                            isBusy = true
-                            statusText = "در حال اعراب‌گذاری هوشمند..."
-                            val res = workflows.diacritizePersianForSpeech(settings, targetText)
-                            isBusy = false
-                            statusText = null
-                            res.onSuccess { targetText = it.trim() }
-                                .onFailure { snackbar.showSnackbar(it.localizedMessage ?: "خطا در اعراب‌گذاری") }
-                        }
+                if (v2vSubMode == 0) {
+                    Text(
+                        "حفظ کامل ملودی آواز، لحن، زبان اصلی ترانه (کردی/فارسی/انگلیسی) و ریتم بدون نیاز به تبدیل به متن:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("حالت ترانه / حفظ ملودی آواز (F0)", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = vcSingingMode, onCheckedChange = { vcSingingMode = it })
                     }
-                ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("اعراب‌گذاری هوشمند فارسی")
-                }
-            }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("تطبیق خودکار گام صدا با صدای مرجع", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = vcAutoF0, onCheckedChange = { vcAutoF0 = it })
+                    }
+                    Text("تغییر زیر و بمی (Pitch Shift): ${if (vcPitchShift > 0) "+$vcPitchShift" else "$vcPitchShift"} نیم‌پرده", style = MaterialTheme.typography.bodySmall)
+                    Slider(
+                        value = vcPitchShift.toFloat(),
+                        onValueChange = { vcPitchShift = it.roundToInt().coerceIn(-12, 12) },
+                        valueRange = -12f..12f,
+                        steps = 23
+                    )
 
-            Text("سرعت گفتار: ${"%.2f".format(speed)}x", style = MaterialTheme.typography.bodyMedium)
-            Slider(value = speed, onValueChange = { speed = it }, valueRange = 0.80f..1.25f)
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("استفاده از سرور محلی VoiceStudio به‌جای HuggingFace", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = useLocalServer, onCheckedChange = { useLocalServer = it })
-            }
-
-            Button(
-                enabled = refWavFile != null && targetText.isNotBlank() && !isBusy && recordingTarget == null,
-                onClick = {
-                    val ref = refWavFile ?: return@Button
-                    scope.launch {
-                        isBusy = true
-                        statusText = if (useLocalServer) "ارسال به سرور محلی VoiceStudio..." else "در حال کلون صدا روی HuggingFace OmniVoice..."
-                        val out = File(storage.mediaDir("voice_clone"), "cloned_${System.currentTimeMillis()}.wav")
-                        val res = if (useLocalServer) {
-                            val up = voiceStudioService.uploadVoice(settings.voiceStudioUrl, settings.voiceStudioApiKey, "DadeyarClone", ref)
-                            if (up.isSuccess) {
-                                voiceStudioService.synthesize(settings.voiceStudioUrl, settings.voiceStudioApiKey, up.getOrThrow().id, targetText, speed, out)
-                            } else {
-                                Result.failure(up.exceptionOrNull() ?: RuntimeException("خطای سرور محلی"))
-                            }
-                        } else {
-                            omniVoiceService.cloneAndSynthesize(
-                                spaceBaseUrl = settings.omniVoiceSpaceUrl,
-                                targetText = targetText,
-                                refAudioFile = ref,
-                                refText = refTranscript,
-                                speed = speed,
-                                outWavFile = out,
-                                relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
+                    if (v2vDurationSec > 25f) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("تبدیل فقط بازه انتخابی (${"%.0f".format(vcStartSec)}s تا ${"%.0f".format(vcEndSec)}s)", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = vcUseSubRange, onCheckedChange = { vcUseSubRange = it })
+                        }
+                        if (vcUseSubRange) {
+                            Text(
+                                "برای ترانه‌های طولانی، انتخاب یک بازه ۱۰ تا ۳۰ ثانیه‌ای (مثلاً بخش خوانندگی اصلی) سریع‌تر است و سهمیه رایگان کمتری مصرف می‌کند؛ خاموش کردن این گزینه کل فایل را تکه‌تکه تبدیل می‌کند.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text("شروع بازه: ${"%.0f".format(vcStartSec)} ثانیه", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = vcStartSec,
+                                onValueChange = { v ->
+                                    vcStartSec = v.coerceIn(0f, (v2vDurationSec - 2f).coerceAtLeast(0f))
+                                    if (vcEndSec <= vcStartSec + 1f) {
+                                        vcEndSec = (vcStartSec + 25f).coerceAtMost(v2vDurationSec)
+                                    }
+                                },
+                                valueRange = 0f..(v2vDurationSec - 2f).coerceAtLeast(1f)
+                            )
+                            Text("پایان بازه: ${"%.0f".format(vcEndSec)} ثانیه", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = vcEndSec,
+                                onValueChange = { v ->
+                                    vcEndSec = v.coerceIn((vcStartSec + 2f).coerceAtMost(v2vDurationSec), v2vDurationSec)
+                                },
+                                valueRange = 1f..v2vDurationSec.coerceAtLeast(2f)
                             )
                         }
-                        isBusy = false
-                        statusText = null
-                        res.onSuccess { dur ->
-                            clonedWavFile = out
-                            snackbar.showSnackbar("صدای کلون‌شده آماده شد ✅ (${"%.1f".format(dur)} ثانیه)")
-                        }.onFailure { err ->
-                            snackbar.showSnackbar(err.localizedMessage ?: "خطا در کلون صدا")
+                    }
+
+                    if (settings.colabVideoServerUrl.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("اجرا روی سرور GPU Colab/Kaggle (بدون محدودیت ZeroGPU)", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = vcUseColab, onCheckedChange = { vcUseColab = it })
                         }
                     }
-                },
-                modifier = Modifier.fillMaxWidth().height(50.dp)
-            ) {
-                if (isBusy) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
-                    Spacer(Modifier.width(8.dp))
+
+                    Button(
+                        enabled = refWavFile != null && v2vSourceWav != null && !isBusy && recordingTarget == null,
+                        onClick = {
+                            val ref = refWavFile ?: return@Button
+                            val src = v2vSourceWav ?: return@Button
+                            scope.launch {
+                                isBusy = true
+                                busyProgress = 0.05f
+                                statusText = "در حال آماده‌سازی تبدیل مستقیم صدا/ترانه..."
+                                val out = File(storage.mediaDir("voice_clone"), "cloned_vc_${System.currentTimeMillis()}.wav")
+                                val res = seedVcService.convertVoiceLongAudio(
+                                    preferredSpaceUrl = settings.seedVcSpaceUrl,
+                                    sourceSpeechWav = src,
+                                    targetVoiceSampleWav = ref,
+                                    outWavFile = out,
+                                    relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings),
+                                    singingMode = vcSingingMode,
+                                    autoF0Adjust = vcAutoF0,
+                                    pitchShift = vcPitchShift,
+                                    startSec = if (vcUseSubRange && v2vDurationSec > 25f) vcStartSec else 0f,
+                                    endSec = if (vcUseSubRange && v2vDurationSec > 25f) vcEndSec else -1f,
+                                    colabServerUrl = if (vcUseColab) settings.colabVideoServerUrl else "",
+                                    colabUseRelay = settings.colabUseGatewayRelay,
+                                    onProgress = { ratio, msg ->
+                                        busyProgress = ratio
+                                        statusText = msg
+                                    }
+                                )
+                                isBusy = false
+                                busyProgress = 0f
+                                statusText = null
+                                res.onSuccess { vcRes ->
+                                    clonedWavFile = out
+                                    snackbar.showSnackbar("تبدیل مستقیم صدا آماده شد ✅ (${"%.1f".format(vcRes.durationSec)} ثانیه)")
+                                }.onFailure { err ->
+                                    snackbar.showSnackbar(err.localizedMessage ?: "خطا در تبدیل مستقیم صدا")
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp)
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                            Spacer(Modifier.width(8.dp))
+                        } else {
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.Black)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text("تبدیل مستقیم صدا / ترانه با صدای مرجع", color = Color.Black)
+                    }
+
+                    if (statusText != null) {
+                        LinearProgressIndicator(progress = { busyProgress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        Text(statusText!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    }
                 } else {
-                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.Black)
-                    Spacer(Modifier.width(6.dp))
+                    OutlinedButton(
+                        enabled = v2vSourceWav != null && !isBusy,
+                        onClick = {
+                            val v2v = v2vSourceWav ?: return@OutlinedButton
+                            scope.launch {
+                                isBusy = true
+                                statusText = "در حال استخراج متن از صدای ورودی..."
+                                val compact = File(storage.mediaDir("voice_clone"), "v2v16_${System.currentTimeMillis()}.wav")
+                                withContext(Dispatchers.IO) { VideoAnalyzer.downsampleWavTo16k(v2v, compact) }
+                                val res = workflows.transcribeAudio(settings, compact, addPersianDiacritics = true)
+                                compact.delete()
+                                isBusy = false
+                                statusText = null
+                                res.onSuccess { targetText = it.trim() }
+                                    .onFailure { snackbar.showSnackbar(it.localizedMessage ?: "خطا در تبدیل صدا به متن") }
+                            }
+                        }
+                    ) {
+                        Text("استخراج متن از صدای ورودی (اعراب‌گذاری خودکار)")
+                    }
                 }
-                Text("تولید صدای کلون‌شده", color = Color.Black)
             }
 
-            if (statusText != null) {
-                Text(statusText!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            if (inputTab == 0 || v2vSubMode == 1) {
+                OutlinedTextField(
+                    value = targetText,
+                    onValueChange = { targetText = it },
+                    label = { Text("متنی که با صدای کلون‌شده خوانده شود") },
+                    modifier = Modifier.fillMaxWidth().height(120.dp)
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        enabled = targetText.isNotBlank() && !isBusy,
+                        onClick = {
+                            scope.launch {
+                                isBusy = true
+                                statusText = "در حال اعراب‌گذاری هوشمند..."
+                                val res = workflows.diacritizePersianForSpeech(settings, targetText)
+                                isBusy = false
+                                statusText = null
+                                res.onSuccess { targetText = it.trim() }
+                                    .onFailure { snackbar.showSnackbar(it.localizedMessage ?: "خطا در اعراب‌گذاری") }
+                            }
+                        }
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("اعراب‌گذاری هوشمند فارسی")
+                    }
+                }
+
+                Text("سرعت گفتار: ${"%.2f".format(speed)}x", style = MaterialTheme.typography.bodyMedium)
+                Slider(value = speed, onValueChange = { speed = it }, valueRange = 0.80f..1.25f)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("استفاده از سرور محلی VoiceStudio به‌جای HuggingFace", style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = useLocalServer, onCheckedChange = { useLocalServer = it })
+                }
+
+                Button(
+                    enabled = refWavFile != null && targetText.isNotBlank() && !isBusy && recordingTarget == null,
+                    onClick = {
+                        val ref = refWavFile ?: return@Button
+                        scope.launch {
+                            isBusy = true
+                            statusText = if (useLocalServer) "ارسال به سرور محلی VoiceStudio..." else "در حال کلون صدا روی HuggingFace OmniVoice..."
+                            val out = File(storage.mediaDir("voice_clone"), "cloned_${System.currentTimeMillis()}.wav")
+                            val res = if (useLocalServer) {
+                                val up = voiceStudioService.uploadVoice(settings.voiceStudioUrl, settings.voiceStudioApiKey, "DadeyarClone", ref)
+                                if (up.isSuccess) {
+                                    voiceStudioService.synthesize(settings.voiceStudioUrl, settings.voiceStudioApiKey, up.getOrThrow().id, targetText, speed, out)
+                                } else {
+                                    Result.failure(up.exceptionOrNull() ?: RuntimeException("خطای سرور محلی"))
+                                }
+                            } else {
+                                omniVoiceService.cloneAndSynthesize(
+                                    spaceBaseUrl = settings.omniVoiceSpaceUrl,
+                                    targetText = targetText,
+                                    refAudioFile = ref,
+                                    refText = refTranscript,
+                                    speed = speed,
+                                    outWavFile = out,
+                                    relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
+                                )
+                            }
+                            isBusy = false
+                            statusText = null
+                            res.onSuccess { dur ->
+                                clonedWavFile = out
+                                snackbar.showSnackbar("صدای کلون‌شده آماده شد ✅ (${"%.1f".format(dur)} ثانیه)")
+                            }.onFailure { err ->
+                                snackbar.showSnackbar(err.localizedMessage ?: "خطا در کلون صدا")
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                ) {
+                    if (isBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                        Spacer(Modifier.width(8.dp))
+                    } else {
+                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.Black)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text("تولید صدای کلون‌شده", color = Color.Black)
+                }
+
+                if (statusText != null) {
+                    Text(statusText!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
 

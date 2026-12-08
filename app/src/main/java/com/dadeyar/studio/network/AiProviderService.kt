@@ -299,7 +299,10 @@ class AiProviderService {
         val resolved = resolver.resolveWorkingSpace(
             searchQuery = "openai-whisper",
             preferredUrl = settings.hfWhisperSpaceUrl,
-            fallbackUrls = listOf(ApiChannelResolver.DEFAULT_HF_WHISPER_SPACE),
+            fallbackUrls = listOf(
+                ApiChannelResolver.DEFAULT_HF_WHISPER_SPACE,
+                "https://hf-audio-whisper-large-v3.hf.space"
+            ),
             preferredEndpoints = listOf("/predict", "/transcribe"),
             relayConfig = relay,
             strictEndpointMatch = true
@@ -319,31 +322,18 @@ class AiProviderService {
                 json.parseToJsonElement(txt).jsonArray[0].jsonPrimitive.content
             }
 
-            val endpointName = resolved.apiName.trimStart('/')
-            val argsList = mutableListOf("""{"path": ${jsonEscape(uploadedPath)}, "meta": {"_type": "gradio.FileData"}}""", """"transcribe"""")
+            val argsList = mutableListOf("""{"path": ${jsonEscape(uploadedPath)}, "orig_name": "audio.wav", "meta": {"_type": "gradio.FileData"}}""", """"transcribe"""")
             val count = resolved.parameterCount.coerceIn(1, 3)
-            val payload = """{"data": [${argsList.take(count).joinToString(", ")}]}"""
-            val callUrl = "${resolved.baseUrl}/gradio_api/call/$endpointName"
-            val callReq = Request.Builder().url(callUrl).post(payload.toRequestBody(jsonMediaType))
-            relay.applyAuthIfNeeded(callReq, callUrl)
-            val eventId = client.newCall(callReq.build()).execute().use { resp ->
-                val b = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) error("خطای شروع Whisper (${resp.code})")
-                json.parseToJsonElement(b).jsonObject["event_id"]?.jsonPrimitive?.contentOrNull
-                    ?: error("شناسه پردازش Whisper دریافت نشد.")
-            }
-
-            val sseUrl = "${resolved.baseUrl}/gradio_api/call/$endpointName/$eventId"
-            val sseReq = Request.Builder().url(sseUrl).get()
-            relay.applyAuthIfNeeded(sseReq, sseUrl)
-            val sseBody = client.newCall(sseReq.build()).execute().use { resp ->
-                val txt = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) error("خطای دریافت خروجی Whisper (${resp.code})")
-                txt
-            }
-            val parsed = GradioSseParser.parseGradioSse(sseBody, resolved.baseUrl)
+            val dataArrayJson = "[${argsList.take(count).joinToString(", ")}]"
+            val parsed = resolver.invokeGradioEndpoint(
+                httpClient = client,
+                baseUrl = resolved.baseUrl,
+                apiName = resolved.apiName,
+                dataJsonArray = dataArrayJson,
+                relayConfig = relay
+            )
             if (parsed.errorMessage != null) error(parsed.errorMessage)
-            val transcript = parsed.textValue ?: parseGradioCompleteText(sseBody)
+            val transcript = parsed.textValue
                 ?: error("متنی از Whisper رایگان دریافت نشد.")
             Result.success(transcript)
         } catch (e: Exception) {

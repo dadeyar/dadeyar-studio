@@ -5,29 +5,25 @@ import com.dadeyar.studio.engine.WavUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-class OmniVoiceSpaceService {
+class OmniVoiceSpaceService(
+    private val resolver: HuggingFaceSpaceResolver = HuggingFaceSpaceResolver()
+) {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
         .readTimeout(310, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
-
-    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     suspend fun cloneAndSynthesize(
         spaceBaseUrl: String,
@@ -36,7 +32,8 @@ class OmniVoiceSpaceService {
         refText: String,
         speed: Float,
         outWavFile: File,
-        relayConfig: GatewayRelayConfig? = null
+        relayConfig: GatewayRelayConfig? = null,
+        language: String = "Auto"
     ): Result<Float> = withContext(Dispatchers.IO) {
         val normalized = normalizeSpaceUrl(spaceBaseUrl)
             ?: return@withContext Result.failure(IllegalArgumentException("آدرس سرویس OmniVoice معتبر نیست."))
@@ -50,54 +47,30 @@ class OmniVoiceSpaceService {
 
         try {
             val uploadedPath = uploadReferenceAudio(base, refAudioFile, relayConfig)
-            val payload = """
-                {
-                  "data": [
-                    ${jsonEscape(targetText)},
-                    "Persian",
-                    {"path": ${jsonEscape(uploadedPath)}, "meta": {"_type": "gradio.FileData"}},
-                    ${jsonEscape(refText.trim())},
-                    "",
-                    32,
-                    2.0,
-                    true,
-                    ${speed.coerceIn(0.75f, 1.35f)},
-                    null,
-                    true,
-                    true
-                  ]
-                }
+            val dataArrayJson = """
+                [
+                  ${jsonEscape(targetText)},
+                  ${jsonEscape(language.ifBlank { "Auto" })},
+                  {"path": ${jsonEscape(uploadedPath)}, "orig_name": "ref.wav", "meta": {"_type": "gradio.FileData"}},
+                  ${jsonEscape(refText.trim())},
+                  "",
+                  32,
+                  2.0,
+                  true,
+                  ${speed.coerceIn(0.75f, 1.35f)},
+                  null,
+                  true,
+                  true
+                ]
             """.trimIndent()
 
-            val callUrl = "$base/gradio_api/call/_clone_fn"
-            val callReqBuilder = Request.Builder()
-                .url(callUrl)
-                .post(payload.toRequestBody(jsonMediaType))
-            relayConfig?.applyAuthIfNeeded(callReqBuilder, callUrl)
-
-            val eventId = client.newCall(callReqBuilder.build()).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    throw RuntimeException("خطای شروع کلون صدا (${resp.code}): ${body.take(140)}")
-                }
-                val obj = json.parseToJsonElement(body).jsonObject
-                obj["event_id"]?.jsonPrimitive?.content
-                    ?: throw IllegalStateException("شناسه پردازش از OmniVoice دریافت نشد.")
-            }
-
-            val sseUrl = "$base/gradio_api/call/_clone_fn/$eventId"
-            val sseReqBuilder = Request.Builder().url(sseUrl).get()
-            relayConfig?.applyAuthIfNeeded(sseReqBuilder, sseUrl)
-
-            val sseBody = client.newCall(sseReqBuilder.build()).execute().use { resp ->
-                val txt = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    throw RuntimeException("خطای دریافت خروجی کلون (${resp.code})")
-                }
-                txt
-            }
-
-            val parsed = GradioSseParser.parseGradioSse(sseBody, base)
+            val parsed = resolver.invokeGradioEndpoint(
+                httpClient = client,
+                baseUrl = base,
+                apiName = "_clone_fn",
+                dataJsonArray = dataArrayJson,
+                relayConfig = relayConfig
+            )
             if (parsed.errorMessage != null) {
                 throw IllegalStateException(parsed.errorMessage)
             }
@@ -114,9 +87,10 @@ class OmniVoiceSpaceService {
                     if (!resp.isSuccessful) {
                         throw RuntimeException("خطای دانلود فایل صوتی کلون‌شده (${resp.code})")
                     }
-                    val bytes = resp.body?.bytes() ?: throw IllegalStateException("فایل صوتی خالی بود.")
-                    tempDl.writeBytes(bytes)
+                    val stream = resp.body?.byteStream() ?: throw IllegalStateException("فایل صوتی خالی بود.")
+                    stream.use { inp -> tempDl.outputStream().use { inp.copyTo(it) } }
                 }
+                if (tempDl.length() < 100L) throw IllegalStateException("فایل صوتی خالی بود.")
                 outWavFile.parentFile?.mkdirs()
                 val decodeRes = AudioDecoder.decodeFileToMono44100Wav(tempDl, outWavFile)
                 if (decodeRes.isSuccess) {

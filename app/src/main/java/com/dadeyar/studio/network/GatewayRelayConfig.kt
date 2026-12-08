@@ -21,7 +21,8 @@ import java.util.concurrent.TimeUnit
 data class GatewayRelayConfig(
     val enabled: Boolean,
     val gatewayRoot: String,
-    val apiKey: String
+    val apiKey: String,
+    val hfAccessToken: String = ""
 ) {
     val isActive: Boolean
         get() = enabled && gatewayRoot.isNotBlank() && apiKey.isNotBlank()
@@ -73,6 +74,14 @@ data class GatewayRelayConfig(
     fun applyAuthIfNeeded(builder: Request.Builder, targetUrl: String): Request.Builder {
         if (isActive && targetUrl.startsWith(gatewayRoot, ignoreCase = true)) {
             builder.header("Authorization", "Bearer $apiKey")
+            if (hfAccessToken.isNotBlank() && targetUrl.contains("/v1/relay/hf", ignoreCase = true)) {
+                applyUpstreamAuth(builder, hfAccessToken)
+            }
+        } else if (hfAccessToken.isNotBlank() &&
+            (targetUrl.contains(".hf.space", ignoreCase = true) ||
+                targetUrl.contains("huggingface.co", ignoreCase = true))
+        ) {
+            builder.header("Authorization", "Bearer $hfAccessToken")
         }
         return builder
     }
@@ -149,7 +158,8 @@ data class GatewayRelayConfig(
             return GatewayRelayConfig(
                 enabled = settings.useGatewayRelay,
                 gatewayRoot = extractGatewayRoot(rawBase),
-                apiKey = key
+                apiKey = key,
+                hfAccessToken = settings.hfAccessToken.trim()
             )
         }
 

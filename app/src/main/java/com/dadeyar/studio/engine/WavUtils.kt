@@ -277,4 +277,143 @@ object WavUtils {
             (limited * 32767f).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
     }
+
+    /**
+     * Streams and concatenates 16-bit mono WAV files with a smooth linear crossfade at chunk
+     * boundaries using O(1) RAM (only holds the overlap tail of each chunk).
+     */
+    fun concatWavFilesWithCrossfade(
+        wavFiles: List<File>,
+        outWavFile: File,
+        crossfadeSec: Float = 0.20f
+    ): Float {
+        val valid = wavFiles.filter { it.exists() && readWavHeader(it) != null }
+        if (valid.isEmpty()) return 0f
+        if (valid.size == 1) {
+            outWavFile.parentFile?.mkdirs()
+            valid.first().copyTo(outWavFile, overwrite = true)
+            return getWavDurationSec(outWavFile)
+        }
+
+        val firstHdr = readWavHeader(valid.first()) ?: return 0f
+        val sampleRate = firstHdr.sampleRate.coerceAtLeast(8000)
+        val crossfadeFrames = (sampleRate * crossfadeSec.coerceIn(0f, 1.0f)).toInt()
+        outWavFile.parentFile?.mkdirs()
+
+        val rawTmp = File(outWavFile.parentFile, "concat_tmp_${System.currentTimeMillis()}.pcm")
+        var totalWrittenFrames = 0L
+        var prevTail: ShortArray? = null
+        val ioBuf = ByteArray(16 * 1024)
+        val outBuf = ByteArray(16 * 1024)
+
+        try {
+            BufferedOutputStream(FileOutputStream(rawTmp), 32 * 1024).use { bos ->
+                for ((idx, file) in valid.withIndex()) {
+                    val hdr = readWavHeader(file) ?: continue
+                    val channels = hdr.channels.coerceAtLeast(1)
+                    val totalFrames = (hdr.dataSize / (2L * channels)).toInt()
+                    if (totalFrames <= 0) continue
+
+                    val overlapIn = if (prevTail != null && totalFrames > prevTail.size * 2) prevTail.size else 0
+                    if (prevTail != null && overlapIn == 0) {
+                        val tb = ByteBuffer.allocate(prevTail.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                        for (s in prevTail) tb.putShort(s)
+                        bos.write(tb.array())
+                        totalWrittenFrames += prevTail.size
+                    }
+                    val nextTailLen = if (idx < valid.lastIndex && totalFrames > crossfadeFrames * 2) crossfadeFrames else 0
+                    val nextTail = if (nextTailLen > 0) ShortArray(nextTailLen) else null
+
+                    BufferedInputStream(FileInputStream(file), 32 * 1024).use { bis ->
+                        var skipped = 0L
+                        while (skipped < hdr.dataOffset) {
+                            val s = bis.skip(hdr.dataOffset - skipped)
+                            if (s <= 0) break
+                            skipped += s
+                        }
+
+                        var frameIdx = 0
+                        var remainderBytes = 0
+                        val readBuf = ByteArray(ioBuf.size + 64)
+                        while (frameIdx < totalFrames) {
+                            val bytesToRead = min((readBuf.size - remainderBytes).toLong(), (totalFrames - frameIdx).toLong() * 2L * channels).toInt()
+                            val n = bis.read(readBuf, remainderBytes, bytesToRead)
+                            if (n <= 0) break
+                            val totalBytes = remainderBytes + n
+                            val frameBytes = 2 * channels
+                            val usableFrames = totalBytes / frameBytes
+                            val usedBytes = usableFrames * frameBytes
+
+                            val bbIn = ByteBuffer.wrap(readBuf, 0, usedBytes).order(ByteOrder.LITTLE_ENDIAN)
+                            var outPos = 0
+
+                            for (f in 0 until usableFrames) {
+                                val monoSample: Int = if (channels == 1) {
+                                    bbIn.getShort(f * 2).toInt()
+                                } else {
+                                    var sum = 0
+                                    for (c in 0 until channels) {
+                                        sum += bbIn.getShort(f * frameBytes + c * 2).toInt()
+                                    }
+                                    sum / channels
+                                }
+                                val gIdx = frameIdx + f
+                                val prevTailRef = prevTail
+                                val finalSample: Short = if (overlapIn > 0 && prevTailRef != null && gIdx < overlapIn) {
+                                    val t = (gIdx + 0.5f) / overlapIn.toFloat()
+                                    (prevTailRef[gIdx].toFloat() * (1f - t) + monoSample.toFloat() * t)
+                                        .roundToInt()
+                                        .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                        .toShort()
+                                } else {
+                                    monoSample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                                }
+
+                                val tailStart = totalFrames - nextTailLen
+                                if (nextTail != null && gIdx >= tailStart) {
+                                    nextTail[gIdx - tailStart] = finalSample
+                                } else {
+                                    if (outPos + 2 > outBuf.size) {
+                                        bos.write(outBuf, 0, outPos)
+                                        outPos = 0
+                                    }
+                                    outBuf[outPos++] = (finalSample.toInt() and 0xFF).toByte()
+                                    outBuf[outPos++] = ((finalSample.toInt() ushr 8) and 0xFF).toByte()
+                                    totalWrittenFrames++
+                                }
+                            }
+                            if (outPos > 0) bos.write(outBuf, 0, outPos)
+                            frameIdx += usableFrames
+                            remainderBytes = totalBytes - usedBytes
+                            if (remainderBytes > 0) {
+                                System.arraycopy(readBuf, usedBytes, readBuf, 0, remainderBytes)
+                            }
+                        }
+                    }
+                    prevTail = nextTail
+                }
+                // Flush final remaining tail if last file didn't write it
+                prevTail?.let { tail ->
+                    val b = ByteBuffer.allocate(tail.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                    for (s in tail) b.putShort(s)
+                    bos.write(b.array())
+                    totalWrittenFrames += tail.size
+                }
+            }
+
+            val dataBytes = totalWrittenFrames * 2L
+            BufferedOutputStream(FileOutputStream(outWavFile), 32 * 1024).use { bos ->
+                bos.write(buildWavHeaderBytes(dataBytes, sampleRate = sampleRate, channels = 1))
+                BufferedInputStream(FileInputStream(rawTmp), 32 * 1024).use { bis ->
+                    var n: Int
+                    while (bis.read(ioBuf).also { n = it } > 0) {
+                        bos.write(ioBuf, 0, n)
+                    }
+                }
+            }
+            return totalWrittenFrames.toFloat() / sampleRate.toFloat()
+        } finally {
+            rawTmp.delete()
+        }
+    }
 }

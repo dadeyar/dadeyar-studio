@@ -150,6 +150,7 @@ fun SettingsScreen(
     var showImageApiKey by remember { mutableStateOf(false) }
 
     var showAudioApiKey by remember { mutableStateOf(false) }
+    var showHfToken by remember { mutableStateOf(false) }
 
     var savedToast by remember { mutableStateOf(false) }
 
@@ -1252,7 +1253,36 @@ fun SettingsScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        OutlinedTextField(
+                            value = draft.hfAccessToken,
+                            onValueChange = {
+                                draft = draft.copy(hfAccessToken = it)
+                                savedToast = false
+                            },
+                            label = { Text("توکن شخصی HuggingFace (اختیاری - برای سهمیه بیشتر ZeroGPU)") },
+                            placeholder = { Text("hf_...") },
+                            singleLine = true,
+                            visualTransformation = if (showHfToken) {
+                                androidx.compose.ui.text.input.VisualTransformation.None
+                            } else {
+                                androidx.compose.ui.text.input.PasswordVisualTransformation()
+                            },
+                            trailingIcon = {
+                                IconButton(onClick = { showHfToken = !showHfToken }) {
+                                    Icon(
+                                        if (showHfToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = null
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
+                    Text(
+                        "در صورت پر شدن سهمیه عمومی ZeroGPU، توکن رایگان خودتان را از huggingface.co/settings/tokens بگیرید و اینجا وارد کنید (با رله بدون فیلترشکن از طریق X-Upstream-Authorization ارسال می‌شود).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AssistChip(

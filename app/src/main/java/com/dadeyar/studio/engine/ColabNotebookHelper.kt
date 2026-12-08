@@ -57,10 +57,10 @@ object ColabNotebookHelper {
 !pip install -q fastapi uvicorn python-multipart diffusers transformers accelerate imageio[ffmpeg] pillow
 !wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared
 
-import base64, io, os, re, subprocess, threading, time, uuid
+import base64, io, os, subprocess, threading, time, uuid
 import torch
 from PIL import Image
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from diffusers import LTXPipeline, LTXImageToVideoPipeline
@@ -146,6 +146,46 @@ def dl(jid: str):
     if not item or item.get("status") not in ("completed", "done"):
         raise HTTPException(404, "video not ready")
     return FileResponse(item["path"], media_type="video/mp4", filename=f"{jid}.mp4")
+
+def ensure_seedvc_repo():
+    if not os.path.isdir("/tmp/seed-vc/.git"):
+        subprocess.run(["git", "clone", "--depth", "1", "https://github.com/Plachta/seed-vc.git", "/tmp/seed-vc"], check=True)
+        req_f = "/tmp/seed-vc/requirements.txt"
+        if os.path.isfile(req_f):
+            subprocess.run(["pip", "install", "-q", "-r", req_f], check=False)
+
+@app.post("/api/voice-convert")
+async def voice_convert(
+    source_audio: UploadFile = File(...),
+    target_audio: UploadFile = File(...),
+    singing_mode: str = Form("true"),
+    auto_f0_adjust: str = Form("true"),
+    pitch_shift: int = Form(0),
+):
+    ensure_seedvc_repo()
+    wid = str(uuid.uuid4())[:8]
+    wdir = f"/tmp/dadeyar_vc_{wid}"
+    os.makedirs(wdir, exist_ok=True)
+    src_p, ref_p, out_dir = f"{wdir}/src.wav", f"{wdir}/ref.wav", f"{wdir}/out"
+    os.makedirs(out_dir, exist_ok=True)
+    with open(src_p, "wb") as f:
+        f.write(await source_audio.read())
+    with open(ref_p, "wb") as f:
+        f.write(await target_audio.read())
+    cmd = [
+        "python3", "/tmp/seed-vc/inference.py",
+        "--source", src_p, "--target", ref_p, "--output", out_dir,
+        "--diffusion-steps", "18",
+        "--f0-condition", "True" if singing_mode.lower() == "true" else "False",
+        "--auto-f0-adjust", "True" if auto_f0_adjust.lower() == "true" else "False",
+        "--semi-tone-shift", str(int(pitch_shift)),
+        "--fp16", "True",
+    ]
+    res = subprocess.run(cmd, cwd="/tmp/seed-vc", capture_output=True, text=True)
+    wavs = [os.path.join(out_dir, fn) for fn in os.listdir(out_dir) if fn.endswith(".wav")] if os.path.isdir(out_dir) else []
+    if res.returncode != 0 or not wavs:
+        raise HTTPException(500, (res.stderr or res.stdout or "Seed-VC failed")[-250:])
+    return FileResponse(wavs[0], media_type="audio/wav", filename=f"vc_{wid}.wav")
 
 threading.Thread(target=lambda: uvicorn.run(app, host="0.0.0.0", port=7860, log_level="warning"), daemon=True).start()
 time.sleep(2)

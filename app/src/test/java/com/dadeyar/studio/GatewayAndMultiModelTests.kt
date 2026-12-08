@@ -11,7 +11,10 @@ import com.dadeyar.studio.network.AiImageGeneratorService
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.GatewayRelayConfig
 import com.dadeyar.studio.network.GeminiTtsService
+import com.dadeyar.studio.network.GradioSseParser
 import com.dadeyar.studio.network.MultiSourceVideoGenerator
+import com.dadeyar.studio.network.SeedVcService
+import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -287,5 +290,51 @@ class GatewayAndMultiModelTests {
     fun newEmptyMotionProjectDefaultsToGeminiTts() {
         val proj = SampleMotionProjects.createEmptyManualProject("تست")
         assertEquals(MotionVoiceSource.GEMINI_TTS, proj.voiceSource)
+    }
+
+    @Test
+    fun gradioQueueParserUnmasksZeroGpuQuotaAndExtractsAudioUrl() {
+        val quotaSse = """
+            data: {"msg":"estimation","rank":0}
+            data: {"msg":"process_completed","output":{"error":"You have exceeded your ZeroGPU runs limit."},"success":false,"title":"ZeroGPU quota exceeded"}
+        """.trimIndent()
+        val quotaRes = GradioSseParser.parseGradioQueueData(quotaSse, "https://plachta-seed-vc.hf.space")
+        assertTrue(quotaRes.errorMessage?.contains("ZeroGPU") == true)
+
+        val okSse = """
+            data: {"msg":"process_completed","output":{"data":[{"url":"/file=/tmp/out.wav"},{"path":"/tmp/full.wav"}]},"success":true}
+        """.trimIndent()
+        val okRes = GradioSseParser.parseGradioQueueData(okSse, "https://plachta-seed-vc.hf.space")
+        assertEquals("https://plachta-seed-vc.hf.space/gradio_api/file=/tmp/full.wav", okRes.mediaUrl)
+    }
+
+    @Test
+    fun relayConfigForwardsPersonalHfTokenViaUpstreamAuth() {
+        val cfg = GatewayRelayConfig(
+            enabled = true,
+            gatewayRoot = "https://api.dadeyarsolutions.ir",
+            apiKey = "dy-key",
+            hfAccessToken = "hf_personal_123"
+        )
+        val req = Request.Builder().url("https://api.dadeyarsolutions.ir/v1/relay/hf-space/plachta-seed-vc/config")
+        cfg.applyAuthIfNeeded(req, "https://api.dadeyarsolutions.ir/v1/relay/hf-space/plachta-seed-vc/config")
+        val built = req.build()
+        assertEquals("Bearer dy-key", built.header("Authorization"))
+        assertEquals("Bearer hf_personal_123", built.header("X-Upstream-Authorization"))
+    }
+
+    @Test
+    fun seedVcPayloadEnablesSingingF0ConditionAndPitchShift() {
+        val payload = SeedVcService.buildSeedVcPayload(
+            srcPath = "/tmp/song.wav",
+            refPath = "/tmp/rosha.wav",
+            paramCount = 8,
+            singingMode = true,
+            autoF0Adjust = true,
+            pitchShift = -2,
+            diffusionSteps = 18
+        )
+        assertTrue(payload.contains("18, 1.0, 0.7, true, true, -2"))
+        assertTrue(ColabNotebookHelper.getOneCellColabScript().contains("/api/voice-convert"))
     }
 }

@@ -44,7 +44,10 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         if (!wavFile16k.exists()) {
             return Result.failure(IllegalArgumentException("فایل صوتی برای تبدیل به متن یافت نشد."))
         }
+        var hfTried = false
+        var hfErr: Throwable? = null
         if (settings.preferFreeHfWhisperStt || ApiChannelResolver.resolveAudioChannel(settings).apiKey.isBlank()) {
+            hfTried = true
             val hfRes = aiService.transcribeViaFreeHfWhisper(settings, wavFile16k)
             if (hfRes.isSuccess) {
                 val rawTranscript = hfRes.getOrThrow()
@@ -52,16 +55,18 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
                 val diacritized = diacritizePersianForSpeech(settings, rawTranscript).getOrNull()
                 return Result.success(diacritized?.takeIf { it.isNotBlank() } ?: rawTranscript)
             }
+            hfErr = hfRes.exceptionOrNull()
             if (ApiChannelResolver.resolveAudioChannel(settings).apiKey.isBlank()) {
                 return hfRes
             }
         }
+        var apiSttErr: Throwable? = null
         if (settings.aiProviderType == AiProviderType.OPENAI_COMPATIBLE) {
             val sttRes = aiService.transcribeAudioFile(
                 settings = settings,
                 audioFile = wavFile16k,
                 language = if (addPersianDiacritics) "fa" else "",
-                promptHint = if (addPersianDiacritics) "Persian spoken speech with accurate punctuation" else ""
+                promptHint = if (addPersianDiacritics) "Persian or Kurdish spoken speech with accurate punctuation" else ""
             )
             if (sttRes.isSuccess) {
                 val rawTranscript = sttRes.getOrThrow()
@@ -69,39 +74,47 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
                 val diacritized = diacritizePersianForSpeech(settings, rawTranscript).getOrNull()
                 return Result.success(diacritized?.takeIf { it.isNotBlank() } ?: rawTranscript)
             }
+            apiSttErr = sttRes.exceptionOrNull()
         }
-        val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
-        val diacriticRule = if (addPersianDiacritics) {
-            "If the speech is Persian, output clean punctuated Iranian Persian WITH full Persian diacritics (اعراب کامل: فتحه، کسره، ضمه، تشدید و کسره اضافه) and prefer 'یِک + اسمِ + صفت' over 'اسم+ی+صفت'."
-        } else {
-            "Output clean, properly punctuated text in the spoken language."
+        var mmErrMsg: String? = null
+        if (wavFile16k.length() <= 6_000_000L) {
+            val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
+            val diacriticRule = if (addPersianDiacritics) {
+                "If the speech is Persian, output clean punctuated Iranian Persian WITH full Persian diacritics (اعراب کامل: فتحه، کسره، ضمه، تشدید و کسره اضافه) and prefer 'یِک + اسمِ + صفت' over 'اسم+ی+صفت'."
+            } else {
+                "Output clean, properly punctuated text in the spoken language."
+            }
+            val prompt = """
+                Transcribe the speech in this audio accurately.
+                $diacriticRule
+                Return ONLY the transcribed text, with no markdown or extra commentary.
+            """.trimIndent()
+            val multimodalRes = aiService.generateMultimodal(settings, prompt, "audio/wav", b64)
+            if (multimodalRes.isSuccess) return multimodalRes
+            mmErrMsg = multimodalRes.exceptionOrNull()?.localizedMessage
         }
-        val prompt = """
-            Transcribe the speech in this audio accurately.
-            $diacriticRule
-            Return ONLY the transcribed text, with no markdown or extra commentary.
-        """.trimIndent()
-        val multimodalRes = aiService.generateMultimodal(settings, prompt, "audio/wav", b64)
-        if (multimodalRes.isSuccess) return multimodalRes
 
-        // Fallback cleanly to free HuggingFace Whisper when AI provider is text-only (422) or fails
-        val errMsg = multimodalRes.exceptionOrNull()?.localizedMessage
-        val hfFallback = aiService.transcribeViaFreeHfWhisper(settings, wavFile16k)
-        if (hfFallback.isSuccess) {
-            val rawTranscript = hfFallback.getOrThrow()
-            if (!addPersianDiacritics || settings.aiApiKey.isBlank()) return Result.success(rawTranscript)
-            val diacritized = diacritizePersianForSpeech(settings, rawTranscript).getOrNull()
-            return Result.success(diacritized?.takeIf { it.isNotBlank() } ?: rawTranscript)
+        if (!hfTried) {
+            val hfFallback = aiService.transcribeViaFreeHfWhisper(settings, wavFile16k)
+            if (hfFallback.isSuccess) {
+                val rawTranscript = hfFallback.getOrThrow()
+                if (!addPersianDiacritics || settings.aiApiKey.isBlank()) return Result.success(rawTranscript)
+                val diacritized = diacritizePersianForSpeech(settings, rawTranscript).getOrNull()
+                return Result.success(diacritized?.takeIf { it.isNotBlank() } ?: rawTranscript)
+            }
+            hfErr = hfFallback.exceptionOrNull()
         }
-        return if (AiProviderService.isBinaryUnsupportedError(errMsg)) {
-            Result.failure(
-                RuntimeException(
-                    "مدل متنی فعلی از ارسال فایل صوتی پشتیبانی نمی‌کند (۴۲۲) و سرویس رایگان Whisper هم موقتاً شلوغ بود: ${hfFallback.exceptionOrNull()?.localizedMessage ?: ""}"
-                )
+
+        val combined = listOfNotNull(
+            hfErr?.localizedMessage,
+            apiSttErr?.localizedMessage,
+            mmErrMsg?.takeIf { !AiProviderService.isBinaryUnsupportedError(it) }
+        ).distinct().joinToString(" | ")
+        return Result.failure(
+            RuntimeException(
+                combined.ifBlank { "سرویس تبدیل صوت به متن (STT) موقتاً در دسترس نبود." }
             )
-        } else {
-            multimodalRes
-        }
+        )
     }
 
     suspend fun transcribeAndTranslateForDubbing(

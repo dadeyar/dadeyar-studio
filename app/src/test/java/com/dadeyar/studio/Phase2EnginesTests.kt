@@ -191,4 +191,25 @@ class Phase2EnginesTests {
             segWav.delete(); rawPcm.delete(); normWav.delete(); mixedWav.delete()
         }
     }
+
+    @Test
+    fun concatWavFilesWithCrossfadeStitchesMultipleChunksCleanly() {
+        val c1 = File.createTempFile("cc_1_", ".wav")
+        val c2 = File.createTempFile("cc_2_", ".wav")
+        val out = File.createTempFile("cc_out_", ".wav")
+        try {
+            val sr = 44100
+            val oneSec = ShortArray(sr) { 1000 }
+            WavUtils.writeWav(c1, oneSec, sampleRate = sr, channels = 1)
+            WavUtils.writeWav(c2, ShortArray(sr) { 2000 }, sampleRate = sr, channels = 1)
+
+            val dur = WavUtils.concatWavFilesWithCrossfade(listOf(c1, c2), out, crossfadeSec = 0.2f)
+            assertTrue("Expected stitched duration around 1.8s, got $dur", dur in 1.75f..1.85f)
+            val hdr = WavUtils.readWavHeader(out)
+            assertEquals(44100, hdr?.sampleRate)
+            assertEquals(1, hdr?.channels)
+        } finally {
+            c1.delete(); c2.delete(); out.delete()
+        }
+    }
 }
