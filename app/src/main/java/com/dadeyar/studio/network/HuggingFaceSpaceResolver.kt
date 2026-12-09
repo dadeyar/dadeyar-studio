@@ -170,8 +170,11 @@ class HuggingFaceSpaceResolver {
         val cleanBase = baseUrl.trimEnd('/')
         val cleanEndpoint = apiName.trimStart('/')
         val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+        val controlClient = httpClient.newBuilder()
+            .readTimeout(45, TimeUnit.SECONDS)
+            .build()
 
-        val fnIndex = lookupDependencyId(httpClient, cleanBase, cleanEndpoint, relayConfig)
+        val fnIndex = lookupDependencyId(controlClient, cleanBase, cleanEndpoint, relayConfig)
         if (fnIndex != null) {
             val sessionHash = UUID.randomUUID().toString().replace("-", "").take(12)
             val joinPayload = """{"data":$dataJsonArray,"fn_index":$fnIndex,"session_hash":"$sessionHash"}"""
@@ -179,7 +182,7 @@ class HuggingFaceSpaceResolver {
             val joinBuilder = Request.Builder().url(joinUrl).post(joinPayload.toRequestBody(jsonMediaType))
             relayConfig?.applyAuthIfNeeded(joinBuilder, joinUrl)
             val joined = runCatching {
-                httpClient.newCall(joinBuilder.build()).execute().use { resp -> resp.isSuccessful }
+                controlClient.newCall(joinBuilder.build()).execute().use { resp -> resp.isSuccessful }
             }.getOrDefault(false)
             if (joined) {
                 val dataUrl = "$cleanBase/gradio_api/queue/data?session_hash=$sessionHash"
@@ -187,7 +190,10 @@ class HuggingFaceSpaceResolver {
                 relayConfig?.applyAuthIfNeeded(dataBuilder, dataUrl)
                 httpClient.newCall(dataBuilder.build()).execute().use { resp ->
                     if (!resp.isSuccessful) {
-                        throw RuntimeException("خطای صف پردازش HuggingFace (${resp.code})")
+                        val errBody = resp.body?.string().orEmpty()
+                        throw RuntimeException(
+                            sanitizeHttpErrorBody(resp.code, errBody, "خطای صف پردازش HuggingFace")
+                        )
                     }
                     val collected = StringBuilder()
                     val reader = resp.body?.charStream()?.buffered()
@@ -211,25 +217,49 @@ class HuggingFaceSpaceResolver {
 
         // Fallback to Gradio v4/v5 `/call/<ep>` SSE flow
         val callUrl = "$cleanBase/gradio_api/call/$cleanEndpoint"
-        val callReqBuilder = Request.Builder()
-            .url(callUrl)
-            .post("""{"data":$dataJsonArray}""".toRequestBody(jsonMediaType))
-        relayConfig?.applyAuthIfNeeded(callReqBuilder, callUrl)
-        val eventId = httpClient.newCall(callReqBuilder.build()).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw RuntimeException("خطای شروع سرویس HuggingFace (${resp.code}): ${body.take(140)}")
+        var eventId: String? = null
+        var lastCallError: RuntimeException? = null
+        for (attempt in 0..1) {
+            val callReqBuilder = Request.Builder()
+                .url(callUrl)
+                .post("""{"data":$dataJsonArray}""".toRequestBody(jsonMediaType))
+            relayConfig?.applyAuthIfNeeded(callReqBuilder, callUrl)
+            val attemptResult = controlClient.newCall(callReqBuilder.build()).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val isTransient = resp.code in listOf(502, 503, 504, 524)
+                    lastCallError = RuntimeException(
+                        sanitizeHttpErrorBody(resp.code, body, "خطای شروع سرویس HuggingFace")
+                    )
+                    null to isTransient
+                } else {
+                    val eid = json.parseToJsonElement(body).jsonObject["event_id"]?.jsonPrimitive?.contentOrNull
+                        ?: throw IllegalStateException("شناسه پردازش از HuggingFace دریافت نشد.")
+                    eid to false
+                }
             }
-            json.parseToJsonElement(body).jsonObject["event_id"]?.jsonPrimitive?.contentOrNull
-                ?: throw IllegalStateException("شناسه پردازش از HuggingFace دریافت نشد.")
+            if (attemptResult.first != null) {
+                eventId = attemptResult.first
+                break
+            }
+            if (attempt == 0 && attemptResult.second) {
+                Thread.sleep(1500L)
+                continue
+            }
+            throw (lastCallError ?: RuntimeException("خطای شروع سرویس HuggingFace"))
         }
+        val resolvedEventId = eventId ?: throw (lastCallError ?: RuntimeException("شناسه پردازش از HuggingFace دریافت نشد."))
 
-        val sseUrl = "$cleanBase/gradio_api/call/$cleanEndpoint/$eventId"
+        val sseUrl = "$cleanBase/gradio_api/call/$cleanEndpoint/$resolvedEventId"
         val sseReqBuilder = Request.Builder().url(sseUrl).get()
         relayConfig?.applyAuthIfNeeded(sseReqBuilder, sseUrl)
         val sseBody = httpClient.newCall(sseReqBuilder.build()).execute().use { resp ->
             val txt = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw RuntimeException("خطای دریافت خروجی HuggingFace (${resp.code})")
+            if (!resp.isSuccessful) {
+                throw RuntimeException(
+                    sanitizeHttpErrorBody(resp.code, txt, "خطای دریافت خروجی HuggingFace")
+                )
+            }
             txt
         }
         return GradioSseParser.parseGradioSse(sseBody, cleanBase)
@@ -258,6 +288,23 @@ class HuggingFaceSpaceResolver {
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        fun sanitizeHttpErrorBody(code: Int, rawBody: String, contextFa: String): String {
+            val trimmed = rawBody.trim()
+            val lower = trimmed.lowercase()
+            val isHtmlOrCloudflare = lower.contains("<!doctype html") ||
+                lower.contains("<html") ||
+                lower.contains("/cdn-cgi/")
+            val isGatewayTimeout = code in listOf(502, 503, 504, 520, 522, 524)
+            return when {
+                isHtmlOrCloudflare || isGatewayTimeout ->
+                    "$contextFa ($code): سرور واسط یا HuggingFace به‌دلیل شلوغی/تایم‌اوت پاسخ نداد."
+                trimmed.isBlank() ->
+                    "$contextFa ($code)"
+                else ->
+                    "$contextFa ($code): ${trimmed.take(140)}"
+            }
+        }
 
         fun normalizeBaseUrl(raw: String): String? {
             val trimmed = raw.trim().trimEnd('/')

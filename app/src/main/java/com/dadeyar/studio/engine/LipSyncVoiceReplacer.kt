@@ -91,10 +91,7 @@ class LipSyncVoiceReplacer(
             resolver.resolveWorkingSpace(
                 searchQuery = "omnivoice",
                 preferredUrl = settings.omniVoiceSpaceUrl,
-                fallbackUrls = listOf(
-                    "https://k2-fsa-omnivoice.hf.space",
-                    "https://debpalash-omnivoice.hf.space"
-                ),
+                fallbackUrls = com.dadeyar.studio.network.OmniVoiceSpaceService.DEFAULT_MIRROR_SPACES,
                 preferredEndpoints = listOf("/_clone_fn"),
                 relayConfig = relayConfig
             )

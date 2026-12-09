@@ -6,6 +6,7 @@ import com.dadeyar.studio.data.AiTtsMode
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.VoiceConfig
+import com.dadeyar.studio.data.VoiceGender
 import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.WavUtils
 import kotlinx.coroutines.Dispatchers
@@ -175,22 +176,20 @@ class GeminiTtsService {
         voiceConfig: VoiceConfig,
         outWavFile: File
     ): Result<Float> {
-        val candidates = buildList {
-            val custom = settings.aiTtsModelName.trim()
-            if (custom.isNotBlank()) add(custom)
-            add("tts-1")
-            add("edge-tts")
-        }.distinct()
+        val candidates = buildOpenAiSpeechCandidates(
+            customModel = settings.aiTtsModelName,
+            text = text,
+            geminiVoice = voiceConfig.geminiVoice
+        )
         val endpoint = AiProviderService.buildOpenAiSpeechEndpoint(baseUrl)
-        val openAiVoice = mapToOpenAiVoice(voiceConfig.geminiVoice)
 
         var lastErrorMsg = "خطای تولید صوت /v1/audio/speech"
         var lastErrorCode = 0
-        for (ttsModel in candidates) {
+        for ((ttsModel, targetVoice) in candidates) {
             val payload = buildOpenAiSpeechPayload(
                 model = ttsModel,
                 inputText = text.trim(),
-                voice = openAiVoice,
+                voice = targetVoice,
                 speed = voiceConfig.speed.multiplier
             )
             for (attempt in 0..1) {
@@ -213,7 +212,7 @@ class GeminiTtsService {
                             lastErrorCode = resp.code
                             val friendly = AiProviderService.friendlyHttpError(resp.code, errBody)
                             lastErrorMsg = "خطای سرویس تولید صوت (${resp.code}): $friendly"
-                            if (resp.code in listOf(400, 404, 500, 503)) {
+                            if (resp.code in listOf(400, 404, 422, 500, 502, 503, 504)) {
                                 shouldTryNextModel = true
                                 return@use null
                             }
@@ -328,7 +327,11 @@ class GeminiTtsService {
             ApiChannelResolver.resolveAudioChannel(settings).apiKey.trim().isNotBlank()
 
         fun buildTtsInputText(text: String, voiceConfig: VoiceConfig): String {
-            return "[${voiceConfig.mood.ttsTag}, ${voiceConfig.speed.ttsTag}, Iranian Persian] ${text.trim()}"
+            return if (WavUtils.containsPersianOrArabic(text)) {
+                "[native Iranian Tehrani Persian fa-IR accent, ${voiceConfig.mood.ttsTag}, ${voiceConfig.speed.ttsTag}] ${text.trim()}"
+            } else {
+                "[${voiceConfig.mood.ttsTag}, ${voiceConfig.speed.ttsTag}] ${text.trim()}"
+            }
         }
 
         fun mapToOpenAiVoice(geminiVoice: GeminiVoice): String = when (geminiVoice) {
@@ -338,6 +341,39 @@ class GeminiTtsService {
             GeminiVoice.PUCK -> "echo"
             GeminiVoice.CHARON -> "onyx"
             GeminiVoice.ORION -> "fable"
+        }
+
+        fun mapToIranianEdgeVoice(geminiVoice: GeminiVoice): String = when (geminiVoice.gender) {
+            VoiceGender.FEMALE -> "fa-IR-DilaraNeural"
+            VoiceGender.MALE -> "fa-IR-FaridNeural"
+        }
+
+        fun buildOpenAiSpeechCandidates(
+            customModel: String,
+            text: String,
+            geminiVoice: GeminiVoice
+        ): List<Pair<String, String>> {
+            val cleanCustom = customModel.trim()
+            val openAiVoice = mapToOpenAiVoice(geminiVoice)
+            return if (WavUtils.containsPersianOrArabic(text)) {
+                val faIrVoice = mapToIranianEdgeVoice(geminiVoice)
+                buildList {
+                    if (cleanCustom.isNotBlank()) {
+                        add(cleanCustom to faIrVoice)
+                        add(cleanCustom to openAiVoice)
+                    }
+                    add("edge-tts" to faIrVoice)
+                    add("tts-1" to faIrVoice)
+                    add("edge-tts" to openAiVoice)
+                    add("tts-1" to openAiVoice)
+                }.distinct()
+            } else {
+                buildList {
+                    if (cleanCustom.isNotBlank()) add(cleanCustom to openAiVoice)
+                    add("tts-1" to openAiVoice)
+                    add("edge-tts" to openAiVoice)
+                }.distinct()
+            }
         }
 
         fun buildOpenAiSpeechPayload(

@@ -8,6 +8,7 @@ import com.dadeyar.studio.motion.engine.MotionVoiceSynthesizer
 import com.dadeyar.studio.motion.model.MotionProject
 import com.dadeyar.studio.motion.model.MotionVoiceSource
 import com.dadeyar.studio.network.GeminiTtsService
+import com.dadeyar.studio.network.HuggingFaceSpaceResolver
 import com.dadeyar.studio.network.OmniVoiceSpaceService
 import com.dadeyar.studio.network.VoiceStudioService
 import kotlinx.coroutines.test.runTest
@@ -168,5 +169,37 @@ class VoiceOverReliabilityTests {
         assertTrue(script.contains("/api/voice-clone"))
         assertTrue(script.contains("/api/voice-convert"))
         assertTrue(script.contains("edge-tts"))
+    }
+
+    @Test
+    fun persianOpenAiSpeechCandidatesPrioritizeIranianEdgeVoices() {
+        val femaleFa = GeminiTtsService.buildOpenAiSpeechCandidates("", "سلام به استودیو داده‌یار خوش آمدید", GeminiVoice.DESPINA)
+        assertEquals("edge-tts" to "fa-IR-DilaraNeural", femaleFa.first())
+        assertTrue(femaleFa.contains("tts-1" to "nova"))
+
+        val maleFa = GeminiTtsService.buildOpenAiSpeechCandidates("", "سلام دوست عزیز", GeminiVoice.CHARON)
+        assertEquals("edge-tts" to "fa-IR-FaridNeural", maleFa.first())
+
+        val englishCandidates = GeminiTtsService.buildOpenAiSpeechCandidates("", "Welcome to Dadeyar Studio", GeminiVoice.DESPINA)
+        assertEquals("tts-1" to "nova", englishCandidates.first())
+    }
+
+    @Test
+    fun omniVoiceResolvesExplicitPersianLanguageAndExposesLiveMirrors() {
+        assertEquals("Persian", OmniVoiceSpaceService.resolveEffectiveLanguage("Auto", "سلام و عرض ادب"))
+        assertEquals("Auto", OmniVoiceSpaceService.resolveEffectiveLanguage("Auto", "Hello world"))
+        assertEquals("English", OmniVoiceSpaceService.resolveEffectiveLanguage("English", "سلام"))
+        assertTrue(OmniVoiceSpaceService.DEFAULT_MIRROR_SPACES.contains("https://k2-fsa-omnivoice.hf.space"))
+        assertTrue(OmniVoiceSpaceService.DEFAULT_MIRROR_SPACES.contains("https://harmonyshoes-omnivoice.hf.space"))
+        assertTrue(OmniVoiceSpaceService.DEFAULT_MIRROR_SPACES.contains("https://mlx-community-omnivoice.hf.space"))
+    }
+
+    @Test
+    fun sanitizeHttpErrorBodyStripsCloudflareHtmlAndExplains504() {
+        val rawHtml = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"><link href=\"/cdn-cgi/assets/cs"
+        val clean = HuggingFaceSpaceResolver.sanitizeHttpErrorBody(504, rawHtml, "خطای شروع سرویس HuggingFace")
+        assertTrue(clean.contains("504"))
+        assertFalse(clean.contains("<html"))
+        assertFalse(clean.contains("/cdn-cgi/"))
     }
 }
