@@ -115,7 +115,8 @@ object OfflineShotGenerator {
                     config = ImageEnhanceConfig(
                         preset = ImageTargetPreset.fromAspectRatio(ratio),
                         fitMode = ImageFitMode.SMART_CROP,
-                        sharpness = 0.28f
+                        sharpness = 0.34f,
+                        denoiseBeforeSharpen = true
                     ),
                     outFile = prepJpg
                 )
@@ -220,20 +221,30 @@ class KenBurnsMatrix(
         val t = if (rawT < 0.5f) 4f * rawT * rawT * rawT else 1f - (-2f * rawT + 2f).let { it * it * it / 2f }
         when (style) {
             KenBurnsStyle.ZOOM_IN -> {
-                val s = 1.0f + 0.16f * t
+                val s = 1.0f + 0.18f * t
                 matrix.setScale(s, s)
             }
             KenBurnsStyle.ZOOM_OUT -> {
-                val s = 1.16f - 0.16f * t
+                val s = 1.18f - 0.18f * t
                 matrix.setScale(s, s)
             }
             KenBurnsStyle.PAN_LEFT_TO_RIGHT -> {
-                matrix.setScale(1.14f, 1.14f)
+                matrix.setScale(1.18f, 1.18f)
                 matrix.postTranslate(-0.08f + 0.16f * t, 0f)
             }
             KenBurnsStyle.PAN_RIGHT_TO_LEFT -> {
-                matrix.setScale(1.14f, 1.14f)
+                matrix.setScale(1.18f, 1.18f)
                 matrix.postTranslate(0.08f - 0.16f * t, 0f)
+            }
+            KenBurnsStyle.DIAGONAL_DRIFT -> {
+                val s = 1.12f + 0.08f * t
+                matrix.setScale(s, s)
+                matrix.postTranslate(-0.05f + 0.10f * t, 0.04f - 0.08f * t)
+            }
+            KenBurnsStyle.HERO_BREATH -> {
+                val pulse = kotlin.math.sin(t * kotlin.math.PI.toFloat())
+                val s = 1.04f + 0.10f * t + 0.03f * pulse
+                matrix.setScale(s, s)
             }
         }
         return matrix

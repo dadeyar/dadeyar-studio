@@ -57,9 +57,8 @@ import com.dadeyar.studio.motion.model.MotionProject
 import com.dadeyar.studio.motion.model.SampleMotionProjects
 import com.dadeyar.studio.motion.storage.MotionStorage
 import com.dadeyar.studio.network.AiProviderService
+import com.dadeyar.studio.network.ElevenLabsService
 import com.dadeyar.studio.network.GeminiTtsService
-import com.dadeyar.studio.network.OmniVoiceSpaceService
-import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.security.LicenseStatus
 import com.dadeyar.studio.ui.components.StudioTooltip
 
@@ -67,7 +66,7 @@ enum class StudioDestination(val labelFa: String, val icon: ImageVector, val too
     HOME("خانه", Icons.Rounded.Home, "نمای کلی پروژه‌ها، قالب‌های آماده و شروع سریع"),
     STUDIO("استودیو", Icons.Rounded.MovieCreation, "استودیوی یکپارچه ویدئو، تبلیغات و موشن‌گرافیک"),
     TOOLS("ابزارها", Icons.Rounded.Build, "دوبله، کلون صدا، گفتار به متن، کاراکتر، محصول و محیط"),
-    SETTINGS("تنظیمات", Icons.Rounded.Settings, "کلیدهای API، رله بدون فیلترشکن، Colab و گزارش‌ها"),
+    SETTINGS("تنظیمات", Icons.Rounded.Settings, "کلیدهای API، موتورهای صدای ایرانی و گزارش‌ها"),
     ABOUT("درباره ما", Icons.Rounded.Info, "معرفی راهکار های داده یار و سازنده برنامه")
 }
 
@@ -77,8 +76,7 @@ fun MainShellScreen(
     deviceId: String,
     licenseStatus: LicenseStatus,
     aiService: AiProviderService,
-    voiceStudioService: VoiceStudioService,
-    omniVoiceService: OmniVoiceSpaceService,
+    elevenLabsService: ElevenLabsService,
     geminiTtsService: GeminiTtsService
 ) {
     val context = LocalContext.current
@@ -258,8 +256,7 @@ fun MainShellScreen(
                         products = products,
                         voiceProfiles = voiceProfiles,
                         aiService = aiService,
-                        voiceStudioService = voiceStudioService,
-                        omniVoiceService = omniVoiceService,
+                        elevenLabsService = elevenLabsService,
                         geminiTtsService = geminiTtsService,
                         onCreateProject = onCreateProject,
                         onCreateFromTemplate = onCreateFromTemplate,
@@ -341,8 +338,7 @@ fun MainShellScreen(
                         products = products,
                         voiceProfiles = voiceProfiles,
                         aiService = aiService,
-                        voiceStudioService = voiceStudioService,
-                        omniVoiceService = omniVoiceService,
+                        elevenLabsService = elevenLabsService,
                         geminiTtsService = geminiTtsService,
                         onCreateProject = onCreateProject,
                         onCreateFromTemplate = onCreateFromTemplate,
@@ -404,8 +400,7 @@ private fun DestinationContent(
     products: List<ProductAsset>,
     voiceProfiles: List<SavedVoiceProfile>,
     aiService: AiProviderService,
-    voiceStudioService: VoiceStudioService,
-    omniVoiceService: OmniVoiceSpaceService,
+    elevenLabsService: ElevenLabsService,
     geminiTtsService: GeminiTtsService,
     onCreateProject: (String, String, ProjectType, AspectRatio) -> Unit,
     onCreateFromTemplate: (CommercialAdTemplate) -> Unit,
@@ -455,8 +450,7 @@ private fun DestinationContent(
             products = products,
             voiceProfiles = voiceProfiles,
             aiService = aiService,
-            voiceStudioService = voiceStudioService,
-            omniVoiceService = omniVoiceService,
+            elevenLabsService = elevenLabsService,
             geminiTtsService = geminiTtsService,
             onSelectCommercialProject = onOpenCommercialProject,
             onDeleteCommercialProject = onDeleteCommercialProject,
@@ -483,8 +477,7 @@ private fun DestinationContent(
             products = products,
             voiceProfiles = voiceProfiles,
             aiService = aiService,
-            voiceStudioService = voiceStudioService,
-            omniVoiceService = omniVoiceService,
+            elevenLabsService = elevenLabsService,
             geminiTtsService = geminiTtsService,
             onProjectsChanged = onProjectsChanged,
             onCharactersChanged = onCharactersChanged,
@@ -497,7 +490,8 @@ private fun DestinationContent(
             deviceId = deviceId,
             licenseStatus = licenseStatus,
             aiService = aiService,
-            voiceStudioService = voiceStudioService,
+            elevenLabsService = elevenLabsService,
+            geminiTtsService = geminiTtsService,
             onSaveSettings = onSaveSettings
         )
         StudioDestination.ABOUT -> com.dadeyar.studio.ui.screens.tools.AboutStudioScreen(

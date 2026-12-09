@@ -1,6 +1,12 @@
 package com.dadeyar.studio.data
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import java.util.UUID
 
 @Serializable
@@ -22,28 +28,61 @@ enum class AiThinkingEffort(
     HIGH("زیاد (High - عمیق)", "high", "HIGH", 10240)
 }
 
-@Serializable
-enum class AiTtsMode(val titleFa: String) {
-    AUTO("خودکار (هماهنگ با سرویس‌دهنده AI)"),
-    GEMINI_TTS("Gemini REST TTS"),
-    OPENAI_SPEECH("OpenAI / گیت‌وی (/v1/audio/speech)")
+object AiTtsModeSerializer : KSerializer<AiTtsMode> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("AiTtsMode", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: AiTtsMode) = encoder.encodeString(value.name)
+    override fun deserialize(decoder: Decoder): AiTtsMode =
+        when (decoder.decodeString().trim().uppercase()) {
+            "GEMINI_AUDIO", "GEMINI_TTS" -> AiTtsMode.GEMINI_AUDIO
+            else -> AiTtsMode.EDGE_TTS
+        }
 }
 
-@Serializable
+@Serializable(with = AiTtsModeSerializer::class)
+enum class AiTtsMode(val titleFa: String, val descFa: String) {
+    EDGE_TTS(
+        "موتور ۱: گوینده ایرانی فوری (edge-tts رایگان)",
+        "سریع، همیشه آنلاین، بدون GPU با صدای تهرانی دلارا و فرید"
+    ),
+    GEMINI_AUDIO(
+        "موتور ۲: گوینده حرفه‌ای Gemini Audio",
+        "خروجی صوتی بومی جمنای (responseModalities: AUDIO) با پشتیبان خودکار edge-tts"
+    )
+}
+
+object VideoGenSourceSerializer : KSerializer<VideoGenSource> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("VideoGenSource", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: VideoGenSource) = encoder.encodeString(value.name)
+    override fun deserialize(decoder: Decoder): VideoGenSource {
+        val raw = decoder.decodeString().trim().uppercase()
+        return VideoGenSource.entries.firstOrNull { it.name == raw } ?: VideoGenSource.OFFLINE_KEN_BURNS
+    }
+}
+
+@Serializable(with = VideoGenSourceSerializer::class)
 enum class VideoGenSource(val titleFa: String, val badgeFa: String) {
     OFFLINE_KEN_BURNS("آفلاین از عکس (حرکت سینمایی)", "آفلاین • فوری ⚡"),
     OFFLINE_MOTION_TEMPLATE("آفلاین با قالب موشن‌گرافیک", "آفلاین • ۵۶ قالب ✨"),
-    HF_FREE_VIDEO_SPACE("HuggingFace رایگان (Wan2.1 / LTX)", "رایگان بدون کلید 🆓"),
-    COLAB_KAGGLE_GPU("Google Colab / Kaggle GPU رایگان", "GPU رایگان 🚀"),
     VIDEO_API("موتور Video API (Veo / Kling / Wan)", "حرفه‌ای • کلیددار 🎬")
 }
 
-@Serializable
+object KenBurnsStyleSerializer : KSerializer<KenBurnsStyle> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("KenBurnsStyle", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: KenBurnsStyle) = encoder.encodeString(value.name)
+    override fun deserialize(decoder: Decoder): KenBurnsStyle {
+        val raw = decoder.decodeString().trim().uppercase()
+        return KenBurnsStyle.entries.firstOrNull { it.name == raw } ?: KenBurnsStyle.ZOOM_IN
+    }
+}
+
+@Serializable(with = KenBurnsStyleSerializer::class)
 enum class KenBurnsStyle(val titleFa: String) {
     ZOOM_IN("زوم آرام به جلو (Push-In)"),
     ZOOM_OUT("عقب‌کشیدن سینمایی (Pull-Out)"),
     PAN_LEFT_TO_RIGHT("حرکت افقی چپ به راست"),
-    PAN_RIGHT_TO_LEFT("حرکت افقی راست به چپ")
+    PAN_RIGHT_TO_LEFT("حرکت افقی راست به چپ"),
+    DIAGONAL_DRIFT("حرکت مورب سینمایی + زوم نرم"),
+    HERO_BREATH("پالس تمرکز روی محصول (Hero Push)")
 }
 
 @Serializable
@@ -67,12 +106,27 @@ enum class ProjectStage(val titleFa: String) {
     PUBLISHED("تحویل / منتشرشده")
 }
 
-@Serializable
+object VoiceSourceSerializer : KSerializer<VoiceSource> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("VoiceSource", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: VoiceSource) = encoder.encodeString(value.name)
+    override fun deserialize(decoder: Decoder): VoiceSource =
+        when (decoder.decodeString().trim().uppercase()) {
+            "FLOW_NATIVE" -> VoiceSource.FLOW_NATIVE
+            "EDGE_TTS_IRANIAN", "GEMINI_TTS" -> VoiceSource.EDGE_TTS_IRANIAN
+            "GEMINI_AUDIO_TTS" -> VoiceSource.GEMINI_AUDIO_TTS
+            "ELEVENLABS_CLONE", "OMNI_VOICE_ONLINE", "VOICE_STUDIO" -> VoiceSource.ELEVENLABS_CLONE
+            "MIC_RECORD" -> VoiceSource.MIC_RECORD
+            "IMPORTED_FILE" -> VoiceSource.IMPORTED_FILE
+            else -> VoiceSource.EDGE_TTS_IRANIAN
+        }
+}
+
+@Serializable(with = VoiceSourceSerializer::class)
 enum class VoiceSource(val titleFa: String) {
     FLOW_NATIVE("صدای بومی کاراکتر در Google Flow"),
-    OMNI_VOICE_ONLINE("کلون رایگان صدا (VoiceStudio / HuggingFace)"),
-    VOICE_STUDIO("سرور محلی VoiceStudio (اختیاری)"),
-    GEMINI_TTS("Gemini TTS فارسی"),
+    EDGE_TTS_IRANIAN("گوینده ایرانی فوری (edge-tts • دلارا/فرید)"),
+    GEMINI_AUDIO_TTS("گوینده حرفه‌ای Gemini Audio"),
+    ELEVENLABS_CLONE("کلون صدا با ElevenLabs (آینده / کلیددار)"),
     MIC_RECORD("ضبط مستقیم میکروفون"),
     IMPORTED_FILE("فایل صوتی آماده (MP3/WAV)")
 }
@@ -114,17 +168,9 @@ data class VoiceConfig(
     val geminiVoice: GeminiVoice = GeminiVoice.DESPINA,
     val mood: VoiceMood = VoiceMood.LUXURY,
     val speed: VoiceSpeed = VoiceSpeed.NORMAL,
-    val voiceStudioVoiceId: String = "",
-    val voiceStudioVoiceName: String = "",
+    val elevenLabsVoiceId: String = "",
     val refCloneAudioPath: String = "",
     val refCloneText: String = ""
-)
-
-@Serializable
-data class VoiceStudioVoice(
-    val id: String,
-    val name: String,
-    val language: String = "fa"
 )
 
 @Serializable
@@ -260,6 +306,7 @@ data class SavedVoiceProfile(
     val name: String,
     val refAudioPath: String,
     val refText: String = "",
+    val elevenLabsVoiceId: String = "",
     val createdAtEpochSec: Long = System.currentTimeMillis() / 1000L
 )
 
@@ -357,17 +404,11 @@ data class AppSettings(
     val aiVisionModelName: String = "",
     val aiSttModelName: String = "",
     val aiTtsModelName: String = "",
-    val aiTtsMode: AiTtsMode = AiTtsMode.AUTO,
+    val aiTtsMode: AiTtsMode = AiTtsMode.EDGE_TTS,
     val syncMainAiToRelay: Boolean = false,
     val useGatewayRelay: Boolean = false,
     val relayBaseUrl: String = "",
     val relayApiKey: String = "",
-    val hfVideoSpaceUrl: String = "https://lightricks-ltx-video-distilled.hf.space",
-    val hfImageSpaceUrl: String = "https://black-forest-labs-flux-1-schnell.hf.space",
-    val hfWhisperSpaceUrl: String = "https://openai-whisper.hf.space",
-    val colabVideoServerUrl: String = "",
-    val colabHistoryUrls: List<String> = emptyList(),
-    val colabUseGatewayRelay: Boolean = false,
     val useSeparateVideoApi: Boolean = false,
     val videoApiBaseUrl: String = "",
     val videoApiKey: String = "",
@@ -377,16 +418,23 @@ data class AppSettings(
     val imageApiBaseUrl: String = "",
     val imageApiKey: String = "",
     val imageApiModelName: String = "gpt-image-1",
-    val preferFreeHfImageGen: Boolean = true,
     val useSeparateAudioApi: Boolean = false,
     val audioApiBaseUrl: String = "",
     val audioApiKey: String = "",
-    val preferFreeHfWhisperStt: Boolean = true,
-    val voiceStudioUrl: String = "http://192.168.1.100:3900",
-    val voiceStudioApiKey: String = "",
-    val omniVoiceSpaceUrl: String = "https://k2-fsa-omnivoice.hf.space",
-    val seedVcSpaceUrl: String = "https://plachta-seed-vc.hf.space",
-    val hfAccessToken: String = "",
+    // Engine 1: Iranian Edge-TTS (on Dadeyar Gateway /v1/audio/speech)
+    val edgeTtsBaseUrl: String = "",
+    val edgeTtsApiKey: String = "",
+    val edgeTtsModelName: String = "edge-tts",
+    // Engine 2: Google Gemini Native Audio TTS (responseModalities: ["AUDIO"])
+    val geminiTtsBaseUrl: String = "",
+    val geminiTtsApiKey: String = "",
+    val geminiTtsModelName: String = "gemini-2.5-flash-preview-tts",
+    val geminiTtsFallbackToEdge: Boolean = true,
+    // Commercial Voice Cloning & Speech-to-Speech (ElevenLabs - Future / API Key)
+    val elevenLabsApiKey: String = "",
+    val elevenLabsBaseUrl: String = "https://api.elevenlabs.io/v1",
+    val elevenLabsUseGatewayRelay: Boolean = false,
+    val elevenLabsModelId: String = "eleven_multilingual_v2",
     val defaultAspectRatio: AspectRatio = AspectRatio.PORTRAIT_9_16,
     val defaultSubtitlesEnabled: Boolean = true,
     val defaultTransitionStyle: SceneTransitionStyle = SceneTransitionStyle.CROSS_FADE,

@@ -114,6 +114,18 @@ object SubjectCompositor {
                 matrix.postTranslate(centerX - drawW / 2f, centerY - drawH / 2f)
             }
 
+            // Soft ambient grounding shadow under isolated subject
+            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.argb(65, 0, 0, 0)
+            }
+            val shadowR = android.graphics.RectF(
+                centerX - drawW * 0.36f,
+                centerY + drawH * 0.41f,
+                centerX + drawW * 0.36f,
+                centerY + drawH * 0.50f
+            )
+            canvas.drawOval(shadowR, shadowPaint)
+
             canvas.drawBitmap(cutout, matrix, paint)
             if (cutout !== subjectArgb) cutout.recycle()
             subjectArgb.recycle()
@@ -225,27 +237,106 @@ object SubjectCompositor {
         val h = source.height
         val pixels = IntArray(w * h)
         source.getPixels(pixels, 0, w, 0, 0, w, h)
-        // Average 4 corner pixels as background color estimate
+        val matted = SubjectMatteMath.applyEdgeConnectedBackgroundRemoval(pixels, w, h)
+        val feathered = SubjectMatteMath.featherAlphaEdges3x3(matted, w, h)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(feathered, 0, w, 0, 0, w, h)
+        return out
+    }
+}
+
+/**
+ * Pure JVM flood-fill background remover + 3x3 edge alpha feathering.
+ * Removes ONLY background pixels connected to image borders so interior highlights
+ * inside white/bright products stay 100% opaque and solid.
+ */
+object SubjectMatteMath {
+
+    fun applyEdgeConnectedBackgroundRemoval(
+        pixels: IntArray,
+        w: Int,
+        h: Int,
+        lowThreshold: Double = 26.0,
+        highThreshold: Double = 60.0
+    ): IntArray {
+        val out = pixels.copyOf()
+        if (w <= 2 || h <= 2 || pixels.size != w * h) return out
+
         val corners = listOf(pixels[0], pixels[w - 1], pixels[(h - 1) * w], pixels[h * w - 1])
         val bgR = corners.map { (it ushr 16) and 0xFF }.average()
         val bgG = corners.map { (it ushr 8) and 0xFF }.average()
         val bgB = corners.map { it and 0xFF }.average()
 
-        for (i in pixels.indices) {
-            val p = pixels[i]
+        fun colorDist(p: Int): Double {
             val r = (p ushr 16) and 0xFF
             val g = (p ushr 8) and 0xFF
             val b = p and 0xFF
-            val dist = sqrt((r - bgR) * (r - bgR) + (g - bgG) * (g - bgG) + (b - bgB) * (b - bgB))
-            val alpha = when {
-                dist < 24.0 -> 0
-                dist > 56.0 -> 255
-                else -> (((dist - 24.0) / 32.0) * 255.0).roundToInt()
-            }
-            pixels[i] = (alpha shl 24) or (p and 0x00FFFFFF)
+            return sqrt((r - bgR) * (r - bgR) + (g - bgG) * (g - bgG) + (b - bgB) * (b - bgB))
         }
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        out.setPixels(pixels, 0, w, 0, 0, w, h)
+
+        val visited = BooleanArray(w * h)
+        val queue = IntArray(w * h)
+        var head = 0
+        var tail = 0
+
+        fun tryEnqueue(idx: Int) {
+            if (!visited[idx]) {
+                visited[idx] = true
+                if (colorDist(pixels[idx]) <= highThreshold) {
+                    queue[tail++] = idx
+                }
+            }
+        }
+
+        for (x in 0 until w) {
+            tryEnqueue(x)
+            tryEnqueue((h - 1) * w + x)
+        }
+        for (y in 1 until h - 1) {
+            tryEnqueue(y * w)
+            tryEnqueue(y * w + (w - 1))
+        }
+
+        while (head < tail) {
+            val idx = queue[head++]
+            val dist = colorDist(pixels[idx])
+            val alpha = if (dist <= lowThreshold) {
+                0
+            } else {
+                (((dist - lowThreshold) / max(1.0, highThreshold - lowThreshold)) * 255.0).roundToInt().coerceIn(0, 255)
+            }
+            out[idx] = (alpha shl 24) or (pixels[idx] and 0x00FFFFFF)
+
+            val x = idx % w
+            val y = idx / w
+            if (x > 0) tryEnqueue(idx - 1)
+            if (x + 1 < w) tryEnqueue(idx + 1)
+            if (y > 0) tryEnqueue(idx - w)
+            if (y + 1 < h) tryEnqueue(idx + w)
+        }
+        return out
+    }
+
+    fun featherAlphaEdges3x3(pixels: IntArray, w: Int, h: Int): IntArray {
+        val out = pixels.copyOf()
+        if (w <= 2 || h <= 2 || pixels.size != w * h) return out
+        for (y in 1 until h - 1) {
+            val rowOff = y * w
+            for (x in 1 until w - 1) {
+                val p = pixels[rowOff + x]
+                val aC = (p ushr 24) and 0xFF
+                if (aC == 0 || aC == 255) {
+                    // Check if on alpha boundary before averaging
+                    val aL = (pixels[rowOff + x - 1] ushr 24) and 0xFF
+                    val aR = (pixels[rowOff + x + 1] ushr 24) and 0xFF
+                    val aU = (pixels[rowOff - w + x] ushr 24) and 0xFF
+                    val aD = (pixels[rowOff + w + x] ushr 24) and 0xFF
+                    if (aL == aC && aR == aC && aU == aC && aD == aC) continue
+                    val avg = (aC * 4 + aL + aR + aU + aD) ushr 3
+                    out[rowOff + x] = (avg shl 24) or (p and 0x00FFFFFF)
+                }
+            }
+        }
         return out
     }
 }

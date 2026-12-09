@@ -2,15 +2,14 @@ package com.dadeyar.studio
 
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.GeminiVoice
-import com.dadeyar.studio.engine.ColabNotebookHelper
+import com.dadeyar.studio.engine.MissingPersianOfflineVoiceException
+import com.dadeyar.studio.engine.OfflineAndroidTtsEngine
 import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.motion.engine.MotionVoiceSynthesizer
 import com.dadeyar.studio.motion.model.MotionProject
 import com.dadeyar.studio.motion.model.MotionVoiceSource
+import com.dadeyar.studio.network.ElevenLabsService
 import com.dadeyar.studio.network.GeminiTtsService
-import com.dadeyar.studio.network.HuggingFaceSpaceResolver
-import com.dadeyar.studio.network.OmniVoiceSpaceService
-import com.dadeyar.studio.network.VoiceStudioService
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -96,12 +95,16 @@ class VoiceOverReliabilityTests {
     }
 
     @Test
-    fun motionProjectLegacyJsonWithoutNarratorVoiceLoadsWithDefault() {
+    fun motionProjectLegacyJsonMigratesOldVoiceSourcesSafely() {
         val jsonParser = Json { ignoreUnknownKeys = true; isLenient = true }
-        val legacyJson = """{"id":"p1","title":"پروژه قدیم","voiceSource":"GEMINI_TTS","scenes":[]}"""
-        val project = jsonParser.decodeFromString(MotionProject.serializer(), legacyJson)
-        assertEquals(GeminiVoice.DESPINA, project.narratorVoice)
-        assertEquals(MotionVoiceSource.GEMINI_TTS, project.voiceSource)
+        val legacyGeminiJson = """{"id":"p1","title":"پروژه قدیم","voiceSource":"GEMINI_TTS","scenes":[]}"""
+        val projectGemini = jsonParser.decodeFromString(MotionProject.serializer(), legacyGeminiJson)
+        assertEquals(GeminiVoice.DESPINA, projectGemini.narratorVoice)
+        assertEquals(MotionVoiceSource.EDGE_TTS_IRANIAN, projectGemini.voiceSource)
+
+        val legacyCloneJson = """{"id":"p2","title":"پروژه کلون","voiceSource":"OMNIVOICE_FREE_CLONE","scenes":[]}"""
+        val projectClone = jsonParser.decodeFromString(MotionProject.serializer(), legacyCloneJson)
+        assertEquals(MotionVoiceSource.ELEVENLABS_CLONE, projectClone.voiceSource)
     }
 
     @Test
@@ -110,13 +113,13 @@ class VoiceOverReliabilityTests {
         assertTrue(GeminiTtsService.canUseOnlineTts(AppSettings(aiApiKey = "sk-test-key")))
         assertTrue(
             GeminiTtsService.canUseOnlineTts(
-                AppSettings(aiApiKey = "", useSeparateAudioApi = true, audioApiKey = "sk-audio")
+                AppSettings(aiApiKey = "", edgeTtsApiKey = "sk-edge")
             )
         )
     }
 
     @Test
-    fun motionVoiceSynthesizerReturnsClearErrorsForManualMicAndUnreachableVoiceStudio() = runTest {
+    fun motionVoiceSynthesizerReturnsClearErrorsForManualMicAndUnconfiguredElevenLabs() = runTest {
         val tempDir = createTempDir(prefix = "dadeyar_synth_test_")
         try {
             val outWav = File(tempDir, "out.wav")
@@ -128,51 +131,39 @@ class VoiceOverReliabilityTests {
                 settings = AppSettings(),
                 voiceProfiles = emptyList(),
                 geminiTtsService = GeminiTtsService(),
-                omniVoiceService = OmniVoiceSpaceService(),
-                voiceStudioService = VoiceStudioService()
+                elevenLabsService = ElevenLabsService()
             )
             assertTrue(manualRes.isFailure)
             assertTrue(manualRes.exceptionOrNull()!!.message!!.contains("میکروفون"))
 
-            val vsRes = MotionVoiceSynthesizer.synthesizeSceneVoice(
+            val unconfiguredCloneRes = MotionVoiceSynthesizer.synthesizeSceneVoice(
                 context = null,
-                project = MotionProject(voiceSource = MotionVoiceSource.VOICESTUDIO_CLONE),
+                project = MotionProject(voiceSource = MotionVoiceSource.ELEVENLABS_CLONE),
                 narrationText = "سلام تست",
                 outWavFile = outWav,
-                settings = AppSettings(voiceStudioUrl = "http://127.0.0.1:59999"),
+                settings = AppSettings(aiApiKey = "", elevenLabsApiKey = ""),
                 voiceProfiles = emptyList(),
                 geminiTtsService = GeminiTtsService(),
-                omniVoiceService = OmniVoiceSpaceService(),
-                voiceStudioService = VoiceStudioService()
+                elevenLabsService = ElevenLabsService()
             )
-            assertTrue(vsRes.isFailure)
-            val vsMsg = vsRes.exceptionOrNull()!!.message!!
-            assertTrue("Expected server unreachable message, got: $vsMsg", vsMsg.contains("روشن یا در دسترس نیست"))
-            assertFalse(vsMsg.contains("ابتدا یک صدای کلون‌شده از VoiceStudio انتخاب کنید"))
+            assertTrue(unconfiguredCloneRes.isFailure)
         } finally {
             tempDir.deleteRecursively()
         }
     }
 
     @Test
-    fun zeroGpuQuotaErrorHelperRecognizesQuotaMessagesOnly() {
-        assertTrue(OmniVoiceSpaceService.isZeroGpuQuotaError("سهمیه موقت GPU رایگان HuggingFace (ZeroGPU) پر شده است."))
-        assertTrue(OmniVoiceSpaceService.isZeroGpuQuotaError("You have exceeded your GPU quota (60s left)."))
-        assertTrue(OmniVoiceSpaceService.isZeroGpuQuotaError("ZeroGPU quota exceeded"))
-        assertFalse(OmniVoiceSpaceService.isZeroGpuQuotaError("Unable to resolve host"))
-        assertFalse(OmniVoiceSpaceService.isZeroGpuQuotaError(null))
+    fun offlineTtsMissingPersianPackDetectionIdentifiesTypedAndTextErrors() {
+        assertTrue(
+            OfflineAndroidTtsEngine.isMissingPersianPackError(
+                MissingPersianOfflineVoiceException("بسته صدای فارسی نصب نیست")
+            )
+        )
+        assertFalse(OfflineAndroidTtsEngine.isMissingPersianPackError(IllegalStateException("Network timeout")))
     }
 
     @Test
-    fun colabScriptExposesVoiceCloneEndpoint() {
-        val script = ColabNotebookHelper.getOneCellColabScript()
-        assertTrue(script.contains("/api/voice-clone"))
-        assertTrue(script.contains("/api/voice-convert"))
-        assertTrue(script.contains("omnivoice"))
-    }
-
-    @Test
-    fun persianOpenAiSpeechCandidatesPrioritizeIranianEdgeVoices() {
+    fun edgeAndGeminiAudioDefaultModelsAndVoicesAreSeparatedCleanly() {
         val femaleFa = GeminiTtsService.buildOpenAiSpeechCandidates("", "سلام به استودیو داده‌یار خوش آمدید", GeminiVoice.DESPINA)
         assertEquals("edge-tts" to "fa-IR-DilaraNeural", femaleFa.first())
         assertTrue(femaleFa.contains("tts-1" to "nova"))
@@ -181,25 +172,6 @@ class VoiceOverReliabilityTests {
         assertEquals("edge-tts" to "fa-IR-FaridNeural", maleFa.first())
 
         val englishCandidates = GeminiTtsService.buildOpenAiSpeechCandidates("", "Welcome to Dadeyar Studio", GeminiVoice.DESPINA)
-        assertEquals("tts-1" to "nova", englishCandidates.first())
-    }
-
-    @Test
-    fun omniVoiceResolvesExplicitPersianLanguageAndExposesLiveMirrors() {
-        assertEquals("Persian", OmniVoiceSpaceService.resolveEffectiveLanguage("Auto", "سلام و عرض ادب"))
-        assertEquals("Auto", OmniVoiceSpaceService.resolveEffectiveLanguage("Auto", "Hello world"))
-        assertEquals("English", OmniVoiceSpaceService.resolveEffectiveLanguage("English", "سلام"))
-        assertTrue(OmniVoiceSpaceService.DEFAULT_MIRROR_SPACES.contains("https://k2-fsa-omnivoice.hf.space"))
-        assertTrue(OmniVoiceSpaceService.DEFAULT_MIRROR_SPACES.contains("https://harmonyshoes-omnivoice.hf.space"))
-        assertTrue(OmniVoiceSpaceService.DEFAULT_MIRROR_SPACES.contains("https://mlx-community-omnivoice.hf.space"))
-    }
-
-    @Test
-    fun sanitizeHttpErrorBodyStripsCloudflareHtmlAndExplains504() {
-        val rawHtml = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"><link href=\"/cdn-cgi/assets/cs"
-        val clean = HuggingFaceSpaceResolver.sanitizeHttpErrorBody(504, rawHtml, "خطای شروع سرویس HuggingFace")
-        assertTrue(clean.contains("504"))
-        assertFalse(clean.contains("<html"))
-        assertFalse(clean.contains("/cdn-cgi/"))
+        assertEquals("edge-tts" to "en-US-JennyNeural", englishCandidates.first())
     }
 }

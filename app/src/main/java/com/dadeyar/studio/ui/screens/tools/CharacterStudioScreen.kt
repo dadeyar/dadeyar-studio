@@ -135,7 +135,7 @@ fun CharacterStudioScreen(
                         refPhotoPath = file.absolutePath
                         val label = refCharName.ifBlank { "کاراکتر مرجع" }
                         if (refPromptEn.isBlank()) {
-                            refPromptEn = "Use the exact person shown in this uploaded multi-angle reference pack ($label). Keep 100% identical facial structure, skin tone, eye shape, age, and distinctive marks across Google Flow, Wan/Colab, and all AI generators. Outfit can vary safely while face stays locked."
+                            refPromptEn = "Use the exact person shown in this uploaded multi-angle reference pack ($label). Keep 100% identical facial structure, skin tone, eye shape, age, and distinctive marks across Google Flow, Image API, and all AI generators. Outfit can vary safely while face stays locked."
                         }
                     }
                     "THREE_Q" -> refThreeQuarterPath = file.absolutePath
@@ -493,7 +493,7 @@ fun CharacterStudioScreen(
 
                 1 -> {
                     Text(
-                        "برای قفل ۱۰۰٪ چهره در همه سرویس‌دهنده‌ها (Google Flow، مدل‌های رایگان Colab و سایر ابزارها) تا ۳ زاویه از شخصیت را ثبت کنید:",
+                        "برای قفل ۱۰۰٪ چهره در همه سرویس‌دهنده‌ها (Google Flow، تولید تصویر و سایر ابزارها) تا ۳ زاویه از شخصیت را ثبت کنید:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -1,6 +1,5 @@
 package com.dadeyar.studio.ui.screens.commercial
 
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,10 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MovieCreation
-import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -49,9 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AppSettings
@@ -63,7 +57,6 @@ import com.dadeyar.studio.data.SceneItem
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.data.VideoGenSource
-import com.dadeyar.studio.engine.ColabNotebookHelper
 import com.dadeyar.studio.engine.ProductImageEnhancer
 import com.dadeyar.studio.motion.model.ColorTheme
 import com.dadeyar.studio.motion.model.SceneTemplate
@@ -75,9 +68,6 @@ import com.dadeyar.studio.ui.components.InlineVideoPreviewCard
 import com.dadeyar.studio.ui.screens.motion.MotionTemplatePickerDialog
 import kotlinx.coroutines.launch
 import java.io.File
-
-const val COLAB_NOTEBOOK_URL =
-    "https://colab.research.google.com/#create=true"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -95,7 +85,6 @@ fun CommercialShotGeneratorDialog(
     onSettingsAutoUpdated: (AppSettings) -> Unit
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val videoGen = remember { MultiSourceVideoGenerator() }
     var generatedVideoResult by remember { mutableStateOf<Pair<File, String>?>(null) }
@@ -144,10 +133,6 @@ fun CommercialShotGeneratorDialog(
     var motionSubheadline by remember(scene.id) { mutableStateOf(scene.dialogueFaDiacritized.take(45)) }
     var showMotionTplPicker by remember { mutableStateOf(false) }
 
-    // Colab inline url + test
-    var colabUrlInput by remember(settings.colabVideoServerUrl) { mutableStateOf(settings.colabVideoServerUrl) }
-    var colabTestNote by remember { mutableStateOf<String?>(null) }
-
     // Quota guard for paid Video API
     var confirmPaidVideoApi by remember { mutableStateOf(false) }
 
@@ -173,20 +158,11 @@ fun CommercialShotGeneratorDialog(
             progressRatio = 0.05f
             progressMsg = "آماده‌سازی..."
 
-            val effSettings = if (sourceToRun == VideoGenSource.COLAB_KAGGLE_GPU && colabUrlInput.isNotBlank()) {
-                val updatedHistory = (listOf(colabUrlInput.trim()) + settings.colabHistoryUrls).distinct().take(5)
-                val next = settings.copy(colabVideoServerUrl = colabUrlInput.trim(), colabHistoryUrls = updatedHistory)
-                if (next != settings) onSettingsAutoUpdated(next)
-                next
-            } else {
-                settings
-            }
-
             val outMp4 = File(storage.mediaDir("flow_clips"), "gen_${scene.id}_${System.currentTimeMillis()}.mp4")
             val refFile = selectedRefImagePath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() }
             val res = videoGen.generateCommercialShot(
                 context = context,
-                settings = effSettings,
+                settings = settings,
                 source = sourceToRun,
                 promptEn = promptText.trim(),
                 ratio = project.aspectRatio,
@@ -206,11 +182,6 @@ fun CommercialShotGeneratorDialog(
             )
             isGenerating = false
             res.onSuccess { r ->
-                r.discoveredHfUrl?.let { url ->
-                    if (url.isNotBlank() && url != effSettings.hfVideoSpaceUrl) {
-                        onSettingsAutoUpdated(effSettings.copy(hfVideoSpaceUrl = url))
-                    }
-                }
                 generatedVideoResult = r.mp4File to r.methodBadgeFa
             }.onFailure { err ->
                 errorMsg = err.localizedMessage ?: "ساخت ویدئو ناموفق بود."
@@ -315,103 +286,6 @@ fun CommercialShotGeneratorDialog(
                         )
                     }
 
-                    VideoGenSource.HF_FREE_VIDEO_SPACE -> {
-                        Text(
-                            if (settings.useGatewayRelay) {
-                                "رایگان بدون کلید (LTX-Video / Wan2.1) • عبور از رله بدون فیلترشکن داده‌یار فعال است ✅"
-                            } else {
-                                "رایگان بدون کلید (LTX-Video / Wan2.1) • اگر در ایران بدون VPN هستید، رله گیت‌وی را در تنظیمات روشن کنید."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(
-                                selected = selectedRefImagePath.isBlank(),
-                                onClick = { selectedRefImagePath = "" },
-                                label = { Text("فقط از روی متن") }
-                            )
-                            availableRefImages.forEach { (label, path) ->
-                                FilterChip(
-                                    selected = selectedRefImagePath == path,
-                                    onClick = { selectedRefImagePath = path },
-                                    label = { Text("با $label") }
-                                )
-                            }
-                        }
-                        OutlinedTextField(
-                            value = promptText,
-                            onValueChange = { promptText = it },
-                            label = { Text("پرامپت انگلیسی صحنه") },
-                            minLines = 2,
-                            maxLines = 4,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    VideoGenSource.COLAB_KAGGLE_GPU -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("اتصال به GPU رایگان Colab / Kaggle", style = MaterialTheme.typography.labelLarge)
-                            HelpInfoButton(HelpTopic.COLAB_KAGGLE_30SEC)
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(onClick = {
-                                ColabNotebookHelper.exportNotebookAndShare(context)
-                                    .onSuccess {
-                                        colabTestNote = "فایل نوت‌بوک (.ipynb) در Downloads/DadeyarStudio ذخیره و برای ارسال آماده شد ✅"
-                                    }
-                                    .onFailure {
-                                        colabTestNote = it.localizedMessage ?: "خطا در آماده‌سازی فایل نوت‌بوک"
-                                    }
-                            }) {
-                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("فایل نوت‌بوک (.ipynb)")
-                            }
-                            OutlinedButton(onClick = {
-                                clipboard.setText(AnnotatedString(ColabNotebookHelper.getOneCellColabScript()))
-                                colabTestNote = "کد آماده کپی شد ✅ فقط در Colab جدید Paste و Run کنید (یا اگر باز نشد فیلترشکن روشن کنید)."
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(COLAB_NOTEBOOK_URL)))
-                                }
-                            }) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("کپی کد + Colab جدید")
-                            }
-                            AssistChip(
-                                onClick = {
-                                    scope.launch {
-                                        colabTestNote = "در حال بررسی..."
-                                        val r = videoGen.testColabServer(colabUrlInput)
-                                        colabTestNote = r.getOrElse { it.localizedMessage ?: "خاموش است" }
-                                    }
-                                },
-                                label = { Text("تست لینک") }
-                            )
-                        }
-                        OutlinedTextField(
-                            value = colabUrlInput,
-                            onValueChange = { colabUrlInput = it },
-                            label = { Text("لینک تونل (مثلاً https://xxxx.trycloudflare.com)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        colabTestNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-                        OutlinedTextField(
-                            value = promptText,
-                            onValueChange = { promptText = it },
-                            label = { Text("پرامپت انگلیسی صحنه") },
-                            minLines = 2,
-                            maxLines = 4,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
                     VideoGenSource.VIDEO_API -> {
                         val channel = ApiChannelResolver.resolveVideoChannel(settings)
                         Surface(
@@ -491,22 +365,6 @@ fun CommercialShotGeneratorDialog(
                                     },
                                     label = { Text("ساخت فوری با قالب موشن ✨") }
                                 )
-                                AssistChip(
-                                    onClick = {
-                                        selectedSource = VideoGenSource.COLAB_KAGGLE_GPU
-                                        errorMsg = null
-                                    },
-                                    label = { Text("GPU رایگان Colab 🚀") }
-                                )
-                                if (selectedSource != VideoGenSource.HF_FREE_VIDEO_SPACE) {
-                                    AssistChip(
-                                        onClick = {
-                                            selectedSource = VideoGenSource.HF_FREE_VIDEO_SPACE
-                                            launchGeneration(VideoGenSource.HF_FREE_VIDEO_SPACE)
-                                        },
-                                        label = { Text("تلاش با HuggingFace رایگان 🆓") }
-                                    )
-                                }
                             }
                         }
                     }

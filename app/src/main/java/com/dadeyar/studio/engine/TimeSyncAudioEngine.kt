@@ -11,9 +11,9 @@ import kotlin.math.sqrt
 
 /**
  * Pure JVM audio timing & pitch-preserving WSOLA time-stretcher.
- * Used as seamless fallback when Seed-VC is unreachable: fits OmniVoice speech
- * cleanly inside the exact speech window of a Google Flow video clip while preserving
- * non-speech SFX (like perfume spray or cap opening) before and after speech.
+ * Fits ElevenLabs / Iranian Edge-TTS / Gemini Audio speech cleanly inside the exact
+ * speech window of a Google Flow video clip while preserving non-speech SFX (like perfume
+ * spray or cap opening) before and after speech.
  */
 object TimeSyncAudioEngine {
 

@@ -128,7 +128,7 @@ fun SpeechToTextScreen(
 
     ToolStudioScaffold(
         title = "تبدیل صدا به متن (Speech-to-Text)",
-        subtitle = "ضبط میکروفون یا ورود فایل صوتی/ویدئویی و ارسال مستقیم به سکانس پروژه",
+        subtitle = "گیت‌وی /v1/audio/transcriptions (تکه‌تکه‌کردن خودکار ۴۵ ثانیه‌ای برای فایل‌های حجیم) + اعراب‌گذاری ایرانی",
         snackbarHostState = snackbar,
         onBack = onBack
     ) {

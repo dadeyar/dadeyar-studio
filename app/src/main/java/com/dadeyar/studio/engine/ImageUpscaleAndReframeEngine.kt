@@ -187,9 +187,14 @@ object ImageUpscaleMath {
             val gB = (blur ushr 8) and 0xFF
             val bB = blur and 0xFF
 
-            val rOut = (rO + (rO - rB) * safeAmt).roundToInt().coerceIn(0, 255)
-            val gOut = (gO + (gO - gB) * safeAmt).roundToInt().coerceIn(0, 255)
-            val bOut = (bO + (bO - bB) * safeAmt).roundToInt().coerceIn(0, 255)
+            // Luminance-adaptive weight damps shadow noise amplification (<36 luma) while keeping edges razor sharp
+            val luma = (rO * 77 + gO * 150 + bO * 29) ushr 8
+            val shadowDamp = if (luma < 36) (0.35f + 0.65f * (luma / 36f)) else 1.0f
+            val gain = safeAmt * shadowDamp
+
+            val rOut = (rO + (rO - rB) * gain).roundToInt().coerceIn(0, 255)
+            val gOut = (gO + (gO - gB) * gain).roundToInt().coerceIn(0, 255)
+            val bOut = (bO + (bO - bB) * gain).roundToInt().coerceIn(0, 255)
 
             out[i] = (a shl 24) or (rOut shl 16) or (gOut shl 8) or bOut
         }

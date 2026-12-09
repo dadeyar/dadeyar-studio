@@ -53,10 +53,9 @@ import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.engine.ImageTargetPreset
 import com.dadeyar.studio.network.AiProviderService
+import com.dadeyar.studio.network.ElevenLabsService
 import com.dadeyar.studio.network.GeminiTtsService
-import com.dadeyar.studio.network.OmniVoiceSpaceService
 import com.dadeyar.studio.network.StudioAiWorkflows
-import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.ui.components.StudioTooltip
 import com.dadeyar.studio.ui.screens.tools.AutoDubScreen
 import com.dadeyar.studio.ui.screens.tools.CharacterStudioScreen
@@ -100,8 +99,7 @@ fun ToolsHubScreen(
     products: List<ProductAsset>,
     voiceProfiles: List<SavedVoiceProfile> = emptyList(),
     aiService: AiProviderService,
-    voiceStudioService: VoiceStudioService,
-    omniVoiceService: OmniVoiceSpaceService,
+    elevenLabsService: ElevenLabsService,
     geminiTtsService: GeminiTtsService,
     onProjectsChanged: (List<StudioProject>) -> Unit,
     onCharactersChanged: (List<CharacterPreset>) -> Unit,
@@ -156,8 +154,8 @@ fun ToolsHubScreen(
                 projects = projects,
                 voiceProfiles = voiceProfiles,
                 workflows = workflows,
-                omniVoiceService = omniVoiceService,
-                voiceStudioService = voiceStudioService,
+                elevenLabsService = elevenLabsService,
+                geminiTtsService = geminiTtsService,
                 onProjectsChanged = onProjectsChanged,
                 onVoiceProfilesChanged = onVoiceProfilesChanged,
                 onBack = handleChildBack
@@ -169,7 +167,7 @@ fun ToolsHubScreen(
                 settings = settings,
                 storage = storage,
                 workflows = workflows,
-                omniVoiceService = omniVoiceService,
+                elevenLabsService = elevenLabsService,
                 geminiTtsService = geminiTtsService,
                 onBack = handleChildBack
             )
@@ -225,7 +223,7 @@ fun ToolsHubScreen(
         ToolModuleSpec(
             route = ToolRoute.AUTO_DUB,
             title = "دوبله‌ی خودکار ویدئو (Auto-Dub)",
-            description = "دریافت ویدئو به هر زبان ← استخراج گفتار زمان‌بندی‌شده ← ترجمه ← تولید دوبله با HuggingFace OmniVoice و میکس صدا.",
+            description = "استخراج گفتار زمان‌بندی‌شده (تکه‌تکه ۴۵ ثانیه‌ای برای فایل‌های حجیم) ← ترجمه ← گوینده ایرانی (edge-tts / Gemini Audio) یا کلون ElevenLabs.",
             statusBadge = "آماده استفاده ✅",
             icon = Icons.Rounded.Translate,
             accent = Color(0xFF22D3EE)
@@ -233,8 +231,8 @@ fun ToolsHubScreen(
         ToolModuleSpec(
             route = ToolRoute.VOICE_CLONE,
             title = "استودیوی کلون صدا (Voice Clone)",
-            description = "کلون صدای کاربر روی تبلت (HuggingFace OmniVoice) با متن دلخواه یا تبدیل صدا به صدا (Voice-to-Voice).",
-            statusBadge = "آماده استفاده ✅",
+            description = "خزانه صدای کاربر روی تبلت و کلون تجاری آینده‌نگر با API رسمی ElevenLabs (تبدیل متن یا صدا به صدا).",
+            statusBadge = "خزانه صدا ✅",
             icon = Icons.Rounded.GraphicEq,
             accent = Color(0xFF818CF8)
         ),
@@ -289,7 +287,7 @@ fun ToolsHubScreen(
     ) {
         Text("استودیوهای مستقل و کتابخانه‌ها", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "روی هر ابزار بزنید تا مستقیماً باز شود (موتور کلون صدای پیش‌فرض: HuggingFace OmniVoice بدون نیاز به سرور):",
+            "روی هر ابزار بزنید تا مستقیماً باز شود (موتور گوینده فارسی پیش‌فرض: edge-tts ایرانی سریع + گیت‌وی هوشمند):",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

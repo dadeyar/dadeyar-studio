@@ -147,8 +147,14 @@ object MotionAudioMixer {
             val normalizedMono = WavUtils.normalizeAndSoftLimit(WavUtils.toMono44100(wav))
             val startFrame = (entry.startSec * sampleRate).roundToInt().coerceAtLeast(0)
             val maxCopy = min(normalizedMono.size, totalFrames - startFrame)
+            val edgeFadeSamples = min(528, maxCopy / 4)
             for (i in 0 until maxCopy) {
-                val sampleFloat = normalizedMono[i] / 32767f
+                var env = 1.0f
+                if (edgeFadeSamples > 0) {
+                    if (i < edgeFadeSamples) env = i.toFloat() / edgeFadeSamples.toFloat()
+                    else if (i >= maxCopy - edgeFadeSamples) env = (maxCopy - 1 - i).toFloat() / edgeFadeSamples.toFloat()
+                }
+                val sampleFloat = (normalizedMono[i] / 32767f) * env
                 voiceBuffer[startFrame + i] += sampleFloat
                 if (abs(sampleFloat) > 0.015f) {
                     voiceActive[startFrame + i] = true
@@ -166,9 +172,16 @@ object MotionAudioMixer {
         val safeRawVol = rawVideoAudioVolume.coerceIn(0f, 1f)
         var duckEnvelope = 1.0f
 
+        val masterEndFade = min(660, totalFrames / 8)
         for (i in 0 until totalFrames) {
             val targetDuck = if (voiceActive[i]) 0.42f else 1.0f
             duckEnvelope += (targetDuck - duckEnvelope) * 0.004f
+
+            var masterEnv = 1.0f
+            if (masterEndFade > 0) {
+                if (i < 220) masterEnv = i / 220f
+                else if (i >= totalFrames - masterEndFade) masterEnv = (totalFrames - 1 - i).toFloat() / masterEndFade.toFloat()
+            }
 
             val v = voiceBuffer[i] * 1.12f
             val rawSample = if (rawAudioMono != null && rawAudioMono.isNotEmpty()) {
@@ -177,8 +190,8 @@ object MotionAudioMixer {
             val bgmL = if (i * 2 < bgmStereo.size) (bgmStereo[i * 2] / 32767f) * safeBgmVol * duckEnvelope else 0f
             val bgmR = if (i * 2 + 1 < bgmStereo.size) (bgmStereo[i * 2 + 1] / 32767f) * safeBgmVol * duckEnvelope else 0f
 
-            val mixL = tanh((v + rawSample + bgmL).toDouble()).toFloat()
-            val mixR = tanh((v + rawSample + bgmR).toDouble()).toFloat()
+            val mixL = tanh((v + rawSample + bgmL).toDouble()).toFloat() * masterEnv
+            val mixR = tanh((v + rawSample + bgmR).toDouble()).toFloat() * masterEnv
 
             out[i * 2] = (mixL * 32767f).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
             out[i * 2 + 1] = (mixR * 32767f).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()

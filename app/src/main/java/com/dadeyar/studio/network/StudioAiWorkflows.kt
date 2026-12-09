@@ -1,13 +1,14 @@
 package com.dadeyar.studio.network
 
 import android.util.Base64
-import com.dadeyar.studio.data.AiProviderType
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.CharacterPreset
 import com.dadeyar.studio.data.DubSegment
 import com.dadeyar.studio.data.DubTargetLanguage
 import com.dadeyar.studio.data.EnvironmentPreset
 import com.dadeyar.studio.data.VoiceGender
+import com.dadeyar.studio.engine.PersianSpeechNormalizer
+import com.dadeyar.studio.engine.VideoAnalyzer
 import com.dadeyar.studio.engine.WavUtils
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.floatOrNull
@@ -27,162 +28,203 @@ data class CharacterPromptBundle(
 class StudioAiWorkflows(private val aiService: AiProviderService) {
 
     suspend fun diacritizePersianForSpeech(settings: AppSettings, rawPersianText: String): Result<String> {
-        val sys = """
-            You are a Persian phonetics and TTS specialist.
-            Add accurate Persian diacritics (فتحه، کسره، ضمه، تشدید و کسره‌ی اضافه) to the given Iranian Persian text so speech engines pronounce every word naturally.
-            CRITICAL RULE: Avoid "اسم + ی نکره + صفت" (like "انتخابی خاص") which AI models misread with ezafe; rewrite such phrases naturally as "یِک + اسمِ + صفت" (like "یِک اِنتِخابِ خاص").
-            Return ONLY the final diacritized Persian text with no explanations or quotes.
-        """.trimIndent()
-        return aiService.generateText(settings, sys, rawPersianText.trim())
+        val cleanInput = PersianSpeechNormalizer.normalizePersianGlyphs(rawPersianText)
+        if (cleanInput.isBlank()) {
+            return Result.failure(IllegalArgumentException("متن برای اعراب‌گذاری خالی است."))
+        }
+        return aiService.generateText(
+            settings = settings,
+            systemPrompt = PersianSpeechNormalizer.IRANIAN_PERSIAN_DIACRITIC_SYSTEM_RULE.trimIndent(),
+            userPrompt = cleanInput
+        ).map { raw -> PersianSpeechNormalizer.normalizePersianGlyphs(raw) }
     }
 
+    /**
+     * Resilient Gateway-first Speech-to-Text:
+     *  1) Priority 1: `/v1/audio/transcriptions` on Dadeyar Gateway (with automatic 45s WAV chunking
+     *     so long recordings and 20MB+ videos never hit size limits or timeouts).
+     *  2) Priority 2 (Fallback): Multimodal LLM audio transcription (`<= 6MB`).
+     *  Optional Iranian Persian light diacritization applied cleanly on output.
+     */
     suspend fun transcribeAudio(
         settings: AppSettings,
         wavFile16k: File,
         addPersianDiacritics: Boolean
     ): Result<String> {
-        if (!wavFile16k.exists()) {
+        if (!wavFile16k.exists() || wavFile16k.length() < 100) {
             return Result.failure(IllegalArgumentException("فایل صوتی برای تبدیل به متن یافت نشد."))
         }
-        var hfTried = false
-        var hfErr: Throwable? = null
-        if (settings.preferFreeHfWhisperStt || ApiChannelResolver.resolveAudioChannel(settings).apiKey.isBlank()) {
-            hfTried = true
-            val hfRes = aiService.transcribeViaFreeHfWhisper(settings, wavFile16k)
-            if (hfRes.isSuccess) {
-                val rawTranscript = hfRes.getOrThrow()
-                if (!addPersianDiacritics || settings.aiApiKey.isBlank()) return Result.success(rawTranscript)
-                val diacritized = diacritizePersianForSpeech(settings, rawTranscript).getOrNull()
-                return Result.success(diacritized?.takeIf { it.isNotBlank() } ?: rawTranscript)
-            }
-            hfErr = hfRes.exceptionOrNull()
-            if (ApiChannelResolver.resolveAudioChannel(settings).apiKey.isBlank()) {
-                return hfRes
-            }
+
+        val lang = if (addPersianDiacritics) "fa" else ""
+        val hint = if (addPersianDiacritics) "Standard Iranian Persian spoken speech with natural punctuation" else ""
+
+        // Priority 1: Gateway /v1/audio/transcriptions (chunked for audio >48s or >1.5MB)
+        val chunkedRes = transcribeWithGatewayChunking(
+            settings = settings,
+            wavFile16k = wavFile16k,
+            language = lang,
+            promptHint = hint
+        )
+        if (chunkedRes.isSuccess) {
+            val rawTranscript = chunkedRes.getOrThrow().joinToString(" ") { it.second.trim() }.trim()
+            if (!addPersianDiacritics) return Result.success(PersianSpeechNormalizer.normalizePersianGlyphs(rawTranscript))
+            val diacritized = diacritizePersianForSpeech(settings, rawTranscript).getOrNull()
+            return Result.success(diacritized?.takeIf { it.isNotBlank() } ?: PersianSpeechNormalizer.normalizePersianGlyphs(rawTranscript))
         }
-        var apiSttErr: Throwable? = null
-        if (settings.aiProviderType == AiProviderType.OPENAI_COMPATIBLE) {
-            val sttRes = aiService.transcribeAudioFile(
-                settings = settings,
-                audioFile = wavFile16k,
-                language = if (addPersianDiacritics) "fa" else "",
-                promptHint = if (addPersianDiacritics) "Persian or Kurdish spoken speech with accurate punctuation" else ""
-            )
-            if (sttRes.isSuccess) {
-                val rawTranscript = sttRes.getOrThrow()
-                if (!addPersianDiacritics) return Result.success(rawTranscript)
-                val diacritized = diacritizePersianForSpeech(settings, rawTranscript).getOrNull()
-                return Result.success(diacritized?.takeIf { it.isNotBlank() } ?: rawTranscript)
-            }
-            apiSttErr = sttRes.exceptionOrNull()
-        }
+        val apiSttErr = chunkedRes.exceptionOrNull()
+
+        // Priority 2 (Fallback): Multimodal LLM audio for compact files <= 6MB
         var mmErrMsg: String? = null
         if (wavFile16k.length() <= 6_000_000L) {
             val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
-            val diacriticRule = if (addPersianDiacritics) {
-                "If the speech is Persian, output clean punctuated Iranian Persian WITH full Persian diacritics (اعراب کامل: فتحه، کسره، ضمه، تشدید و کسره اضافه) and prefer 'یِک + اسمِ + صفت' over 'اسم+ی+صفت'."
+            val prompt = if (addPersianDiacritics) {
+                """
+                    Transcribe the speech in this audio accurately.
+                    ${PersianSpeechNormalizer.IRANIAN_PERSIAN_DIACRITIC_SYSTEM_RULE.trimIndent()}
+                    Return ONLY the final transcribed text with no markdown or extra commentary.
+                """.trimIndent()
             } else {
-                "Output clean, properly punctuated text in the spoken language."
+                "Transcribe the speech in this audio accurately with clean punctuation. Return ONLY the transcribed text."
             }
-            val prompt = """
-                Transcribe the speech in this audio accurately.
-                $diacriticRule
-                Return ONLY the transcribed text, with no markdown or extra commentary.
-            """.trimIndent()
             val multimodalRes = aiService.generateMultimodal(settings, prompt, "audio/wav", b64)
-            if (multimodalRes.isSuccess) return multimodalRes
+            if (multimodalRes.isSuccess) {
+                return multimodalRes.map { PersianSpeechNormalizer.normalizePersianGlyphs(it) }
+            }
             mmErrMsg = multimodalRes.exceptionOrNull()?.localizedMessage
         }
 
-        if (!hfTried) {
-            val hfFallback = aiService.transcribeViaFreeHfWhisper(settings, wavFile16k)
-            if (hfFallback.isSuccess) {
-                val rawTranscript = hfFallback.getOrThrow()
-                if (!addPersianDiacritics || settings.aiApiKey.isBlank()) return Result.success(rawTranscript)
-                val diacritized = diacritizePersianForSpeech(settings, rawTranscript).getOrNull()
-                return Result.success(diacritized?.takeIf { it.isNotBlank() } ?: rawTranscript)
-            }
-            hfErr = hfFallback.exceptionOrNull()
-        }
-
         val combined = listOfNotNull(
-            hfErr?.localizedMessage,
             apiSttErr?.localizedMessage,
             mmErrMsg?.takeIf { !AiProviderService.isBinaryUnsupportedError(it) }
         ).distinct().joinToString(" | ")
         return Result.failure(
             RuntimeException(
-                combined.ifBlank { "سرویس تبدیل صوت به متن (STT) موقتاً در دسترس نبود." }
+                combined.ifBlank { "سرویس تبدیل صوت به متن (/v1/audio/transcriptions) در دسترس نبود." }
             )
         )
     }
 
+    /**
+     * Dubbing extraction & translation:
+     *  1) Priority 1: Gateway `/v1/audio/transcriptions` chunked every 45 seconds (works reliably even on 20MB+ videos)
+     *     followed by LLM timed segmenting & Iranian Persian diacritized translation.
+     *  2) Priority 2 (Fallback): Multimodal direct audio extraction if compact (`<= 6MB`) and STT endpoint failed.
+     */
     suspend fun transcribeAndTranslateForDubbing(
         settings: AppSettings,
         wavFile16k: File,
         targetLanguage: DubTargetLanguage
     ): Result<List<DubSegment>> {
-        if (!wavFile16k.exists()) {
+        if (!wavFile16k.exists() || wavFile16k.length() < 100) {
             return Result.failure(IllegalArgumentException("فایل صوتی ویدئو یافت نشد."))
         }
-        var multimodalFailure: Throwable? = null
-        if (!settings.preferFreeHfWhisperStt && wavFile16k.length() <= 6_000_000L) {
+
+        val durSec = WavUtils.getWavDurationSec(wavFile16k).coerceAtLeast(2.0f)
+
+        // Priority 1: Chunked Gateway /v1/audio/transcriptions + LLM segment translation
+        val sttChunksRes = transcribeWithGatewayChunking(
+            settings = settings,
+            wavFile16k = wavFile16k,
+            language = "",
+            promptHint = "Accurate spoken dialogue transcript"
+        )
+        if (sttChunksRes.isSuccess) {
+            val timestampedTranscript = sttChunksRes.getOrThrow().joinToString("\n") { (window, text) ->
+                "[${"%.1f".format(window.first)}s - ${"%.1f".format(window.second)}s]: $text"
+            }
+            val segSysPrompt = """
+                You are an expert Iranian dubbing scriptwriter and translator.
+                Split the timestamped transcript below into natural timed spoken segments within total audio duration 0.0 to ${"%.1f".format(durSec)} seconds, keeping original timing accurate.
+                Translate each segment into: ${targetLanguage.promptInstruction}.
+                Keep each translated segment concise so it fits naturally inside (endSec - startSec) when spoken aloud.
+                STRICT PERSIAN RULE (if Persian target):
+                - Use strictly contemporary standard Iranian Tehrani Persian (NEVER Afghan Dari/Tajik terms).
+                - Use light natural diacritics (فقط کسره اضافه و رفع ابهام، بدون سکون/تنوینِ غیرطبیعی) and ALWAYS write "یِک + اسمِ + صفت" instead of "اسم+ی+صفت".
+                Output STRICT JSON array ONLY:
+                [{"startSec": 0.5, "endSec": 4.2, "originalText": "...", "translatedText": "..."}]
+            """.trimIndent()
+            val segRes = aiService.generateText(
+                settings = settings,
+                systemPrompt = segSysPrompt,
+                userPrompt = "Total duration: ${"%.1f".format(durSec)}s\nTranscript chunks:\n$timestampedTranscript"
+            ).mapCatching { raw ->
+                val segs = parseDubSegmentsJson(raw)
+                if (segs.isEmpty()) throw IllegalStateException("گفتاری در صوت ویدئو تشخیص داده نشد.")
+                segs.map { it.copy(translatedText = PersianSpeechNormalizer.normalizePersianGlyphs(it.translatedText)) }
+            }
+            if (segRes.isSuccess) return segRes
+        }
+
+        // Priority 2 (Fallback): Multimodal direct audio understanding for <= 6MB compact clips
+        if (wavFile16k.length() <= 6_000_000L) {
             val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
             val prompt = """
-                Listen carefully to this video audio track and break all spoken dialogue into natural timed segments.
+                Listen carefully to this audio track and break all spoken dialogue into natural timed segments.
                 Translate each segment into: ${targetLanguage.promptInstruction}.
-                Keep each translated segment concise so it fits cleanly inside (endSec - startSec) when spoken aloud!
-                If target language is Persian, avoid "اسم+ی+صفت" and use "یِک + اسمِ + صفت" with accurate Persian diacritics.
-                Output STRICT JSON array only (no markdown explanation):
-                [
-                  {"startSec": 0.5, "endSec": 4.2, "originalText": "...", "translatedText": "..."}
-                ]
+                Keep each translated segment concise so it fits cleanly inside (endSec - startSec) when spoken aloud.
+                If target language is Persian, strictly use standard Iranian Tehrani Persian (never Afghan Dari), light natural diacritics only, and prefer "یِک + اسمِ + صفت" over "اسم+ی+صفت".
+                Output STRICT JSON array only (no markdown):
+                [{"startSec": 0.5, "endSec": 4.2, "originalText": "...", "translatedText": "..."}]
             """.trimIndent()
             val directRes = aiService.generateMultimodal(settings, prompt, "audio/wav", b64)
             if (directRes.isSuccess) {
                 val parsed = runCatching {
                     val segs = parseDubSegmentsJson(directRes.getOrThrow())
                     if (segs.isEmpty()) throw IllegalStateException("گفتاری در صوت ویدئو تشخیص داده نشد.")
-                    segs
+                    segs.map { it.copy(translatedText = PersianSpeechNormalizer.normalizePersianGlyphs(it.translatedText)) }
                 }
                 if (parsed.isSuccess) return parsed
             }
-            multimodalFailure = directRes.exceptionOrNull()
-        }
-
-        // 2-stage resilient pipeline: Free HF Whisper (or OpenAI /v1/audio/transcriptions) + active LLM translation
-        val sttRes = if (settings.preferFreeHfWhisperStt || AiProviderService.isBinaryUnsupportedError(multimodalFailure?.localizedMessage)) {
-            val hfStt = aiService.transcribeViaFreeHfWhisper(settings, wavFile16k)
-            if (hfStt.isSuccess) hfStt else aiService.transcribeAudioFile(settings, wavFile16k, language = "")
-        } else {
-            val apiStt = aiService.transcribeAudioFile(settings, wavFile16k, language = "")
-            if (apiStt.isSuccess) apiStt else aiService.transcribeViaFreeHfWhisper(settings, wavFile16k)
-        }
-        if (sttRes.isFailure) {
             return Result.failure(
-                sttRes.exceptionOrNull()
-                    ?: multimodalFailure
+                sttChunksRes.exceptionOrNull()
+                    ?: directRes.exceptionOrNull()
                     ?: RuntimeException("تبدیل و بخش‌بندی صوت ناموفق بود.")
             )
         }
-        val transcript = sttRes.getOrThrow()
-        val durSec = WavUtils.getWavDurationSec(wavFile16k).coerceAtLeast(2.0f)
-        val segSysPrompt = """
-            You are an expert dubbing scriptwriter and translator.
-            Split the provided transcript into natural timed spoken segments distributed logically within total audio duration 0.0 to ${"%.1f".format(durSec)} seconds, and translate each segment into: ${targetLanguage.promptInstruction}.
-            Keep each translated segment concise so it fits naturally inside (endSec - startSec).
-            If target language is Persian, avoid "اسم+ی+صفت" and use "یِک + اسمِ + صفت" with accurate Persian diacritics.
-            Output STRICT JSON array only:
-            [{"startSec": 0.5, "endSec": 4.2, "originalText": "...", "translatedText": "..."}]
-        """.trimIndent()
-        return aiService.generateText(
-            settings = settings,
-            systemPrompt = segSysPrompt,
-            userPrompt = "Total audio duration: ${"%.1f".format(durSec)}s\nTranscript:\n$transcript"
-        ).mapCatching { raw ->
-            val segs = parseDubSegmentsJson(raw)
-            if (segs.isEmpty()) throw IllegalStateException("گفتاری در صوت ویدئو تشخیص داده نشد.")
-            segs
+
+        return Result.failure(
+            sttChunksRes.exceptionOrNull() ?: RuntimeException("تبدیل صوت فایل حجیم ناموفق بود؛ اتصال به /v1/audio/transcriptions را بررسی کنید.")
+        )
+    }
+
+    private suspend fun transcribeWithGatewayChunking(
+        settings: AppSettings,
+        wavFile16k: File,
+        language: String,
+        promptHint: String
+    ): Result<List<Pair<Pair<Float, Float>, String>>> {
+        val totalDur = WavUtils.getWavDurationSec(wavFile16k).coerceAtLeast(1.0f)
+        val windows = computeSttChunkWindows(totalDur, chunkSec = STT_CHUNK_SEC)
+        if (windows.size <= 1 && wavFile16k.length() <= MAX_SINGLE_STT_BYTES) {
+            val singleRes = aiService.transcribeAudioFile(settings, wavFile16k, language = language, promptHint = promptHint)
+            return singleRes.map { txt -> listOf((0f to totalDur) to txt.trim()) }
+        }
+
+        val workDir = wavFile16k.parentFile ?: File(System.getProperty("java.io.tmpdir") ?: ".")
+        val chunkResults = mutableListOf<Pair<Pair<Float, Float>, String>>()
+        val tempChunks = mutableListOf<File>()
+        try {
+            for ((idx, win) in windows.withIndex()) {
+                val chunkFile = File(workDir, "stt_chunk_${idx}_${System.currentTimeMillis()}.wav")
+                tempChunks.add(chunkFile)
+                val trimDur = (win.second - win.first).coerceAtLeast(1.0f)
+                val trimRes = VideoAnalyzer.trimWavFile(wavFile16k, chunkFile, startSec = win.first, durationSec = trimDur)
+                val targetFile = if (trimRes.isSuccess && chunkFile.exists()) chunkFile else continue
+                val res = aiService.transcribeAudioFile(settings, targetFile, language = language, promptHint = promptHint)
+                if (res.isFailure) {
+                    return Result.failure(res.exceptionOrNull() ?: RuntimeException("خطا در تبدیل بخش ${idx + 1} صوت"))
+                }
+                val chunkTxt = res.getOrThrow().trim()
+                if (chunkTxt.isNotBlank()) {
+                    chunkResults.add(win to chunkTxt)
+                }
+            }
+            if (chunkResults.isEmpty()) {
+                return Result.failure(IllegalStateException("متنی از بخش‌های صوتی استخراج نشد."))
+            }
+            return Result.success(chunkResults)
+        } finally {
+            tempChunks.forEach { runCatching { it.delete() } }
         }
     }
 
@@ -211,7 +253,6 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         if (!AiProviderService.isBinaryUnsupportedError(err?.localizedMessage)) {
             return Result.failure(err ?: RuntimeException("خطا در استخراج محیط"))
         }
-        // Fallback when provider is text-only (422): generate rich structured preset from user's note
         val textPrompt = """
             Create a commercial video background environment preset based on this client description:
             "${userHintFa.ifBlank { "Modern bright Iranian luxury retail boutique with natural daylight" }}"
@@ -293,7 +334,28 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
     }
 
     companion object {
+        const val STT_CHUNK_SEC = 45f
+        private const val MAX_SINGLE_STT_BYTES = 1_600_000L
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        /**
+         * Splits long audio duration into [startSec, endSec] windows of up to `chunkSec` seconds
+         * so `/v1/audio/transcriptions` stays fast and never exceeds Gateway upload limits on 20MB+ videos.
+         */
+        fun computeSttChunkWindows(totalDurationSec: Float, chunkSec: Float = STT_CHUNK_SEC): List<Pair<Float, Float>> {
+            val safeTotal = totalDurationSec.coerceAtLeast(0.5f)
+            val step = chunkSec.coerceIn(15f, 55f)
+            if (safeTotal <= step + 4f) return listOf(0f to safeTotal)
+            val out = mutableListOf<Pair<Float, Float>>()
+            var cursor = 0f
+            while (cursor < safeTotal - 0.5f) {
+                val end = (cursor + step).coerceAtMost(safeTotal)
+                out.add(cursor to end)
+                if (end >= safeTotal - 0.1f) break
+                cursor = end
+            }
+            return out
+        }
 
         fun parseDubSegmentsJson(rawText: String): List<DubSegment> {
             val clean = stripCodeFences(rawText)

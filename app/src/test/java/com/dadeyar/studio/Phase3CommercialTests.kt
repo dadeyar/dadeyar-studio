@@ -3,10 +3,12 @@ package com.dadeyar.studio
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.BgmStyle
 import com.dadeyar.studio.engine.CommercialAudioAssembler
+import com.dadeyar.studio.engine.ImageTargetPreset
+import com.dadeyar.studio.engine.ImageUpscaleMath
+import com.dadeyar.studio.engine.SubjectMatteMath
 import com.dadeyar.studio.engine.TimeSyncAudioEngine
 import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.network.CommercialScenarioEngine
-import com.dadeyar.studio.network.HuggingFaceSpaceResolver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -19,31 +21,30 @@ import kotlin.math.sin
 class Phase3CommercialTests {
 
     @Test
-    fun huggingFaceSpaceResolverFiltersRunningGradioSpacesAndParsesEndpoints() {
-        val spacesApiJson = """
-            [
-              {"id": "Plachta/Seed-VC", "sdk": "gradio", "runtime": {"stage": "RUNNING"}},
-              {"id": "user/Sleeping_VC", "sdk": "gradio", "runtime": {"stage": "PAUSED"}},
-              {"id": "user/StaticSite", "sdk": "static", "runtime": {"stage": "RUNNING"}},
-              {"id": "CustomHost/Seed.VC", "sdk": "gradio", "host": "https://custom-seed.hf.space", "runtime": {"stage": "RUNNING"}}
-            ]
-        """.trimIndent()
-        val urls = HuggingFaceSpaceResolver.parseRunningGradioSpaceUrls(spacesApiJson)
-        assertEquals(2, urls.size)
-        assertEquals("https://plachta-seed-vc.hf.space", urls[0])
-        assertEquals("https://custom-seed.hf.space", urls[1])
-
-        val infoJson = """
-            {
-              "named_endpoints": {
-                "/predict_v1": {"parameters": [1, 2, 3, 4, 5, 6]},
-                "/convert_voice": {"parameters": [1, 2, 3]}
-              }
+    fun subjectMatteAndAdaptiveSharpeningWorkWithoutExternalModels() {
+        // 5x5 canvas: white corner background (0xFFFFFFFF), colored ring in center (x=1..3, y=1..3)
+        // with an opaque white highlight pixel right inside (x=2, y=2) that flood-fill must keep 255 alpha!
+        val w = 5
+        val h = 5
+        val bg = 0xFFFFFFFF.toInt()
+        val fg = 0xFFAA2233.toInt()
+        val px = IntArray(w * h) { bg }
+        for (y in 1..3) {
+            for (x in 1..3) {
+                px[y * w + x] = fg
             }
-        """.trimIndent()
-        val endpoints = HuggingFaceSpaceResolver.parseGradioNamedEndpoints(infoJson)
-        assertTrue("/predict_v1" in endpoints)
-        assertEquals(6, HuggingFaceSpaceResolver.countEndpointParameters(infoJson, "/predict_v1"))
+        }
+        px[2 * w + 2] = bg // enclosed bright product highlight
+
+        val matted = SubjectMatteMath.applyEdgeConnectedBackgroundRemoval(px, w, h)
+        assertEquals(0, (matted[0] ushr 24) and 0xFF) // border background removed
+        assertEquals(255, (matted[2 * w + 2] ushr 24) and 0xFF) // enclosed white highlight preserved solid
+
+        val target = ImageUpscaleMath.computeTargetDimensions(1000, 1000, ImageTargetPreset.KEEP_RATIO_4X, maxEdge = 3840)
+        assertEquals(3840 to 3840, target)
+
+        val sharpened = ImageUpscaleMath.applyUnsharpMaskPixels(px, w, h, amount = 0.5f, denoiseFirst = true)
+        assertEquals(px.size, sharpened.size)
     }
 
     @Test

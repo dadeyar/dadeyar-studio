@@ -53,6 +53,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,13 +75,15 @@ import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.data.VideoGenSource
-import com.dadeyar.studio.engine.ColabNotebookHelper
+import com.dadeyar.studio.engine.OfflineAndroidTtsEngine
+import com.dadeyar.studio.engine.OfflineTtsStatus
 import com.dadeyar.studio.network.AiImageGeneratorService
 import com.dadeyar.studio.network.AiProviderService
-import com.dadeyar.studio.network.ApiChannelResolver
+import com.dadeyar.studio.network.ElevenLabsService
 import com.dadeyar.studio.network.GatewayRelayConfig
+import com.dadeyar.studio.network.GeminiAudioTtsService
+import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.MultiSourceVideoGenerator
-import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.quality.BaleAndEmailReporter
 import com.dadeyar.studio.quality.StudioQualityMonitor
 import com.dadeyar.studio.security.LicenseDuration
@@ -89,7 +92,6 @@ import com.dadeyar.studio.ui.components.HelpInfoButton
 import com.dadeyar.studio.ui.components.HelpTopic
 import com.dadeyar.studio.ui.components.StudioTooltip
 import com.dadeyar.studio.ui.components.StudioTooltipIconButton
-import com.dadeyar.studio.ui.screens.commercial.COLAB_NOTEBOOK_URL
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -99,16 +101,15 @@ fun SettingsScreen(
     deviceId: String,
     licenseStatus: LicenseStatus,
     aiService: AiProviderService,
-    voiceStudioService: VoiceStudioService,
+    elevenLabsService: ElevenLabsService,
+    geminiTtsService: GeminiTtsService,
     onSaveSettings: (AppSettings) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
 
     var draft by remember(settings) { mutableStateOf(settings) }
     var showApiKey by remember { mutableStateOf(false) }
-    var showVoiceKey by remember { mutableStateOf(false) }
     var showBaleToken by remember { mutableStateOf(false) }
     var showSmtpPass by remember { mutableStateOf(false) }
 
@@ -116,9 +117,26 @@ fun SettingsScreen(
     var aiTestMessage by remember { mutableStateOf<String?>(null) }
     var aiTestOk by remember { mutableStateOf(false) }
 
-    var testingVoice by remember { mutableStateOf(false) }
-    var voiceTestMessage by remember { mutableStateOf<String?>(null) }
-    var voiceTestOk by remember { mutableStateOf(false) }
+    var testingEdgeTts by remember { mutableStateOf(false) }
+    var edgeTestMsg by remember { mutableStateOf<String?>(null) }
+    var edgeTestOk by remember { mutableStateOf(false) }
+    var showEdgeKey by remember { mutableStateOf(false) }
+
+    var testingGeminiAudio by remember { mutableStateOf(false) }
+    var geminiTestMsg by remember { mutableStateOf<String?>(null) }
+    var geminiTestOk by remember { mutableStateOf(false) }
+    var showGeminiTtsKey by remember { mutableStateOf(false) }
+
+    var testingElevenLabs by remember { mutableStateOf(false) }
+    var elevenLabsTestMsg by remember { mutableStateOf<String?>(null) }
+    var elevenLabsTestOk by remember { mutableStateOf(false) }
+    var showElevenLabsKey by remember { mutableStateOf(false) }
+
+    var offlineTtsStatus by remember { mutableStateOf<OfflineTtsStatus?>(null) }
+    LaunchedEffect(Unit) {
+        offlineTtsStatus = OfflineAndroidTtsEngine.probePersianAvailability(context)
+    }
+
     var testingBale by remember { mutableStateOf(false) }
     var baleStatusMsg by remember { mutableStateOf<String?>(null) }
     var baleStatusOk by remember { mutableStateOf(false) }
@@ -134,11 +152,6 @@ fun SettingsScreen(
     var relayStatusOk by remember { mutableStateOf(false) }
     var showRelayKey by remember { mutableStateOf(false) }
 
-    var freePresetAppliedToast by remember { mutableStateOf(false) }
-    var testingColab by remember { mutableStateOf(false) }
-    var colabTestMsg by remember { mutableStateOf<String?>(null) }
-    var colabTestOk by remember { mutableStateOf(false) }
-
     var testingVideoApi by remember { mutableStateOf(false) }
     var videoApiMsg by remember { mutableStateOf<String?>(null) }
     var videoApiOk by remember { mutableStateOf(false) }
@@ -150,7 +163,6 @@ fun SettingsScreen(
     var showImageApiKey by remember { mutableStateOf(false) }
 
     var showAudioApiKey by remember { mutableStateOf(false) }
-    var showHfToken by remember { mutableStateOf(false) }
 
     var savedToast by remember { mutableStateOf(false) }
 
@@ -199,55 +211,6 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelLarge,
                     color = Color(0xFF34D399)
                 )
-            }
-
-            // Quick-Start Free Setup Card (1-Tap Zero-Key Defaults)
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
-            ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text("راه‌اندازی سریع با سرویس‌های رایگان (بدون کلید)", style = MaterialTheme.typography.titleMedium)
-                        }
-                        HelpInfoButton(HelpTopic.FREE_QUICK_SETUP)
-                    }
-                    Text(
-                        "این دکمه آدرس ۵ سرویس رایگان بدون نیاز به کلید API (دوبله OmniVoice، تغییر صدا Seed-VC، ساخت ویدئوی LTX/Wan، ساخت تصویر FLUX و تبدیل گفتار به متن Whisper) را بدون دست زدن به کلید اصلی بخش ۱ خودکار پر و ذخیره می‌کند.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    StudioTooltip("پر کردن خودکار آدرس سرورهای رایگان HuggingFace بدون تغییر در کلید API اصلی شما") {
-                        Button(
-                            onClick = {
-                                draft = ApiChannelResolver.applyFreeDefaultsPreset(draft)
-                                onSaveSettings(draft)
-                                freePresetAppliedToast = true
-                                savedToast = true
-                            }
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("پر کردن خودکار آدرس‌های رایگان پیش‌فرض")
-                        }
-                    }
-                    if (freePresetAppliedToast) {
-                        Text(
-                            "تمام آدرس‌های رایگان پیش‌فرض (OmniVoice / Seed-VC / LTX / FLUX / Whisper) بدون دست زدن به کلید اصلی ذخیره شدند ✅",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFF34D399)
-                        )
-                    }
-                }
             }
 
             // 1. AI API Settings
@@ -560,32 +523,16 @@ fun SettingsScreen(
                                     value = draft.aiSttModelName,
                                     onValueChange = { draft = draft.copy(aiSttModelName = it); savedToast = false },
                                     label = { Text("مدل تبدیل گفتار به متن STT (اختیاری)") },
-                                    placeholder = { Text("مثلاً: whisper-1 یا gpt-4o-audio-preview") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                OutlinedTextField(
-                                    value = draft.aiTtsModelName,
-                                    onValueChange = { draft = draft.copy(aiTtsModelName = it); savedToast = false },
-                                    label = { Text("مدل تبدیل متن به گفتار TTS (اختیاری)") },
-                                    placeholder = { Text("مثلاً: tts-1 یا gemini-2.5-flash-preview-tts") },
+                                    placeholder = { Text("مثلاً: whisper-1") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                            Text("پروتکل TTS:", style = MaterialTheme.typography.labelLarge)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                AiTtsMode.entries.forEach { mode ->
-                                    FilterChip(
-                                        selected = draft.aiTtsMode == mode,
-                                        onClick = {
-                                            draft = draft.copy(aiTtsMode = mode)
-                                            savedToast = false
-                                        },
-                                        label = { Text(mode.titleFa) }
-                                    )
-                                }
-                            }
+                            Text(
+                                "تنظیمات مستقل گوینده ۱ (edge-tts ایرانی) و گوینده ۲ (Gemini Audio TTS) در بخش ۲ پایین صفحه قرار دارند.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
 
@@ -649,7 +596,7 @@ fun SettingsScreen(
                         HelpInfoButton(HelpTopic.GATEWAY_RELAY)
                     }
                     Text(
-                        "با فعال‌سازی این گزینه، تمام سرویس‌های کلون صدا (OmniVoice / Seed-VC)، کشف سرور HuggingFace، آپلود موقت مدیا و انتشار اینستاگرام از طریق رله گیت‌وی داده‌یار بدون نیاز به VPN کار می‌کنند. (صرفاً پنجره مرورگر وب Google Flow در Split-Screen مستقیم روی دستگاه باز می‌شود.)",
+                        "با فعال‌سازی این گزینه، آپلود موقت مدیا، انتشار خودکار اینستاگرام و درخواست‌های رله‌ای ElevenLabs از طریق سرور داده‌یار بدون نیاز به VPN عبور می‌کنند. (پنجره وب Google Flow در Split-Screen مستقیم روی دستگاه باز می‌شود.)",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -722,7 +669,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        StudioTooltip("بررسی آنلاین دسترسی رله گیت‌وی برای عبور HuggingFace و اینستاگرام") {
+                        StudioTooltip("بررسی آنلاین دسترسی رله گیت‌وی برای عبور اینستاگرام، آپلود مدیا و ElevenLabs") {
                             OutlinedButton(
                                 enabled = !testingRelay,
                                 onClick = {
@@ -757,7 +704,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 1-C. Separable API Channels & Free Colab/Kaggle GPU Server
+            // 1-C. Separable API Channels
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -771,132 +718,14 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("۱-ج. کانال‌های مجزای API (ویدئو، تصویر، صوت) و Colab/Kaggle", style = MaterialTheme.typography.titleLarge)
+                        Text("۱-ج. کانال‌های مجزای API (ویدئو، تصویر، صوت و STT)", style = MaterialTheme.typography.titleLarge)
                         HelpInfoButton(HelpTopic.API_CHANNELS_OVERVIEW)
                     }
                     Text(
-                        "به‌صورت پیش‌فرض تمام ابزارها از همان کلید و آدرس اصلی بخش ۱ ارث‌بری می‌کنند. هر زمان خواستید می‌توانید برای ویدئو، تصویر یا صوت کلید/سرویس کاملاً مجزا ست کنید یا از سرور GPU رایگان شخصی (Colab / Kaggle) استفاده کنید.",
+                        "به‌صورت پیش‌فرض تمام بخش‌ها از همان کلید و آدرس اصلی بخش ۱ ارث‌بری می‌کنند. هر زمان خواستید می‌توانید برای ویدئو، تصویر یا تبدیل گفتار به متن کلید/سرویس کاملاً مجزا ست کنید.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-
-                    // Colab / Kaggle GPU Server sub-panel
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("سرور GPU رایگان شخصی (Google Colab / Kaggle)", style = MaterialTheme.typography.titleSmall)
-                                HelpInfoButton(HelpTopic.COLAB_KAGGLE_30SEC)
-                            }
-                            Text(
-                                "نوت‌بوک آماده Dadeyar را در گوگل Colab یا Kaggle اجرا کنید و فقط لینک https تولیدشده را این‌جا بگذارید تا ویدئوی نامحدود و رایگان بسازید.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                OutlinedTextField(
-                                    value = draft.colabVideoServerUrl,
-                                    onValueChange = { draft = draft.copy(colabVideoServerUrl = it); savedToast = false },
-                                    label = { Text("آدرس سرور GPU فعال (Tunnel URL)") },
-                                    placeholder = { Text("https://xxxx.trycloudflare.com") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                StudioTooltip("ذخیره فایل نوت‌بوک آفلاین Colab روی دستگاه برای اجرا روی GPU رایگان") {
-                                    OutlinedButton(
-                                        onClick = {
-                                            ColabNotebookHelper.exportNotebookAndShare(context)
-                                                .onSuccess {
-                                                    colabTestOk = true
-                                                    colabTestMsg = "فایل نوت‌بوک (.ipynb) در Downloads/DadeyarStudio ذخیره شد ✅"
-                                                }
-                                                .onFailure {
-                                                    colabTestOk = false
-                                                    colabTestMsg = it.localizedMessage ?: "خطا در ذخیره فایل نوت‌بوک"
-                                                }
-                                        }
-                                    ) {
-                                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("ارسال / ذخیره نوت‌بوک (.ipynb)")
-                                    }
-                                }
-                                StudioTooltip("کپی کد ۱-سلولی و باز کردن صفحه Google Colab در مرورگر") {
-                                    OutlinedButton(
-                                        onClick = {
-                                            clipboard.setText(AnnotatedString(ColabNotebookHelper.getOneCellColabScript()))
-                                            colabTestOk = true
-                                            colabTestMsg = "کد آماده کپی شد ✅ فقط در Colab جدید Paste و اجرا کنید."
-                                            runCatching {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(COLAB_NOTEBOOK_URL)))
-                                            }
-                                        }
-                                    ) {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("کپی کد ۱-سلولی + Colab جدید")
-                                    }
-                                }
-                                StudioTooltip("بررسی سلامت و آنلاین بودن سرور تونل Colab / Kaggle") {
-                                    OutlinedButton(
-                                        enabled = !testingColab && draft.colabVideoServerUrl.isNotBlank(),
-                                        onClick = {
-                                            scope.launch {
-                                                testingColab = true
-                                                colabTestMsg = null
-                                                val res = MultiSourceVideoGenerator().testColabServer(draft.colabVideoServerUrl)
-                                                testingColab = false
-                                                colabTestOk = res.isSuccess
-                                                colabTestMsg = res.getOrElse { it.localizedMessage ?: "خطا در اتصال" }
-                                            }
-                                        }
-                                    ) {
-                                        if (testingColab) {
-                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                                        } else {
-                                            Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        }
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("تست لینک Colab")
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "عبور Colab از رله داده‌یار (فقط در صورت فیلتر بودن trycloudflare؛ برای کاهش مصرف سرور پیش‌فرض خاموش است)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Switch(
-                                    checked = draft.colabUseGatewayRelay,
-                                    onCheckedChange = { draft = draft.copy(colabUseGatewayRelay = it); savedToast = false }
-                                )
-                            }
-                            colabTestMsg?.let { msg ->
-                                Text(
-                                    msg,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (colabTestOk) Color(0xFF34D399) else MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                    }
 
                     // Video Generation Channel
                     Surface(
@@ -911,7 +740,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("کانال ساخت ویدئو (Video API / HF)", style = MaterialTheme.typography.titleSmall)
+                                Text("کانال ساخت ویدئو (آفلاین + Video API تجاری)", style = MaterialTheme.typography.titleSmall)
                                 HelpInfoButton(HelpTopic.VIDEO_4_METHODS)
                             }
                             Text("روش پیش‌فرض ساخت شات در استودیو:", style = MaterialTheme.typography.labelMedium)
@@ -923,16 +752,6 @@ fun SettingsScreen(
                                         label = { Text(src.titleFa) }
                                     )
                                 }
-                            }
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                OutlinedTextField(
-                                    value = draft.hfVideoSpaceUrl,
-                                    onValueChange = { draft = draft.copy(hfVideoSpaceUrl = it); savedToast = false },
-                                    label = { Text("آدرس HuggingFace Space ساخت ویدئو (اختیاری)") },
-                                    placeholder = { Text("https://lightricks-ltx-video-distilled.hf.space") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1039,27 +858,6 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("اولویت با FLUX رایگان HuggingFace (بدون کلید)", style = MaterialTheme.typography.bodyMedium)
-                                Switch(
-                                    checked = draft.preferFreeHfImageGen,
-                                    onCheckedChange = { draft = draft.copy(preferFreeHfImageGen = it); savedToast = false }
-                                )
-                            }
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                OutlinedTextField(
-                                    value = draft.hfImageSpaceUrl,
-                                    onValueChange = { draft = draft.copy(hfImageSpaceUrl = it); savedToast = false },
-                                    label = { Text("آدرس HuggingFace Space ساخت تصویر (اختیاری)") },
-                                    placeholder = { Text("https://black-forest-labs-flux-1-schnell.hf.space") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
                                 Text("استفاده از API مجزای تصویر (DALL-E / Imagen / Flux Pro)", style = MaterialTheme.typography.bodyMedium)
                                 Switch(
                                     checked = draft.useSeparateImageApi,
@@ -1145,34 +943,18 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("کانال صوت و تبدیل گفتار به متن (STT / TTS)", style = MaterialTheme.typography.titleSmall)
+                            Text("کانال تبدیل گفتار به متن (STT — /v1/audio/transcriptions + LLM)", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "فایل‌های ویدئویی و صوتی طولانی (حتی بالای ۲۰ مگابایت) خودکار به قطعات ۴۵ ثانیه‌ای WAV تقسیم و از گیت‌وی تبدیل به متن می‌شوند؛ در صورت خطا فالبک چندوجهی LLM فعال است.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("اولویت با Whisper رایگان HuggingFace (بدون کلید)", style = MaterialTheme.typography.bodyMedium)
-                                Switch(
-                                    checked = draft.preferFreeHfWhisperStt,
-                                    onCheckedChange = { draft = draft.copy(preferFreeHfWhisperStt = it); savedToast = false }
-                                )
-                            }
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                OutlinedTextField(
-                                    value = draft.hfWhisperSpaceUrl,
-                                    onValueChange = { draft = draft.copy(hfWhisperSpaceUrl = it); savedToast = false },
-                                    label = { Text("آدرس HuggingFace Space برای Whisper (اختیاری)") },
-                                    placeholder = { Text("https://openai-whisper.hf.space") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("استفاده از API مجزای صوت (STT / TTS)", style = MaterialTheme.typography.bodyMedium)
+                                Text("استفاده از API مجزای صوت/STT", style = MaterialTheme.typography.bodyMedium)
                                 Switch(
                                     checked = draft.useSeparateAudioApi,
                                     onCheckedChange = { draft = draft.copy(useSeparateAudioApi = it); savedToast = false }
@@ -1214,7 +996,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. VoiceStudio (HuggingFace Primary) & Optional Local Server Settings
+            // 2. Separated Persian TTS Engines (Edge-TTS vs Gemini Audio) & Future ElevenLabs Commercial Clone
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1222,163 +1004,328 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
             ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("۲. موتور کلون صدای VoiceStudio روی HuggingFace (بدون نیاز به سرور)", style = MaterialTheme.typography.titleLarge)
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("۲. گوینده‌های فارسی (موتور ۱ و ۲ مستقل) + کلون تجاری آینده", style = MaterialTheme.typography.titleLarge)
                     Text(
-                        "به‌صورت پیش‌فرض، تبلت مستقیماً به فضای آنلاین رایگان k2-fsa/OmniVoice (هسته اصلی VoiceStudio) در Hugging Face متصل می‌شود و نیاز به هیچ سرور یا کامپیوتر روشنی ندارید.",
+                        "موتور ۱ (edge-tts با صدای دلارا/فرید تهرانی روی گیت‌وی) کاملاً رایگان و همیشه آنلاین است. موتور ۲ (Gemini Audio بومی با responseModalities: AUDIO) کاملاً مستقل تنظیم می‌شود و هنگام خطا خودکار به edge-tts برمی‌گردد.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        OutlinedTextField(
-                            value = draft.omniVoiceSpaceUrl,
-                            onValueChange = {
-                                draft = draft.copy(omniVoiceSpaceUrl = it)
-                                savedToast = false
-                            },
-                            label = { Text("آدرس HuggingFace VoiceStudio / OmniVoice Space") },
-                            placeholder = { Text("https://k2-fsa-omnivoice.hf.space") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = draft.seedVcSpaceUrl,
-                            onValueChange = {
-                                draft = draft.copy(seedVcSpaceUrl = it)
-                                savedToast = false
-                            },
-                            label = { Text("آدرس Seed-VC (در صورت خاموش شدن به‌صورت خودکار جایگزین می‌شود)") },
-                            placeholder = { Text("https://plachta-seed-vc.hf.space") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = draft.hfAccessToken,
-                            onValueChange = {
-                                draft = draft.copy(hfAccessToken = it)
-                                savedToast = false
-                            },
-                            label = { Text("توکن شخصی HuggingFace (اختیاری - برای سهمیه بیشتر ZeroGPU)") },
-                            placeholder = { Text("hf_...") },
-                            singleLine = true,
-                            visualTransformation = if (showHfToken) {
-                                androidx.compose.ui.text.input.VisualTransformation.None
-                            } else {
-                                androidx.compose.ui.text.input.PasswordVisualTransformation()
-                            },
-                            trailingIcon = {
-                                IconButton(onClick = { showHfToken = !showHfToken }) {
-                                    Icon(
-                                        if (showHfToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        contentDescription = null
-                                    )
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    Text(
-                        "در صورت پر شدن سهمیه عمومی ZeroGPU، توکن رایگان خودتان را از huggingface.co/settings/tokens بگیرید و اینجا وارد کنید (با رله بدون فیلترشکن از طریق X-Upstream-Authorization ارسال می‌شود).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AssistChip(
-                            onClick = {
-                                draft = draft.copy(
-                                    omniVoiceSpaceUrl = "https://k2-fsa-omnivoice.hf.space",
-                                    seedVcSpaceUrl = "https://plachta-seed-vc.hf.space"
-                                )
-                                savedToast = false
-                            },
-                            label = { Text("بازنشانی به سرورهای پیش‌فرض") }
-                        )
-                    }
-
-                    Text(
-                        "تنظیمات اختیاری سرور محلی (در صورت اجرای VoiceStudio روی کامپیوتر شخصی):",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        OutlinedTextField(
-                            value = draft.voiceStudioUrl,
-                            onValueChange = {
-                                draft = draft.copy(voiceStudioUrl = it)
-                                savedToast = false
-                            },
-                            label = { Text("آدرس سرور محلی VoiceStudio (اختیاری)") },
-                            placeholder = { Text("http://192.168.1.100:3900") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = draft.voiceStudioApiKey,
-                            onValueChange = {
-                                draft = draft.copy(voiceStudioApiKey = it)
-                                savedToast = false
-                            },
-                            label = { Text("کلید اختیاری VoiceStudio (API Key)") },
-                            singleLine = true,
-                            visualTransformation = if (showVoiceKey) {
-                                androidx.compose.ui.text.input.VisualTransformation.None
-                            } else {
-                                androidx.compose.ui.text.input.PasswordVisualTransformation()
-                            },
-                            trailingIcon = {
-                                IconButton(onClick = { showVoiceKey = !showVoiceKey }) {
-                                    Icon(
-                                        if (showVoiceKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        contentDescription = null
-                                    )
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        OutlinedButton(
-                            enabled = !testingVoice,
-                            onClick = {
-                                onSaveSettings(draft)
-                                testingVoice = true
-                                voiceTestMessage = null
-                                scope.launch {
-                                    val health = voiceStudioService.checkHealth(draft.voiceStudioUrl, draft.voiceStudioApiKey)
-                                    if (health.isSuccess) {
-                                        val voices = voiceStudioService.listVoices(draft.voiceStudioUrl, draft.voiceStudioApiKey)
-                                        voiceTestOk = true
-                                        val count = voices.getOrNull()?.size ?: 0
-                                        voiceTestMessage = "${health.getOrNull()} • $count صدای کلون‌شده یافت شد."
-                                    } else {
-                                        voiceTestOk = false
-                                        voiceTestMessage = health.exceptionOrNull()?.localizedMessage ?: "خطا در اتصال"
-                                    }
-                                    testingVoice = false
-                                }
-                            }
-                        ) {
-                            if (testingVoice) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
-                            Spacer(Modifier.width(6.dp))
-                            Text("تست VoiceStudio")
-                        }
-                        if (voiceTestMessage != null) {
-                            Text(
-                                text = voiceTestMessage!!,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (voiceTestOk) Color(0xFF34D399) else MaterialTheme.colorScheme.error
+                    Text("موتور اصلی نریشن آنلاین:", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AiTtsMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = draft.aiTtsMode == mode,
+                                onClick = {
+                                    draft = draft.copy(aiTtsMode = mode)
+                                    savedToast = false
+                                },
+                                label = { Text(mode.titleFa) }
                             )
+                        }
+                    }
+
+                    // Engine 1: Iranian Edge-TTS
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (draft.aiTtsMode == AiTtsMode.EDGE_TTS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("موتور ۱ — گوینده فارسی سریع و رایگان (edge-tts: دلارا / فرید)", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "روی /v1/audio/speech گیت‌وی داده‌یار اجرا می‌شود؛ در صورت خالی بودن فیلدهای زیر خودکار از آدرس و کلید بخش ۱ استفاده می‌کند.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = draft.edgeTtsModelName,
+                                    onValueChange = { draft = draft.copy(edgeTtsModelName = it); savedToast = false },
+                                    label = { Text("نام مدل (edge-tts)") },
+                                    placeholder = { Text("edge-tts") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = draft.edgeTtsBaseUrl,
+                                    onValueChange = { draft = draft.copy(edgeTtsBaseUrl = it); savedToast = false },
+                                    label = { Text("Endpoint مجزای Engine 1 (اختیاری)") },
+                                    placeholder = { Text("https://api.dadeyarsolutions.ir/v1") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = draft.edgeTtsApiKey,
+                                    onValueChange = { draft = draft.copy(edgeTtsApiKey = it); savedToast = false },
+                                    label = { Text("کلید مجزای Engine 1 (اختیاری)") },
+                                    singleLine = true,
+                                    visualTransformation = if (showEdgeKey) {
+                                        androidx.compose.ui.text.input.VisualTransformation.None
+                                    } else {
+                                        androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                    },
+                                    trailingIcon = {
+                                        IconButton(onClick = { showEdgeKey = !showEdgeKey }) {
+                                            Icon(
+                                                if (showEdgeKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    enabled = !testingEdgeTts,
+                                    onClick = {
+                                        onSaveSettings(draft)
+                                        testingEdgeTts = true
+                                        edgeTestMsg = null
+                                        scope.launch {
+                                            val r = geminiTtsService.testEdgeTts(draft)
+                                            testingEdgeTts = false
+                                            edgeTestOk = r.isSuccess
+                                            edgeTestMsg = r.getOrElse { it.localizedMessage ?: "خطا در تست edge-tts" }
+                                        }
+                                    }
+                                ) {
+                                    if (testingEdgeTts) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("تست موتور ۱ (edge-tts)")
+                                }
+                                edgeTestMsg?.let { msg ->
+                                    Text(msg, style = MaterialTheme.typography.bodySmall, color = if (edgeTestOk) Color(0xFF34D399) else MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+
+                    // Engine 2: Native Gemini Audio TTS
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (draft.aiTtsMode == AiTtsMode.GEMINI_AUDIO) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("موتور ۲ — گوینده حرفه‌ای Gemini Audio (بومی گوگل)", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "مستقیم از مدل‌های صوتی جمنای (responseModalities: [\"AUDIO\"]) روی گیت‌وی یا Endpoint اختصاصی گوگل استفاده می‌کند و با لهجه تهرانی تنظیم شده است.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = draft.geminiTtsModelName,
+                                    onValueChange = { draft = draft.copy(geminiTtsModelName = it); savedToast = false },
+                                    label = { Text("مدل صوتی جمنای (Gemini Audio Model)") },
+                                    placeholder = { Text("gemini-2.5-flash-preview-tts") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = draft.geminiTtsBaseUrl,
+                                    onValueChange = { draft = draft.copy(geminiTtsBaseUrl = it); savedToast = false },
+                                    label = { Text("Endpoint مجزای Gemini Audio (پیش‌فرض: بخش ۱)") },
+                                    placeholder = { Text("https://api.dadeyarsolutions.ir/v1 یا آدرس مستقیم گوگل") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = draft.geminiTtsApiKey,
+                                    onValueChange = { draft = draft.copy(geminiTtsApiKey = it); savedToast = false },
+                                    label = { Text("کلید API اختصاصی Gemini Audio (اختیاری)") },
+                                    singleLine = true,
+                                    visualTransformation = if (showGeminiTtsKey) {
+                                        androidx.compose.ui.text.input.VisualTransformation.None
+                                    } else {
+                                        androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                    },
+                                    trailingIcon = {
+                                        IconButton(onClick = { showGeminiTtsKey = !showGeminiTtsKey }) {
+                                            Icon(
+                                                if (showGeminiTtsKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                GeminiAudioTtsService.DEFAULT_AUDIO_MODELS.forEach { m ->
+                                    AssistChip(
+                                        onClick = { draft = draft.copy(geminiTtsModelName = m); savedToast = false },
+                                        label = { Text(m) }
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("فالبک خودکار به edge-tts هنگام خطای Gemini Audio", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                Switch(
+                                    checked = draft.geminiTtsFallbackToEdge,
+                                    onCheckedChange = { draft = draft.copy(geminiTtsFallbackToEdge = it); savedToast = false }
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    enabled = !testingGeminiAudio,
+                                    onClick = {
+                                        onSaveSettings(draft)
+                                        testingGeminiAudio = true
+                                        geminiTestMsg = null
+                                        scope.launch {
+                                            val r = geminiTtsService.testGeminiAudio(draft)
+                                            testingGeminiAudio = false
+                                            geminiTestOk = r.isSuccess
+                                            geminiTestMsg = r.getOrElse { it.localizedMessage ?: "خطا در تست Gemini Audio" }
+                                        }
+                                    }
+                                ) {
+                                    if (testingGeminiAudio) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("تست موتور ۲ (Gemini Audio)")
+                                }
+                                geminiTestMsg?.let { msg ->
+                                    Text(msg, style = MaterialTheme.typography.bodySmall, color = if (geminiTestOk) Color(0xFF34D399) else MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+
+                    // Commercial ElevenLabs Voice Cloning (Future / Key-based)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("کلون صدای تجاری و لب‌خوانی (ElevenLabs API — آینده / کلیددار)", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "در صورت وارد کردن کلید ElevenLabs، استودیوی کلون صدا و دوبله از صدای ذخیره‌شده خزانه مستقیماً روی سرویس رسمی ElevenLabs استفاده می‌کنند (در غیر این صورت خودکار با edge-tts تولید می‌شود).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = draft.elevenLabsApiKey,
+                                    onValueChange = { draft = draft.copy(elevenLabsApiKey = it); savedToast = false },
+                                    label = { Text("کلید ElevenLabs API (xi-api-key)") },
+                                    placeholder = { Text("sk_...") },
+                                    singleLine = true,
+                                    visualTransformation = if (showElevenLabsKey) {
+                                        androidx.compose.ui.text.input.VisualTransformation.None
+                                    } else {
+                                        androidx.compose.ui.text.input.PasswordVisualTransformation()
+                                    },
+                                    trailingIcon = {
+                                        IconButton(onClick = { showElevenLabsKey = !showElevenLabsKey }) {
+                                            Icon(
+                                                if (showElevenLabsKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = null
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = draft.elevenLabsBaseUrl,
+                                    onValueChange = { draft = draft.copy(elevenLabsBaseUrl = it); savedToast = false },
+                                    label = { Text("Endpoint ElevenLabs (پیش‌فرض: https://api.elevenlabs.io/v1)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = draft.elevenLabsModelId,
+                                    onValueChange = { draft = draft.copy(elevenLabsModelId = it); savedToast = false },
+                                    label = { Text("مدل ElevenLabs (پیش‌فرض: eleven_multilingual_v2)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("عبور ElevenLabs از رله گیت‌وی (بدون فیلترشکن)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                Switch(
+                                    checked = draft.elevenLabsUseGatewayRelay,
+                                    onCheckedChange = { draft = draft.copy(elevenLabsUseGatewayRelay = it); savedToast = false }
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    enabled = !testingElevenLabs && draft.elevenLabsApiKey.isNotBlank(),
+                                    onClick = {
+                                        onSaveSettings(draft)
+                                        testingElevenLabs = true
+                                        elevenLabsTestMsg = null
+                                        scope.launch {
+                                            val r = elevenLabsService.testConnection(draft)
+                                            testingElevenLabs = false
+                                            elevenLabsTestOk = r.isSuccess
+                                            elevenLabsTestMsg = r.getOrElse { it.localizedMessage ?: "خطا در تست ElevenLabs" }
+                                        }
+                                    }
+                                ) {
+                                    if (testingElevenLabs) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("تست اتصال ElevenLabs")
+                                }
+                                elevenLabsTestMsg?.let { msg ->
+                                    Text(msg, style = MaterialTheme.typography.bodySmall, color = if (elevenLabsTestOk) Color(0xFF34D399) else MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+
+                    // Offline Android TTS Status Card
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("وضعیت گوینده آفلاین اندروید (فالبک اضطراری ۰ مگابایت)", style = MaterialTheme.typography.titleSmall)
+                            val stText = when (offlineTtsStatus) {
+                                OfflineTtsStatus.READY -> "بسته زبان فارسی گوینده آفلاین روی دستگاه آماده است ✅"
+                                OfflineTtsStatus.MISSING_PERSIAN_PACK -> "بسته صدای فارسی در Google TTS اندروید نصب نیست (هنگام اینترنت، از edge-tts استفاده کنید یا بسته را از تنظیمات اندروید دانلود کنید)."
+                                OfflineTtsStatus.ENGINE_UNAVAILABLE -> "موتور TTS سیستم روی دستگاه در دسترس نیست."
+                                null -> "در حال بررسی..."
+                            }
+                            Text(stText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedButton(onClick = { OfflineAndroidTtsEngine.openAndroidTtsSettings(context) }) {
+                                Text("باز کردن تنظیمات TTS اندروید")
+                            }
                         }
                     }
                 }

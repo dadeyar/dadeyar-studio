@@ -3,7 +3,13 @@ package com.dadeyar.studio.motion.model
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.SceneTransitionStyle
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import java.util.UUID
 
 @Serializable
@@ -335,12 +341,26 @@ enum class MotionBgmStyle(val titleFa: String) {
     CALM_EDU("ملایم آموزشی")
 }
 
-@Serializable
+object MotionVoiceSourceSerializer : KSerializer<MotionVoiceSource> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("MotionVoiceSource", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: MotionVoiceSource) = encoder.encodeString(value.name)
+    override fun deserialize(decoder: Decoder): MotionVoiceSource =
+        when (decoder.decodeString().trim().uppercase()) {
+            "EDGE_TTS_IRANIAN", "GEMINI_TTS" -> MotionVoiceSource.EDGE_TTS_IRANIAN
+            "GEMINI_AUDIO_TTS" -> MotionVoiceSource.GEMINI_AUDIO_TTS
+            "ELEVENLABS_CLONE", "OMNIVOICE_FREE_CLONE", "VOICESTUDIO_CLONE" -> MotionVoiceSource.ELEVENLABS_CLONE
+            "OFFLINE_ANDROID_TTS" -> MotionVoiceSource.OFFLINE_ANDROID_TTS
+            "MANUAL_MIC" -> MotionVoiceSource.MANUAL_MIC
+            else -> MotionVoiceSource.EDGE_TTS_IRANIAN
+        }
+}
+
+@Serializable(with = MotionVoiceSourceSerializer::class)
 enum class MotionVoiceSource(val titleFa: String) {
-    GEMINI_TTS("گوینده هوشمند فارسی (آنلاین • سریع)"),
-    OMNIVOICE_FREE_CLONE("کلون رایگان صدا (OmniVoice)"),
-    OFFLINE_ANDROID_TTS("گوینده آفلاین اندروید (نیازمند بسته فارسی)"),
-    VOICESTUDIO_CLONE("سرور محلی VoiceStudio (پورت 3900)"),
+    EDGE_TTS_IRANIAN("گوینده ایرانی فوری (edge-tts • دلارا/فرید)"),
+    GEMINI_AUDIO_TTS("گوینده حرفه‌ای Gemini Audio"),
+    ELEVENLABS_CLONE("کلون صدا (ElevenLabs • آینده/کلیددار)"),
+    OFFLINE_ANDROID_TTS("گوینده آفلاین دستگاه"),
     MANUAL_MIC("ضبط با میکروفون یا انتخاب فایل صوتی")
 }
 
@@ -461,7 +481,7 @@ data class MotionProject(
     val showCaptions: Boolean = true,
     val showHeaderPill: Boolean = true,
     val headerLabel: String = "معرفی ابزار هوش مصنوعی",
-    val voiceSource: MotionVoiceSource = MotionVoiceSource.GEMINI_TTS,
+    val voiceSource: MotionVoiceSource = MotionVoiceSource.EDGE_TTS_IRANIAN,
     val selectedVoiceProfileId: String = "",
     val narratorVoice: GeminiVoice = GeminiVoice.DESPINA,
     val scenes: List<MotionSceneItem> = emptyList(),
@@ -627,7 +647,7 @@ object SampleMotionProjects {
             transitionStyle = SceneTransitionStyle.LIGHT_LEAK,
             bgmStyle = MotionBgmStyle.CALM_EDU,
             headerLabel = "داده‌یار استادیو",
-            voiceSource = MotionVoiceSource.GEMINI_TTS,
+            voiceSource = MotionVoiceSource.EDGE_TTS_IRANIAN,
             scenes = listOf(
                 MotionSceneItem(
                     orderIndex = 0,

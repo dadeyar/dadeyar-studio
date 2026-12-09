@@ -1,7 +1,9 @@
 package com.dadeyar.studio.engine
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.Dispatchers
@@ -13,11 +15,60 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.coroutines.resume
 
+class MissingPersianOfflineVoiceException(message: String) : IllegalStateException(message)
+
+enum class OfflineTtsStatus(val titleFa: String) {
+    READY("بسته فارسی آفلاین روی دستگاه آماده است ✅"),
+    MISSING_PERSIAN_PACK("بسته صدای فارسی در Google TTS دستگاه نصب نیست ⚠️"),
+    ENGINE_UNAVAILABLE("موتور گفتار اندروید در دسترس نیست")
+}
+
 /**
- * Always-available on-device offline TTS fallback powered by Android's TextToSpeech engine.
- * Synthesizes clean mono 44.1kHz WAV narration whenever cloud TTS (503/429) or HuggingFace is offline.
+ * Always-available zero-megabyte on-device offline TTS fallback powered by Android's TextToSpeech engine.
+ * Probes Google TTS (`com.google.android.tts`) alongside the default OEM engine and provides
+ * one-tap access to Android TTS settings whenever the Persian offline pack isn't installed.
  */
 object OfflineAndroidTtsEngine {
+
+    private const val GOOGLE_TTS_PKG = "com.google.android.tts"
+
+    fun openAndroidTtsSettings(context: Context): Boolean {
+        val candidates = listOf(
+            Intent("com.android.settings.TTS_SETTINGS"),
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val started = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+        return false
+    }
+
+    fun isMissingPersianPackError(throwable: Throwable?): Boolean {
+        if (throwable is MissingPersianOfflineVoiceException) return true
+        val msg = throwable?.localizedMessage.orEmpty()
+        return msg.contains("بسته صدای فارسی") || msg.contains("بسته فارسی")
+    }
+
+    suspend fun probePersianAvailability(context: Context): OfflineTtsStatus = withContext(Dispatchers.Main) {
+        var sawEngine = false
+        for (enginePkg in listOf<String?>(GOOGLE_TTS_PKG, null)) {
+            val tts = createTts(context.applicationContext, enginePkg) ?: continue
+            sawEngine = true
+            val ok = try {
+                selectPersianLocale(tts)
+            } finally {
+                runCatching { tts.shutdown() }
+            }
+            if (ok) return@withContext OfflineTtsStatus.READY
+        }
+        if (sawEngine) OfflineTtsStatus.MISSING_PERSIAN_PACK else OfflineTtsStatus.ENGINE_UNAVAILABLE
+    }
 
     suspend fun synthesizeToWav(
         context: Context,
@@ -25,52 +76,37 @@ object OfflineAndroidTtsEngine {
         outWavFile: File,
         speechRate: Float = 1.0f
     ): Result<Float> = withContext(Dispatchers.Main) {
-        val cleanText = text.trim()
+        val cleanText = PersianSpeechNormalizer.prepareForEdgeTts(text)
         if (cleanText.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("متن نریشن خالی است."))
         }
 
         val tempRaw = File(context.cacheDir, "offline_tts_${System.currentTimeMillis()}.wav")
-        var ttsRef: TextToSpeech? = null
+        var activeTts: TextToSpeech? = null
         try {
-            val initStatus = withTimeoutOrNull(8_000L) {
-                suspendCancellableCoroutine<Int> { cont ->
-                    lateinit var engine: TextToSpeech
-                    engine = TextToSpeech(context.applicationContext) { status ->
-                        if (cont.isActive) cont.resume(status)
-                    }
-                    ttsRef = engine
-                    cont.invokeOnCancellation { runCatching { engine.shutdown() } }
+            val needsPersian = WavUtils.containsPersianOrArabic(cleanText)
+            var foundAnyEngine = false
+            for (enginePkg in listOf<String?>(GOOGLE_TTS_PKG, null)) {
+                val candidate = createTts(context.applicationContext, enginePkg) ?: continue
+                foundAnyEngine = true
+                if (!needsPersian || selectPersianLocale(candidate)) {
+                    activeTts = candidate
+                    break
                 }
+                runCatching { candidate.shutdown() }
             }
-            val tts = ttsRef
-            if (initStatus != TextToSpeech.SUCCESS || tts == null) {
+
+            if (!foundAnyEngine) {
                 return@withContext Result.failure(
-                    IllegalStateException("موتور گفتار آفلاین روی دستگاه آماده نشد؛ یا اینترنت را برای سرویس آنلاین متصل کنید.")
+                    IllegalStateException("موتور گفتار آفلاین روی دستگاه آماده نشد؛ می‌توانید از گوینده ایرانی آنلاین (edge-tts) استفاده کنید.")
                 )
             }
 
-            // Pick Persian locale if installed on device; reject silent English fallback for Persian text
-            val needsPersian = WavUtils.containsPersianOrArabic(cleanText)
-            val faLocale = Locale("fa", "IR")
-            val faOnly = Locale("fa")
-            var persianSelected = false
-            val avail = tts.isLanguageAvailable(faLocale)
-            if (avail >= TextToSpeech.LANG_AVAILABLE) {
-                val res = tts.setLanguage(faLocale)
-                persianSelected = res >= TextToSpeech.LANG_AVAILABLE
-            }
-            if (!persianSelected && tts.isLanguageAvailable(faOnly) >= TextToSpeech.LANG_AVAILABLE) {
-                val res = tts.setLanguage(faOnly)
-                persianSelected = res >= TextToSpeech.LANG_AVAILABLE
-            }
-            if (needsPersian && !persianSelected) {
-                return@withContext Result.failure(
-                    IllegalStateException(
-                        "بسته صدای فارسی در Google TTS دستگاه نصب نیست (از تنظیمات اندروید → Text-to-Speech زبان فارسی را دانلود کنید یا از گوینده هوشمند آنلاین استفاده کنید)."
-                    )
+            val tts = activeTts ?: return@withContext Result.failure(
+                MissingPersianOfflineVoiceException(
+                    "بسته صدای فارسی در Google TTS دستگاه نصب نیست؛ از دکمه زیر تنظیمات TTS اندروید را باز کرده و زبان فارسی را دانلود کنید یا به edge-tts سوییچ کنید."
                 )
-            }
+            )
             tts.setSpeechRate(speechRate.coerceIn(0.75f, 1.35f))
 
             val uttId = "dadeyar_${UUID.randomUUID()}"
@@ -99,7 +135,9 @@ object OfflineAndroidTtsEngine {
 
             if (!synthSuccess || !tempRaw.exists() || tempRaw.length() < 64) {
                 return@withContext Result.failure(
-                    RuntimeException("بسته صدای فارسی در Google TTS دستگاه نصب نیست (از تنظیمات اندروید Text-to-Speech زبان فارسی را دانلود کنید یا گوینده هوشمند آنلاین را بزنید).")
+                    MissingPersianOfflineVoiceException(
+                        "بسته صدای فارسی در Google TTS دستگاه نصب نیست؛ تنظیمات Text-to-Speech اندروید را باز کنید یا از گوینده ایرانی edge-tts استفاده کنید."
+                    )
                 )
             }
 
@@ -120,17 +158,51 @@ object OfflineAndroidTtsEngine {
                 if (stats == null || !stats.isAudible) {
                     outWavFile.delete()
                     return@withContext Result.failure(
-                        RuntimeException("گوینده آفلاین دستگاه صدای قابل‌شنیدنی تولید نکرد؛ بسته زبان فارسی Google TTS روی دستگاه کامل نصب نیست.")
+                        MissingPersianOfflineVoiceException("بسته صدای فارسی Google TTS کامل نصب نیست و خروجی قابل‌شنیدنی نداد.")
                     )
                 }
                 Result.success(stats.durationSec.coerceAtLeast(0.8f))
             }
         } catch (e: Exception) {
-            Result.failure(RuntimeException("خطای گوینده آفلاین دستگاه: ${e.localizedMessage ?: "نامشخص"}", e))
+            Result.failure(
+                if (e is MissingPersianOfflineVoiceException) e
+                else RuntimeException("خطای گوینده آفلاین دستگاه: ${e.localizedMessage ?: "نامشخص"}", e)
+            )
         } finally {
-            runCatching { ttsRef?.stop() }
-            runCatching { ttsRef?.shutdown() }
+            runCatching { activeTts?.stop() }
+            runCatching { activeTts?.shutdown() }
             tempRaw.delete()
         }
+    }
+
+    private suspend fun createTts(appCtx: Context, enginePkg: String?): TextToSpeech? {
+        var holder: TextToSpeech? = null
+        val status = withTimeoutOrNull(4_000L) {
+            suspendCancellableCoroutine<Int> { cont ->
+                val engine = if (enginePkg != null) {
+                    TextToSpeech(appCtx, { st -> if (cont.isActive) cont.resume(st) }, enginePkg)
+                } else {
+                    TextToSpeech(appCtx) { st -> if (cont.isActive) cont.resume(st) }
+                }
+                holder = engine
+                cont.invokeOnCancellation { runCatching { engine.shutdown() } }
+            }
+        }
+        return if (status == TextToSpeech.SUCCESS) holder else {
+            runCatching { holder?.shutdown() }
+            null
+        }
+    }
+
+    private fun selectPersianLocale(tts: TextToSpeech): Boolean {
+        val faIr = Locale("fa", "IR")
+        val faOnly = Locale("fa")
+        if (tts.isLanguageAvailable(faIr) >= TextToSpeech.LANG_AVAILABLE &&
+            tts.setLanguage(faIr) >= TextToSpeech.LANG_AVAILABLE
+        ) {
+            return true
+        }
+        return tts.isLanguageAvailable(faOnly) >= TextToSpeech.LANG_AVAILABLE &&
+            tts.setLanguage(faOnly) >= TextToSpeech.LANG_AVAILABLE
     }
 }

@@ -5,7 +5,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -14,41 +13,17 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 /**
- * Configuration and URL rewriting helpers for routing blocked external APIs
- * (HuggingFace Spaces Hub, *.hf.space Gradio endpoints, Meta Graph API v21.0, media upload)
+ * Configuration and URL rewriting helpers for routing external APIs
+ * (Meta Graph API v21.0, temporary media upload, ElevenLabs commercial API)
  * securely through the Dadeyar Gateway (`/v1/relay/...`) without needing a VPN in Iran.
  */
 data class GatewayRelayConfig(
     val enabled: Boolean,
     val gatewayRoot: String,
-    val apiKey: String,
-    val hfAccessToken: String = ""
+    val apiKey: String
 ) {
     val isActive: Boolean
         get() = enabled && gatewayRoot.isNotBlank() && apiKey.isNotBlank()
-
-    fun hfSpacesSearchUrl(encodedQuery: String, limit: Int = 12): String {
-        val direct = "https://huggingface.co/api/spaces?search=$encodedQuery&sort=likes&direction=-1&limit=$limit"
-        return if (isActive) {
-            "$gatewayRoot/v1/relay/hf/spaces?search=$encodedQuery&sort=likes&direction=-1&limit=$limit"
-        } else {
-            direct
-        }
-    }
-
-    fun rewriteHfSpaceUrl(rawUrl: String): String {
-        val trimmed = rawUrl.trim()
-        if (!isActive || trimmed.isBlank()) return trimmed
-        if (trimmed.contains("/v1/relay/hf-space/")) return trimmed
-        val match = HF_SPACE_REGEX.matchEntire(trimmed) ?: return trimmed
-        val sub = match.groupValues[1]
-        val rest = match.groupValues[2].trimStart('/')
-        return if (rest.isBlank()) {
-            "$gatewayRoot/v1/relay/hf-space/$sub"
-        } else {
-            "$gatewayRoot/v1/relay/hf-space/$sub/$rest"
-        }
-    }
 
     fun metaGraphUrl(pathAndQuery: String): String {
         val cleanPath = pathAndQuery.trim().trimStart('/')
@@ -69,27 +44,24 @@ data class GatewayRelayConfig(
         }
     }
 
+    fun elevenLabsUrl(directRoot: String, pathAndQuery: String): String {
+        val cleanPath = pathAndQuery.trim().trimStart('/')
+        return if (isActive) {
+            "$gatewayRoot/v1/relay/elevenlabs/$cleanPath"
+        } else {
+            "${directRoot.trim().trimEnd('/')}/$cleanPath"
+        }
+    }
+
     fun capabilitiesUrl(): String = "$gatewayRoot/v1/relay/capabilities"
 
     fun applyAuthIfNeeded(builder: Request.Builder, targetUrl: String): Request.Builder {
         if (isActive && targetUrl.startsWith(gatewayRoot, ignoreCase = true)) {
             builder.header("Authorization", "Bearer $apiKey")
-            if (hfAccessToken.isNotBlank() && targetUrl.contains("/v1/relay/hf", ignoreCase = true)) {
-                applyUpstreamAuth(builder, hfAccessToken)
-            }
-        } else if (hfAccessToken.isNotBlank() &&
-            (targetUrl.contains(".hf.space", ignoreCase = true) ||
-                targetUrl.contains("huggingface.co", ignoreCase = true))
-        ) {
-            builder.header("Authorization", "Bearer $hfAccessToken")
         }
         return builder
     }
 
-    /**
-     * Preserves the Gateway contract: `Authorization` authenticates only with Dadeyar Gateway
-     * and is never forwarded upstream; third-party tokens can be sent via `X-Upstream-Authorization`.
-     */
     fun applyUpstreamAuth(builder: Request.Builder, upstreamBearerToken: String): Request.Builder {
         val clean = upstreamBearerToken.trim()
         if (clean.isNotBlank()) {
@@ -99,9 +71,6 @@ data class GatewayRelayConfig(
     }
 
     companion object {
-        private val HF_SPACE_REGEX = Regex("""^https?://([a-zA-Z0-9-]+)\.hf\.space(?:/(.*))?$""", RegexOption.IGNORE_CASE)
-        private val RELAY_HF_REGEX = Regex("""^https?://[^/]+/v1/relay/hf-space/([a-zA-Z0-9-]+)(?:/.*)?$""", RegexOption.IGNORE_CASE)
-
         private val TRAILING_SUFFIXES = listOf(
             "/v1/chat/completions",
             "/chat/completions",
@@ -138,12 +107,6 @@ data class GatewayRelayConfig(
             return clean
         }
 
-        fun extractOriginalHfSubdomainUrl(maybeRelayedUrl: String): String {
-            val trimmed = maybeRelayedUrl.trim().trimEnd('/')
-            val m = RELAY_HF_REGEX.matchEntire(trimmed)
-            return if (m != null) "https://${m.groupValues[1]}.hf.space" else trimmed
-        }
-
         fun fromSettings(settings: AppSettings): GatewayRelayConfig {
             val rawBase = if (settings.syncMainAiToRelay) {
                 settings.aiCustomBaseUrl.trim().ifBlank { settings.relayBaseUrl.trim() }
@@ -158,8 +121,7 @@ data class GatewayRelayConfig(
             return GatewayRelayConfig(
                 enabled = settings.useGatewayRelay,
                 gatewayRoot = extractGatewayRoot(rawBase),
-                apiKey = key,
-                hfAccessToken = settings.hfAccessToken.trim()
+                apiKey = key
             )
         }
 
@@ -174,15 +136,9 @@ data class GatewayRelayConfig(
                 ?.let { (it / 3600L).toString() }
                 ?: obj?.get("media_ttl_hours")?.jsonPrimitive?.content
                 ?: obj?.get("ttlHours")?.jsonPrimitive?.content
-            val hfTokenConfigured = obj?.get("hf_token_configured")?.jsonPrimitive?.booleanOrNull
 
             return buildString {
-                append("رله بدون فیلترشکن فعال است ✅ ($gatewayRoot)")
-                when (hfTokenConfigured) {
-                    true -> append(" • HF_TOKEN/ZeroGPU فعال ✅")
-                    false -> append(" • HF_TOKEN روی سرور تنظیم نشده ⚠️")
-                    null -> Unit
-                }
+                append("رله امن گیت‌وی فعال است ✅ ($gatewayRoot)")
                 if (!maxMb.isNullOrBlank()) append(" • سقف آپلود: ${maxMb}MB")
                 if (!ttl.isNullOrBlank()) append(" • نگهداری فایل: ${ttl}h")
             }

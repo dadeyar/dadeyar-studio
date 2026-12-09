@@ -57,7 +57,7 @@ import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.engine.LipSyncVoiceReplacer
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.CommercialScenarioEngine
-import com.dadeyar.studio.network.OmniVoiceSpaceService
+import com.dadeyar.studio.network.ElevenLabsService
 import com.dadeyar.studio.network.StudioAiWorkflows
 import com.dadeyar.studio.ui.components.StudioTooltip
 import com.dadeyar.studio.ui.screens.ToolRoute
@@ -80,7 +80,7 @@ fun CommercialStudioScreen(
     products: List<ProductAsset>,
     voiceProfiles: List<SavedVoiceProfile>,
     aiService: AiProviderService,
-    omniVoiceService: OmniVoiceSpaceService,
+    elevenLabsService: ElevenLabsService,
     onProjectUpdated: (StudioProject) -> Unit,
     onCreateDefaultProject: () -> Unit,
     onProductsChanged: (List<ProductAsset>) -> Unit = {},
@@ -110,7 +110,7 @@ fun CommercialStudioScreen(
 
     val scenarioEngine = remember(aiService) { CommercialScenarioEngine(aiService) }
     val workflows = remember(aiService) { StudioAiWorkflows(aiService) }
-    val lipSyncReplacer = remember(omniVoiceService) { LipSyncVoiceReplacer(omniVoiceService = omniVoiceService) }
+    val lipSyncReplacer = remember(elevenLabsService) { LipSyncVoiceReplacer(elevenLabsService = elevenLabsService) }
 
     val selectedChar = characters.firstOrNull { it.id == project.characterId }
     val selectedEnv = environments.firstOrNull { it.id == project.environmentId }

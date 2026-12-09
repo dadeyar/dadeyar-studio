@@ -103,8 +103,9 @@ object TimelineLayoutEngine {
             val voiceLabel = when {
                 hasAudioFile -> "صوت آماده ✅"
                 !hasSpeechText -> "بی‌صدا"
-                project.voiceSource == MotionVoiceSource.OMNIVOICE_FREE_CLONE -> "آماده کلون صدا"
-                project.voiceSource == MotionVoiceSource.GEMINI_TTS -> "نیازمند تولید صوت"
+                project.voiceSource == MotionVoiceSource.ELEVENLABS_CLONE -> "آماده کلون صدا"
+                project.voiceSource == MotionVoiceSource.EDGE_TTS_IRANIAN ||
+                    project.voiceSource == MotionVoiceSource.GEMINI_AUDIO_TTS -> "نیازمند تولید صوت"
                 else -> "ضبط/تولید نشده"
             }
             val subText = sc.captions.firstOrNull { it.isNotBlank() }

@@ -3,18 +3,17 @@ package com.dadeyar.studio
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.BgmStyle
 import com.dadeyar.studio.data.CommercialAdTemplates
+import com.dadeyar.studio.data.KenBurnsStyle
 import com.dadeyar.studio.data.VoiceEffectPreset
 import com.dadeyar.studio.engine.BgmSynthesizer
 import com.dadeyar.studio.engine.TimeSyncAudioEngine
 import com.dadeyar.studio.engine.VoiceEffectsProcessor
 import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.network.AiProviderService
-import com.dadeyar.studio.network.GradioSseParser
-import com.dadeyar.studio.network.HuggingFaceSpaceResolver
 import com.dadeyar.studio.network.MultiSourceVideoGenerator
+import com.dadeyar.studio.network.StudioAiWorkflows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -26,62 +25,18 @@ import kotlin.math.sin
 class V15FixesAndEnginesTests {
 
     @Test
-    fun huggingFaceResolverParsesSpacesWithoutRuntimeStageAndUsesSubdomain() {
-        val sampleHubJson = """
-            [
-              {"id":"openai/whisper","sdk":"gradio","subdomain":"openai-whisper"},
-              {"id":"other/docker","sdk":"docker","subdomain":"other-docker"},
-              {"id":"lightricks/ltx-video-distilled","sdk":"gradio","runtime":{"stage":"RUNNING"},"host":"https://lightricks-ltx-video-distilled.hf.space"},
-              {"id":"sleeping/app","sdk":"gradio","runtime":{"stage":"SLEEPING"},"subdomain":"sleeping-app"}
-            ]
-        """.trimIndent()
-        val urls = HuggingFaceSpaceResolver.parseRunningGradioSpaceUrls(sampleHubJson)
-        assertEquals(
-            listOf(
-                "https://openai-whisper.hf.space",
-                "https://lightricks-ltx-video-distilled.hf.space"
-            ),
-            urls
-        )
-    }
+    fun chunkedSttWindowsSplitLongOrLargeAudioToPreventGatewayTimeouts() {
+        // Short 20s recording fits in 1 chunk
+        val shortWindows = StudioAiWorkflows.computeSttChunkWindows(20f)
+        assertEquals(1, shortWindows.size)
+        assertEquals(0f to 20f, shortWindows[0])
 
-    @Test
-    fun gradioSseParserHandlesMultiElementArraysAndErrorEvents() {
-        // Seed-VC returns [stream_null, final_audio_file]
-        val seedVcSse = """
-            event: complete
-            data: [null, {"url": "https://plachta-seed-vc.hf.space/gradio_api/file=/tmp/final_vc.wav"}]
-        """.trimIndent()
-        val parsedVc = GradioSseParser.parseGradioSse(seedVcSse, "https://plachta-seed-vc.hf.space")
-        assertEquals("https://plachta-seed-vc.hf.space/gradio_api/file=/tmp/final_vc.wav", parsedVc.mediaUrl)
-
-        // Nested video object + path
-        val videoSse = """
-            event: complete
-            data: [{"video": {"path": "/tmp/ltx_out.mp4"}}, 42]
-        """.trimIndent()
-        val parsedVid = GradioSseParser.parseGradioSse(videoSse, "https://lightricks-ltx-video-distilled.hf.space/")
-        assertEquals(
-            "https://lightricks-ltx-video-distilled.hf.space/gradio_api/file=/tmp/ltx_out.mp4",
-            parsedVid.mediaUrl
-        )
-
-        // Whisper text output
-        val whisperSse = """
-            event: complete
-            data: ["سلام دنیا این یک تست فارسی است"]
-        """.trimIndent()
-        val parsedTxt = GradioSseParser.parseGradioSse(whisperSse, "https://openai-whisper.hf.space")
-        assertEquals("سلام دنیا این یک تست فارسی است", parsedTxt.textValue)
-
-        // ZeroGPU quota error translation
-        val errSse = """
-            event: error
-            data: {"message": "You have exceeded your GPU quota (60s requested vs 12s left)."}
-        """.trimIndent()
-        val parsedErr = GradioSseParser.parseGradioSse(errSse, "https://lightricks-ltx-video-distilled.hf.space")
-        assertNotNull(parsedErr.errorMessage)
-        assertTrue(parsedErr.errorMessage!!.contains("سهمیه موقت GPU"))
+        // 130s recording (~>20MB video/audio extract) splits cleanly into <=45s chunks
+        val longWindows = StudioAiWorkflows.computeSttChunkWindows(130f, chunkSec = 45f)
+        assertEquals(3, longWindows.size)
+        assertEquals(0f to 45f, longWindows[0])
+        assertEquals(45f to 90f, longWindows[1])
+        assertEquals(90f to 130f, longWindows[2])
     }
 
     @Test
@@ -155,11 +110,10 @@ class V15FixesAndEnginesTests {
     }
 
     @Test
-    fun appSettingsV15DefaultsEnableFreeWhisperAndFluxAndDetect422() {
-        val defaults = AppSettings()
-        assertEquals("https://openai-whisper.hf.space", defaults.hfWhisperSpaceUrl)
-        assertTrue(defaults.preferFreeHfWhisperStt)
-        assertTrue(defaults.preferFreeHfImageGen)
+    fun kenBurnsSupportsAllSixOfflineCameraMotionsAndDetects422() {
+        assertEquals(6, KenBurnsStyle.entries.size)
+        assertTrue(KenBurnsStyle.DIAGONAL_DRIFT in KenBurnsStyle.entries)
+        assertTrue(KenBurnsStyle.HERO_BREATH in KenBurnsStyle.entries)
 
         assertTrue(
             AiProviderService.isBinaryUnsupportedError(
@@ -167,54 +121,5 @@ class V15FixesAndEnginesTests {
             )
         )
         assertFalse(AiProviderService.isBinaryUnsupportedError("timeout connecting to server"))
-    }
-
-    @Test
-    fun ltxVideoPayloadUsesEmptyStringsNotNullForFilepathsAndSseNullErrorIsHumanReadable() {
-        val textPayload = MultiSourceVideoGenerator.buildLtxVideoPayload(
-            promptEn = "Luxury perfume commercial of عطر جدید",
-            uploadedRefPath = null,
-            width = 512,
-            height = 704
-        )
-        assertTrue(textPayload.contains("\"text-to-video\""))
-        assertTrue(textPayload.contains("\"\", \"\", 704, 512"))
-        assertFalse(textPayload.contains(", null,"))
-        assertFalse(textPayload.contains("عطر"))
-
-        val payload14 = MultiSourceVideoGenerator.buildLtxVideoPayload(
-            promptEn = "Luxury perfume commercial",
-            uploadedRefPath = null,
-            width = 512,
-            height = 704,
-            paramCount = 14
-        )
-        assertTrue(payload14.endsWith("false]}"))
-
-        val imgPayload = MultiSourceVideoGenerator.buildLtxVideoPayload(
-            promptEn = "Perfume splash",
-            uploadedRefPath = "/tmp/gradio/ref.jpg",
-            width = 512,
-            height = 704
-        )
-        assertTrue(imgPayload.contains("\"image-to-video\""))
-        assertTrue(imgPayload.contains("gradio.FileData"))
-        assertTrue(imgPayload.contains("/tmp/gradio/ref.jpg"))
-        assertFalse(imgPayload.contains(", null,"))
-
-        val sseNullErr = GradioSseParser.parseGradioSse(
-            "event: error\ndata: null\n",
-            "https://lightricks-ltx-video-distilled.hf.space"
-        )
-        assertTrue(sseNullErr.errorMessage != null)
-        assertFalse(sseNullErr.errorMessage!!.contains("null", ignoreCase = true))
-
-        val sseJsonNullErr = GradioSseParser.parseGradioSse(
-            "event: error\ndata: {\"error\": null}\n",
-            "https://virwirl-ltx-2-5-pixel-video-upscaler.hf.space"
-        )
-        assertTrue(sseJsonNullErr.errorMessage != null)
-        assertFalse(sseJsonNullErr.errorMessage!!.contains("null", ignoreCase = true))
-        assertFalse(sseJsonNullErr.errorMessage!!.contains("{"))
     }
 }

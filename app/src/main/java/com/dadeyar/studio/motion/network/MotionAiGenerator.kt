@@ -62,7 +62,7 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
             - Pick 4 to 6 diverse templates fitting the topic from: [$allTemplateNames]
             - Pick matching visual theme from: [$allThemeNames] (consider light editorial/pastel/minimal themes for lifestyle, beauty, education, cafe; dark neon/brutalist/crimson for tech, cinema, bold hooks!)
             - Pick transition from: [$allTransitions]
-            - Use fluent conversational Tehrani Persian with natural punctuation.
+            - Write narration strictly in fluent contemporary Iranian Tehrani Persian (NEVER Afghan Dari/Tajik vocabulary), with light clarifying diacritics only (کسره اضافه و رفع ابهام، بدون سکون/تنوین غیرطبیعی) and natural punctuation so edge-tts pronounces every sentence smoothly.
         """.trimIndent()
 
         val res = aiService.generateText(

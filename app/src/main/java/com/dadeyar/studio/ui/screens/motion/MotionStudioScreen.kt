@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -71,6 +72,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -104,6 +106,8 @@ import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.ImageTargetPreset
+import com.dadeyar.studio.engine.OfflineAndroidTtsEngine
+import com.dadeyar.studio.engine.OfflineTtsStatus
 import com.dadeyar.studio.engine.PreviewAudioPlayer
 import com.dadeyar.studio.engine.ProductImageEnhancer
 import com.dadeyar.studio.engine.TimelinePreviewAudioController
@@ -130,9 +134,8 @@ import com.dadeyar.studio.motion.model.SceneMediaOverlay
 import com.dadeyar.studio.motion.network.MotionAiGenerator
 import com.dadeyar.studio.motion.storage.MotionStorage
 import com.dadeyar.studio.network.AiProviderService
+import com.dadeyar.studio.network.ElevenLabsService
 import com.dadeyar.studio.network.GeminiTtsService
-import com.dadeyar.studio.network.OmniVoiceSpaceService
-import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.ui.components.StudioTooltip
 import com.dadeyar.studio.ui.components.StudioTooltipIconButton
 import com.dadeyar.studio.ui.screens.tools.ImageUpscaleReframeDialog
@@ -151,8 +154,7 @@ fun MotionStudioScreen(
     onSelectProject: (MotionProject) -> Unit,
     onProjectsChanged: (List<MotionProject>) -> Unit,
     aiService: AiProviderService,
-    voiceStudioService: VoiceStudioService,
-    omniVoiceService: OmniVoiceSpaceService,
+    elevenLabsService: ElevenLabsService,
     geminiTtsService: GeminiTtsService,
     voiceProfiles: List<SavedVoiceProfile>
 ) {
@@ -413,8 +415,7 @@ fun MotionStudioScreen(
                                 settings = settings,
                                 motionStorage = motionStorage,
                                 geminiTtsService = geminiTtsService,
-                                omniVoiceService = omniVoiceService,
-                                voiceStudioService = voiceStudioService,
+                                elevenLabsService = elevenLabsService,
                                 voiceProfiles = voiceProfiles,
                                 audioPlayer = audioPlayer,
                                 playTimeSec = playTimeSec,
@@ -479,8 +480,7 @@ fun MotionStudioScreen(
                                 motionStorage = motionStorage,
                                 aiGenerator = aiGenerator,
                                 geminiTtsService = geminiTtsService,
-                                omniVoiceService = omniVoiceService,
-                                voiceStudioService = voiceStudioService,
+                                elevenLabsService = elevenLabsService,
                                 voiceProfiles = voiceProfiles,
                                 recorder = recorder,
                                 audioPlayer = audioPlayer,
@@ -550,8 +550,7 @@ fun MotionStudioScreen(
                             settings = settings,
                             motionStorage = motionStorage,
                             geminiTtsService = geminiTtsService,
-                            omniVoiceService = omniVoiceService,
-                            voiceStudioService = voiceStudioService,
+                            elevenLabsService = elevenLabsService,
                             voiceProfiles = voiceProfiles,
                             audioPlayer = audioPlayer,
                             playTimeSec = playTimeSec,
@@ -615,8 +614,7 @@ fun MotionStudioScreen(
                             motionStorage = motionStorage,
                             aiGenerator = aiGenerator,
                             geminiTtsService = geminiTtsService,
-                            omniVoiceService = omniVoiceService,
-                            voiceStudioService = voiceStudioService,
+                            elevenLabsService = elevenLabsService,
                             voiceProfiles = voiceProfiles,
                             recorder = recorder,
                             audioPlayer = audioPlayer,
@@ -804,8 +802,7 @@ private fun MotionEditorColumn(
     motionStorage: MotionStorage,
     aiGenerator: MotionAiGenerator,
     geminiTtsService: GeminiTtsService,
-    omniVoiceService: OmniVoiceSpaceService,
-    voiceStudioService: VoiceStudioService,
+    elevenLabsService: ElevenLabsService,
     voiceProfiles: List<SavedVoiceProfile>,
     recorder: VoiceRecorder,
     audioPlayer: PreviewAudioPlayer,
@@ -862,8 +859,7 @@ private fun MotionEditorColumn(
                     settings = settings,
                     motionStorage = motionStorage,
                     geminiTtsService = geminiTtsService,
-                    omniVoiceService = omniVoiceService,
-                    voiceStudioService = voiceStudioService,
+                    elevenLabsService = elevenLabsService,
                     voiceProfiles = voiceProfiles,
                     recorder = recorder,
                     audioPlayer = audioPlayer,
@@ -1117,8 +1113,7 @@ private fun MotionScenesAndTemplatesTab(
     settings: AppSettings,
     motionStorage: MotionStorage,
     geminiTtsService: GeminiTtsService,
-    omniVoiceService: OmniVoiceSpaceService,
-    voiceStudioService: VoiceStudioService,
+    elevenLabsService: ElevenLabsService,
     voiceProfiles: List<SavedVoiceProfile>,
     recorder: VoiceRecorder,
     audioPlayer: PreviewAudioPlayer,
@@ -1330,26 +1325,75 @@ private fun MotionScenesAndTemplatesTab(
             }
         }
 
-        if (project.voiceSource == MotionVoiceSource.OMNIVOICE_FREE_CLONE && voiceProfiles.isNotEmpty()) {
-            Text("انتخاب صدای کلون‌شده از مخزن:", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                voiceProfiles.forEach { vp ->
-                    FilterChip(
-                        selected = selectedCloneProfileId == vp.id,
-                        onClick = { onUpdateProject(project.copy(selectedVoiceProfileId = vp.id)) },
-                        label = { Text(vp.name) }
+        var offlinePackStatus by remember { mutableStateOf<OfflineTtsStatus?>(null) }
+        var showMissingOfflinePrompt by remember { mutableStateOf(false) }
+        LaunchedEffect(project.voiceSource) {
+            if (project.voiceSource == MotionVoiceSource.OFFLINE_ANDROID_TTS) {
+                offlinePackStatus = OfflineAndroidTtsEngine.probePersianAvailability(context)
+            } else {
+                showMissingOfflinePrompt = false
+            }
+        }
+
+        if (project.voiceSource == MotionVoiceSource.ELEVENLABS_CLONE) {
+            if (voiceProfiles.isNotEmpty()) {
+                Text("انتخاب صدای کلون‌شده از خزانه (ElevenLabs):", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    voiceProfiles.forEach { vp ->
+                        FilterChip(
+                            selected = selectedCloneProfileId == vp.id,
+                            onClick = { onUpdateProject(project.copy(selectedVoiceProfileId = vp.id)) },
+                            label = { Text(vp.name) }
+                        )
+                    }
+                }
+            }
+            if (!ElevenLabsService.isConfigured(settings)) {
+                Text(
+                    "کلید ElevenLabs ثبت نشده؛ هنگام ساخت، خودکار با گوینده ایرانی (edge-tts) تولید می‌شود.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+        }
+
+        if (project.voiceSource == MotionVoiceSource.OFFLINE_ANDROID_TTS &&
+            (showMissingOfflinePrompt || (offlinePackStatus != null && offlinePackStatus != OfflineTtsStatus.READY))
+        ) {
+            androidx.compose.material3.Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "بسته زبان فارسی گوینده آفلاین روی دستگاه نصب نیست.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error
                     )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { OfflineAndroidTtsEngine.openAndroidTtsSettings(context) }) {
+                            Text("باز کردن تنظیمات TTS اندروید")
+                        }
+                        Button(onClick = {
+                            showMissingOfflinePrompt = false
+                            onUpdateProject(project.copy(voiceSource = MotionVoiceSource.EDGE_TTS_IRANIAN))
+                        }) {
+                            Text("سوییچ به edge-tts ایرانی", color = Color.Black)
+                        }
+                    }
                 }
             }
         }
 
         if (project.voiceSource in listOf(
-                MotionVoiceSource.GEMINI_TTS,
-                MotionVoiceSource.OMNIVOICE_FREE_CLONE,
+                MotionVoiceSource.EDGE_TTS_IRANIAN,
+                MotionVoiceSource.GEMINI_AUDIO_TTS,
+                MotionVoiceSource.ELEVENLABS_CLONE,
                 MotionVoiceSource.OFFLINE_ANDROID_TTS
             )
         ) {
-            Text("گوینده فارسی (آنلاین / پشتیبان):", style = MaterialTheme.typography.labelLarge)
+            Text("گوینده فارسی ایرانی (دلارا / فرید / Gemini Audio):", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 GeminiVoice.entries.forEach { gv ->
                     FilterChip(
@@ -1404,12 +1448,12 @@ private fun MotionScenesAndTemplatesTab(
                                 settings = settings,
                                 voiceProfiles = voiceProfiles,
                                 geminiTtsService = geminiTtsService,
-                                omniVoiceService = omniVoiceService,
-                                voiceStudioService = voiceStudioService,
+                                elevenLabsService = elevenLabsService,
                                 selectedProfileIdOverride = selectedCloneProfileId
                             )
                             synthesizingVoice = false
                             result.onSuccess { vRes ->
+                                showMissingOfflinePrompt = false
                                 val list = project.scenes.toMutableList()
                                 list[safeIdx] = scene.copy(
                                     audioFileName = sceneWav.name,
@@ -1419,6 +1463,9 @@ private fun MotionScenesAndTemplatesTab(
                                 onAudioUpdated()
                                 onShowMessage(vRes.statusMessageFa)
                             }.onFailure { err ->
+                                if (OfflineAndroidTtsEngine.isMissingPersianPackError(err)) {
+                                    showMissingOfflinePrompt = true
+                                }
                                 onShowMessage(err.localizedMessage ?: "خطا در تولید صدا")
                             }
                         }
@@ -1446,8 +1493,8 @@ private fun MotionScenesAndTemplatesTab(
                                 val sc = list[i]
                                 if (sc.narrationText.isBlank()) continue
                                 val outF = motionStorage.sceneAudioFile(project.id, sc.id)
-                                val effProj = if (usedFallbackAny && project.voiceSource != MotionVoiceSource.GEMINI_TTS) {
-                                    project.copy(voiceSource = MotionVoiceSource.GEMINI_TTS)
+                                val effProj = if (usedFallbackAny && project.voiceSource != MotionVoiceSource.EDGE_TTS_IRANIAN) {
+                                    project.copy(voiceSource = MotionVoiceSource.EDGE_TTS_IRANIAN)
                                 } else {
                                     project
                                 }
@@ -1459,8 +1506,7 @@ private fun MotionScenesAndTemplatesTab(
                                     settings = settings,
                                     voiceProfiles = voiceProfiles,
                                     geminiTtsService = geminiTtsService,
-                                    omniVoiceService = omniVoiceService,
-                                    voiceStudioService = voiceStudioService,
+                                    elevenLabsService = elevenLabsService,
                                     selectedProfileIdOverride = selectedCloneProfileId
                                 )
                                 if (r.isSuccess) {
@@ -1471,8 +1517,12 @@ private fun MotionScenesAndTemplatesTab(
                                         durationSec = (vr.durationSec + 0.4f).coerceIn(3f, 20f)
                                     )
                                     okCount++
-                                } else if (firstErr == null) {
-                                    firstErr = r.exceptionOrNull()?.localizedMessage
+                                } else {
+                                    val e = r.exceptionOrNull()
+                                    if (OfflineAndroidTtsEngine.isMissingPersianPackError(e)) {
+                                        showMissingOfflinePrompt = true
+                                    }
+                                    if (firstErr == null) firstErr = e?.localizedMessage
                                 }
                             }
                             synthesizingAll = false

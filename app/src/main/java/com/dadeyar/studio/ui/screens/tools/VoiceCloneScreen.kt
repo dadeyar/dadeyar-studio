@@ -58,10 +58,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import com.dadeyar.studio.data.AppSettings
+import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
+import com.dadeyar.studio.data.VoiceConfig
 import com.dadeyar.studio.data.VoiceEffectPreset
 import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.PreviewAudioPlayer
@@ -70,17 +75,15 @@ import com.dadeyar.studio.engine.VideoAudioMuxer
 import com.dadeyar.studio.engine.VoiceEffectsProcessor
 import com.dadeyar.studio.engine.VoiceRecorder
 import com.dadeyar.studio.engine.WavUtils
-import com.dadeyar.studio.network.OmniVoiceSpaceService
-import com.dadeyar.studio.network.SeedVcService
+import com.dadeyar.studio.network.ElevenLabsService
+import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.StudioAiWorkflows
-import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.ui.components.HelpInfoButton
 import com.dadeyar.studio.ui.components.HelpTopic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -90,9 +93,8 @@ fun VoiceCloneScreen(
     projects: List<StudioProject>,
     voiceProfiles: List<SavedVoiceProfile> = emptyList(),
     workflows: StudioAiWorkflows,
-    omniVoiceService: OmniVoiceSpaceService,
-    voiceStudioService: VoiceStudioService,
-    seedVcService: SeedVcService = remember { SeedVcService() },
+    elevenLabsService: ElevenLabsService,
+    geminiTtsService: GeminiTtsService,
     onProjectsChanged: (List<StudioProject>) -> Unit,
     onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit = {},
     onBack: () -> Unit
@@ -121,21 +123,15 @@ fun VoiceCloneScreen(
     var inputTab by remember { mutableIntStateOf(0) } // 0 = Text-to-Clone, 1 = Voice-to-Voice
     var targetText by remember { mutableStateOf("") }
     var speed by remember { mutableFloatStateOf(1.0f) }
-    var useLocalServer by remember { mutableStateOf(false) }
+    var selectedGeminiVoice by remember { mutableStateOf(GeminiVoice.DESPINA) }
 
     var v2vSourceWav by remember { mutableStateOf<File?>(null) }
     var v2vDurationSec by remember { mutableFloatStateOf(0f) }
-    var v2vLabel by remember { mutableStateOf("فایل صدای جدید را ضبط یا انتخاب کنید تا با صدای کلون‌شده بازتولید یا به متن تبدیل شود.") }
-    var v2vSubMode by remember { mutableIntStateOf(0) } // 0 = Direct Seed-VC (Singing/Voice), 1 = STT -> OmniVoice
-    var vcSingingMode by remember { mutableStateOf(true) }
-    var vcAutoF0 by remember { mutableStateOf(true) }
-    var vcPitchShift by remember { mutableIntStateOf(0) }
+    var v2vLabel by remember { mutableStateOf("فایل صدای جدید را ضبط یا انتخاب کنید تا با ElevenLabs تبدیل یا به متن ایرانی تبدیل شود.") }
+    var v2vSubMode by remember { mutableIntStateOf(0) } // 0 = Direct ElevenLabs STS, 1 = STT -> TTS/Clone
     var vcUseSubRange by remember { mutableStateOf(true) }
     var vcStartSec by remember { mutableFloatStateOf(0f) }
     var vcEndSec by remember { mutableFloatStateOf(25f) }
-    var vcUseColab by remember(settings.colabVideoServerUrl) {
-        mutableStateOf(settings.colabVideoServerUrl.isNotBlank())
-    }
 
     var isBusy by remember { mutableStateOf(false) }
     var busyProgress by remember { mutableFloatStateOf(0f) }
@@ -241,9 +237,15 @@ fun VoiceCloneScreen(
         }
     }
 
+    val hasElevenLabsKey = ElevenLabsService.isConfigured(settings)
+
     ToolStudioScaffold(
-        title = "استودیوی کلون صدا (Voice Clone)",
-        subtitle = "اجرا روی تبلت با موتور HuggingFace OmniVoice (${settings.omniVoiceSpaceUrl})",
+        title = "استودیوی کلون صدا و خزانه گویندگان",
+        subtitle = if (hasElevenLabsKey) {
+            "ElevenLabs تجاری فعال ✅ + پشتیبان گوینده ایرانی (edge-tts)"
+        } else {
+            "خزانه صدا آماده است • کلید ElevenLabs در تنظیمات (بخش ۲) یا گوینده ایرانی edge-tts"
+        },
         snackbarHostState = snackbar,
         onBack = onBack
     ) {
@@ -501,44 +503,35 @@ fun VoiceCloneScreen(
                     FilterChip(
                         selected = v2vSubMode == 0,
                         onClick = { v2vSubMode = 0 },
-                        label = { Text("تبدیل مستقیم صدا / ترانه (Seed-VC)") }
+                        label = { Text("تبدیل مستقیم صدا به صدا (ElevenLabs STS)") }
                     )
                     FilterChip(
                         selected = v2vSubMode == 1,
                         onClick = { v2vSubMode = 1 },
-                        label = { Text("تبدیل صدا به متن + بازخوانی (STT → OmniVoice)") }
+                        label = { Text("استخراج متن + بازخوانی ایرانی (STT → TTS/Clone)") }
                     )
                 }
 
                 if (v2vSubMode == 0) {
                     Text(
-                        "حفظ کامل ملودی آواز، لحن، زبان اصلی ترانه (کردی/فارسی/انگلیسی) و ریتم بدون نیاز به تبدیل به متن:",
+                        "تبدیل مستقیم لحن و گفتار ورودی به صدای مرجع با API تجاری ElevenLabs (مدل چندزبانه STS).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("حالت ترانه / حفظ ملودی آواز (F0)", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = vcSingingMode, onCheckedChange = { vcSingingMode = it })
+
+                    if (!hasElevenLabsKey) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                "برای تبدیل مستقیم صدا به صدای کلون‌شده، کلید ElevenLabs را در بخش ۲ تنظیمات وارد کنید (یا از تب «استخراج متن + بازخوانی ایرانی» با edge-tts رایگان استفاده کنید).",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("تطبیق خودکار گام صدا با صدای مرجع", style = MaterialTheme.typography.bodyMedium)
-                        Switch(checked = vcAutoF0, onCheckedChange = { vcAutoF0 = it })
-                    }
-                    Text("تغییر زیر و بمی (Pitch Shift): ${if (vcPitchShift > 0) "+$vcPitchShift" else "$vcPitchShift"} نیم‌پرده", style = MaterialTheme.typography.bodySmall)
-                    Slider(
-                        value = vcPitchShift.toFloat(),
-                        onValueChange = { vcPitchShift = it.roundToInt().coerceIn(-12, 12) },
-                        valueRange = -12f..12f,
-                        steps = 23
-                    )
 
                     if (v2vDurationSec > 25f) {
                         Row(
@@ -551,7 +544,7 @@ fun VoiceCloneScreen(
                         }
                         if (vcUseSubRange) {
                             Text(
-                                "برای ترانه‌های طولانی، انتخاب یک بازه ۱۰ تا ۳۰ ثانیه‌ای (مثلاً بخش خوانندگی اصلی) سریع‌تر است و سهمیه رایگان کمتری مصرف می‌کند؛ خاموش کردن این گزینه کل فایل را تکه‌تکه تبدیل می‌کند.",
+                                "برای فایل‌های طولانی، برش ۱۰ تا ۳۰ ثانیه‌ای مصرف اعتبار را کمتر و خروجی را سریع‌تر می‌کند.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -577,53 +570,67 @@ fun VoiceCloneScreen(
                         }
                     }
 
-                    if (settings.colabVideoServerUrl.isNotBlank()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("اجرا روی سرور GPU Colab/Kaggle (بدون محدودیت ZeroGPU)", style = MaterialTheme.typography.bodyMedium)
-                            Switch(checked = vcUseColab, onCheckedChange = { vcUseColab = it })
-                        }
-                    }
-
                     Button(
-                        enabled = refWavFile != null && v2vSourceWav != null && !isBusy && recordingTarget == null,
+                        enabled = refWavFile != null && v2vSourceWav != null && hasElevenLabsKey && !isBusy && recordingTarget == null,
                         onClick = {
                             val ref = refWavFile ?: return@Button
                             val src = v2vSourceWav ?: return@Button
                             scope.launch {
                                 isBusy = true
-                                busyProgress = 0.05f
-                                statusText = "در حال آماده‌سازی تبدیل مستقیم صدا/ترانه..."
-                                val out = File(storage.mediaDir("voice_clone"), "cloned_vc_${System.currentTimeMillis()}.wav")
-                                val res = seedVcService.convertVoiceLongAudio(
-                                    preferredSpaceUrl = settings.seedVcSpaceUrl,
-                                    sourceSpeechWav = src,
-                                    targetVoiceSampleWav = ref,
-                                    outWavFile = out,
-                                    relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings),
-                                    singingMode = vcSingingMode,
-                                    autoF0Adjust = vcAutoF0,
-                                    pitchShift = vcPitchShift,
-                                    startSec = if (vcUseSubRange && v2vDurationSec > 25f) vcStartSec else 0f,
-                                    endSec = if (vcUseSubRange && v2vDurationSec > 25f) vcEndSec else -1f,
-                                    colabServerUrl = if (vcUseColab) settings.colabVideoServerUrl else "",
-                                    colabUseRelay = settings.colabUseGatewayRelay,
-                                    onProgress = { ratio, msg ->
-                                        busyProgress = ratio
-                                        statusText = msg
+                                busyProgress = 0.1f
+                                statusText = "آماده‌سازی نمونه مرجع در ElevenLabs..."
+                                val workDir = storage.mediaDir("voice_clone")
+                                var tempSlice: File? = null
+                                try {
+                                    val srcToSend = if (vcUseSubRange && v2vDurationSec > 25f && (vcEndSec - vcStartSec) >= 1f) {
+                                        val cut = File(workDir, "sts_slice_${System.currentTimeMillis()}.wav")
+                                        val trimRes = withContext(Dispatchers.IO) {
+                                            VideoAnalyzer.trimWavFile(src, cut, startSec = vcStartSec, durationSec = vcEndSec - vcStartSec)
+                                        }
+                                        if (trimRes.isSuccess) {
+                                            tempSlice = cut
+                                            cut
+                                        } else src
+                                    } else src
+
+                                    val loadedProfile = voiceProfiles.firstOrNull { it.id == selectedVaultProfileId }
+                                    var elVoiceId = loadedProfile?.elevenLabsVoiceId.orEmpty().trim()
+                                    if (elVoiceId.isBlank()) {
+                                        val createRes = elevenLabsService.createInstantVoiceClone(
+                                            settings = settings,
+                                            voiceName = loadedProfile?.name ?: "DadeyarClone_${System.currentTimeMillis() % 1000}",
+                                            sampleFiles = listOf(ref)
+                                        )
+                                        elVoiceId = createRes.getOrElse { err ->
+                                            throw err
+                                        }
+                                        if (loadedProfile != null) {
+                                            val updated = storage.upsertVoiceProfile(loadedProfile.copy(elevenLabsVoiceId = elVoiceId))
+                                            onVoiceProfilesChanged(updated)
+                                        }
                                     }
-                                )
-                                isBusy = false
-                                busyProgress = 0f
-                                statusText = null
-                                res.onSuccess { vcRes ->
-                                    clonedWavFile = out
-                                    snackbar.showSnackbar("تبدیل مستقیم صدا آماده شد ✅ (${"%.1f".format(vcRes.durationSec)} ثانیه)")
-                                }.onFailure { err ->
-                                    snackbar.showSnackbar(err.localizedMessage ?: "خطا در تبدیل مستقیم صدا")
+                                    busyProgress = 0.55f
+                                    statusText = "تبدیل مستقیم صدا به صدا روی ElevenLabs..."
+                                    val out = File(workDir, "cloned_sts_${System.currentTimeMillis()}.wav")
+                                    val stsRes = elevenLabsService.convertSpeechToSpeech(
+                                        settings = settings,
+                                        voiceId = elVoiceId,
+                                        sourceWavFile = srcToSend,
+                                        outWavFile = out
+                                    )
+                                    stsRes.onSuccess { dur ->
+                                        clonedWavFile = out
+                                        snackbar.showSnackbar("تبدیل مستقیم صدا با ElevenLabs آماده شد ✅ (${"%.1f".format(dur)} ثانیه)")
+                                    }.onFailure { err ->
+                                        snackbar.showSnackbar(err.localizedMessage ?: "خطا در تبدیل مستقیم صدا")
+                                    }
+                                } catch (e: Throwable) {
+                                    snackbar.showSnackbar(e.localizedMessage ?: "خطا در ارتباط با ElevenLabs")
+                                } finally {
+                                    tempSlice?.delete()
+                                    isBusy = false
+                                    busyProgress = 0f
+                                    statusText = null
                                 }
                             }
                         },
@@ -636,7 +643,7 @@ fun VoiceCloneScreen(
                             Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = Color.Black)
                             Spacer(Modifier.width(6.dp))
                         }
-                        Text("تبدیل مستقیم صدا / ترانه با صدای مرجع", color = Color.Black)
+                        Text("تبدیل مستقیم صدا به صدا (ElevenLabs)", color = Color.Black)
                     }
 
                     if (statusText != null) {
@@ -699,45 +706,74 @@ fun VoiceCloneScreen(
                 Text("سرعت گفتار: ${"%.2f".format(speed)}x", style = MaterialTheme.typography.bodyMedium)
                 Slider(value = speed, onValueChange = { speed = it }, valueRange = 0.80f..1.25f)
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("استفاده از سرور محلی VoiceStudio به‌جای HuggingFace", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = useLocalServer, onCheckedChange = { useLocalServer = it })
+                if (!hasElevenLabsKey) {
+                    Text(
+                        "کلید ElevenLabs در تنظیمات (بخش ۲) خالی است — می‌توانید متن بالا را همین الان با گوینده ایرانی بخوانید:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GeminiVoice.entries.forEach { gv ->
+                            FilterChip(
+                                selected = selectedGeminiVoice == gv,
+                                onClick = { selectedGeminiVoice = gv },
+                                label = { Text(gv.titleFa) }
+                            )
+                        }
+                    }
                 }
 
                 Button(
-                    enabled = refWavFile != null && targetText.isNotBlank() && !isBusy && recordingTarget == null,
+                    enabled = (if (hasElevenLabsKey) refWavFile != null else true) && targetText.isNotBlank() && !isBusy && recordingTarget == null,
                     onClick = {
-                        val ref = refWavFile ?: return@Button
                         scope.launch {
                             isBusy = true
-                            statusText = when {
-                                useLocalServer -> "ارسال به سرور محلی VoiceStudio..."
-                                settings.colabVideoServerUrl.isNotBlank() -> "در حال کلون صدا روی سرور GPU Colab/Kaggle..."
-                                else -> "در حال کلون صدا روی HuggingFace OmniVoice..."
-                            }
                             val out = File(storage.mediaDir("voice_clone"), "cloned_${System.currentTimeMillis()}.wav")
-                            val res = if (useLocalServer) {
-                                val up = voiceStudioService.uploadVoice(settings.voiceStudioUrl, settings.voiceStudioApiKey, "DadeyarClone", ref)
-                                if (up.isSuccess) {
-                                    voiceStudioService.synthesize(settings.voiceStudioUrl, settings.voiceStudioApiKey, up.getOrThrow().id, targetText, speed, out)
+                            val res = if (hasElevenLabsKey && refWavFile != null) {
+                                statusText = "ارسال به کلون تجاری ElevenLabs..."
+                                val loadedProfile = voiceProfiles.firstOrNull { it.id == selectedVaultProfileId }
+                                var elVoiceId = loadedProfile?.elevenLabsVoiceId.orEmpty().trim()
+                                val voiceReadyRes = if (elVoiceId.isBlank()) {
+                                    elevenLabsService.createInstantVoiceClone(
+                                        settings = settings,
+                                        voiceName = loadedProfile?.name ?: "DadeyarClone_${System.currentTimeMillis() % 1000}",
+                                        sampleFiles = listOf(refWavFile!!)
+                                    ).onSuccess { newId ->
+                                        elVoiceId = newId
+                                        if (loadedProfile != null) {
+                                            val updated = storage.upsertVoiceProfile(loadedProfile.copy(elevenLabsVoiceId = newId))
+                                            onVoiceProfilesChanged(updated)
+                                        }
+                                    }
                                 } else {
-                                    Result.failure(up.exceptionOrNull() ?: RuntimeException("خطای سرور محلی"))
+                                    Result.success(elVoiceId)
+                                }
+                                if (voiceReadyRes.isSuccess) {
+                                    elevenLabsService.synthesizeTextToSpeech(
+                                        settings = settings,
+                                        voiceId = elVoiceId,
+                                        text = targetText,
+                                        speed = speed,
+                                        outWavFile = out
+                                    )
+                                } else if (GeminiTtsService.canUseOnlineTts(settings)) {
+                                    statusText = "کلون ElevenLabs در دسترس نبود؛ تولید با گوینده ایرانی..."
+                                    geminiTtsService.synthesizeSpeech(
+                                        settings = settings,
+                                        text = targetText,
+                                        voiceConfig = VoiceConfig(geminiVoice = selectedGeminiVoice),
+                                        outWavFile = out
+                                    )
+                                } else {
+                                    Result.failure(voiceReadyRes.exceptionOrNull() ?: IllegalStateException("خطا در کلون ElevenLabs"))
                                 }
                             } else {
-                                omniVoiceService.cloneAndSynthesize(
-                                    spaceBaseUrl = settings.omniVoiceSpaceUrl,
-                                    targetText = targetText,
-                                    refAudioFile = ref,
-                                    refText = refTranscript,
-                                    speed = speed,
-                                    outWavFile = out,
-                                    relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings),
-                                    colabServerUrl = settings.colabVideoServerUrl,
-                                    colabUseRelay = settings.colabUseGatewayRelay
+                                statusText = "تولید صوت با گوینده ایرانی (edge-tts / Gemini Audio)..."
+                                geminiTtsService.synthesizeSpeech(
+                                    settings = settings,
+                                    text = targetText,
+                                    voiceConfig = VoiceConfig(geminiVoice = selectedGeminiVoice),
+                                    outWavFile = out
                                 )
                             }
                             isBusy = false

@@ -197,7 +197,7 @@ fun CommercialShotInspector(
                 }
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StudioTooltip("ساخت ویدئوی این شات با ۴ موتور (آفلاین از عکس، قالب موشن، HuggingFace، Colab یا Video API)") {
+                    StudioTooltip("ساخت ویدئوی این شات با ۳ موتور (آفلاین از عکس Ken Burns، قالب موشن، یا Video API تجاری)") {
                         Button(onClick = { onOpenShotGenerator(settings.defaultVideoGenSource) }) {
                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -558,7 +558,7 @@ fun CommercialShotInspector(
 
                     if (clipExists) {
                         val activeProfile = voiceProfiles.firstOrNull { it.id == selectedProfileId } ?: voiceProfiles.first()
-                        StudioTooltip("تبدیل صدای کلیپ با حفظ لب‌خوانی (Seed-VC) یا تولید صدای گوینده جداگانه (OmniVoice)") {
+                        StudioTooltip("تبدیل صدای کلیپ یا تولید گویندگی با ElevenLabs (یا پشتیبانی خودکار گوینده ایرانی)") {
                             Button(
                                 enabled = !replacingVoice,
                                 onClick = {
@@ -570,7 +570,8 @@ fun CommercialShotInspector(
                                             flowClipFile = File(selectedScene.renderedClipPath),
                                             dialogueTextDiacritized = selectedScene.dialogueFaDiacritized,
                                             targetVoiceSampleWav = File(activeProfile.refAudioPath),
-                                            targetVoiceRefText = activeProfile.refText,
+                                            targetVoiceName = activeProfile.name,
+                                            targetElevenLabsVoiceId = activeProfile.elevenLabsVoiceId,
                                             workDir = storage.mediaDir("lip_sync_work"),
                                             outWavFile = outWav,
                                             useSeparateVoiceover = (selectedScene.audioChoice == SceneAudioChoice.CUSTOM_VOICEOVER)
@@ -590,11 +591,7 @@ fun CommercialShotInspector(
                                             )
                                             onUpdate(project.copy(scenes = list))
                                             onVoiceUpdated()
-                                            var nextSettings = settings
-                                            r.discoveredSeedVcUrl?.let { nextSettings = nextSettings.copy(seedVcSpaceUrl = it) }
-                                            r.discoveredOmniVoiceUrl?.let { nextSettings = nextSettings.copy(omniVoiceSpaceUrl = it) }
-                                            if (nextSettings != settings) onSettingsAutoUpdated(nextSettings)
-                                            onShowMessage("صدای شات ${selSceneIdx + 1} جایگزین شد ✅")
+                                            onShowMessage("صدای شات ${selSceneIdx + 1} جایگزین شد ✅ (${r.methodLabelFa})")
                                         }.onFailure { err ->
                                             onShowMessage(err.localizedMessage ?: "خطا در جایگزینی صدا")
                                         }

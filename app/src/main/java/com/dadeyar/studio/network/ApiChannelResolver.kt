@@ -1,7 +1,6 @@
 package com.dadeyar.studio.network
 
 import com.dadeyar.studio.data.AppSettings
-import com.dadeyar.studio.data.VideoGenSource
 
 data class ResolvedApiChannel(
     val baseUrl: String,
@@ -11,17 +10,18 @@ data class ResolvedApiChannel(
 )
 
 /**
- * Implements "Main Key + Optional 4-Channel Separation (Smart Inheritance)".
- * Beginners enter just one Gateway/AI key, while power users can override Video, Image,
- * or Audio APIs independently — or fill all free zero-key HuggingFace defaults with 1 tap.
+ * Implements independent API channel resolution with clean smart inheritance:
+ * 1) Video Generation (`/v1/videos/generations`)
+ * 2) Image Generation (`/v1/images/generations`)
+ * 3) Audio STT (`/v1/audio/transcriptions`)
+ * 4) Edge-TTS Iranian Voice Engine (`/v1/audio/speech` — Microsoft Neural Delara/Farid)
+ * 5) Google Gemini Native Audio TTS (`responseModalities: ["AUDIO"]`)
+ * 6) ElevenLabs Commercial Voice Clone & Speech-to-Speech (Future / Key-based)
  */
 object ApiChannelResolver {
 
-    const val DEFAULT_OMNIVOICE_SPACE = "https://k2-fsa-omnivoice.hf.space"
-    const val DEFAULT_SEEDVC_SPACE = "https://plachta-seed-vc.hf.space"
-    const val DEFAULT_HF_VIDEO_SPACE = "https://lightricks-ltx-video-distilled.hf.space"
-    const val DEFAULT_HF_IMAGE_SPACE = "https://black-forest-labs-flux-1-schnell.hf.space"
-    const val DEFAULT_HF_WHISPER_SPACE = "https://openai-whisper.hf.space"
+    const val DEFAULT_GATEWAY_ROOT = "https://api.dadeyarsolutions.ir/v1"
+    const val DEFAULT_ELEVENLABS_BASE = "https://api.elevenlabs.io/v1"
 
     fun resolveVideoChannel(settings: AppSettings): ResolvedApiChannel {
         return if (settings.useSeparateVideoApi) {
@@ -77,23 +77,51 @@ object ApiChannelResolver {
         }
     }
 
-    /**
-     * Populates all 5 free zero-key HuggingFace spaces and flips free preferences ON,
-     * while preserving the user's own LLM/Gateway key and URL untouched.
-     */
-    fun applyFreeDefaultsPreset(current: AppSettings): AppSettings {
-        return current.copy(
-            omniVoiceSpaceUrl = DEFAULT_OMNIVOICE_SPACE,
-            seedVcSpaceUrl = DEFAULT_SEEDVC_SPACE,
-            hfVideoSpaceUrl = DEFAULT_HF_VIDEO_SPACE,
-            hfImageSpaceUrl = DEFAULT_HF_IMAGE_SPACE,
-            hfWhisperSpaceUrl = DEFAULT_HF_WHISPER_SPACE,
-            preferFreeHfImageGen = true,
-            preferFreeHfWhisperStt = true,
-            defaultVideoGenSource = VideoGenSource.HF_FREE_VIDEO_SPACE,
-            useSeparateVideoApi = false,
-            useSeparateImageApi = false,
-            useSeparateAudioApi = false
+    fun resolveEdgeTtsChannel(settings: AppSettings): ResolvedApiChannel {
+        val audioFallback = resolveAudioChannel(settings)
+        val explicitBase = settings.edgeTtsBaseUrl.trim()
+        val explicitKey = settings.edgeTtsApiKey.trim()
+        val explicitModel = settings.edgeTtsModelName.trim().ifBlank { "edge-tts" }
+        val base = explicitBase
+            .ifBlank { audioFallback.baseUrl }
+            .ifBlank { settings.aiCustomBaseUrl.trim() }
+            .ifBlank { DEFAULT_GATEWAY_ROOT }
+        val key = explicitKey
+            .ifBlank { audioFallback.apiKey }
+            .ifBlank { settings.aiApiKey.trim() }
+        return ResolvedApiChannel(
+            baseUrl = base,
+            apiKey = key,
+            model = explicitModel,
+            isSeparate = explicitBase.isNotBlank() || explicitKey.isNotBlank() || audioFallback.isSeparate
+        )
+    }
+
+    fun resolveGeminiAudioChannel(settings: AppSettings): ResolvedApiChannel {
+        val explicitBase = settings.geminiTtsBaseUrl.trim()
+        val explicitKey = settings.geminiTtsApiKey.trim()
+        val explicitModel = settings.geminiTtsModelName.trim()
+            .ifBlank { settings.aiTtsModelName.trim() }
+            .ifBlank { "gemini-2.5-flash-preview-tts" }
+        val base = explicitBase.ifBlank { settings.aiCustomBaseUrl.trim() }
+        val key = explicitKey.ifBlank { settings.aiApiKey.trim() }
+        return ResolvedApiChannel(
+            baseUrl = base,
+            apiKey = key,
+            model = explicitModel,
+            isSeparate = explicitBase.isNotBlank() || explicitKey.isNotBlank()
+        )
+    }
+
+    fun resolveElevenLabsChannel(settings: AppSettings): ResolvedApiChannel {
+        val cleanBase = settings.elevenLabsBaseUrl.trim().ifBlank { DEFAULT_ELEVENLABS_BASE }
+        val cleanKey = settings.elevenLabsApiKey.trim()
+        val cleanModel = settings.elevenLabsModelId.trim().ifBlank { "eleven_multilingual_v2" }
+        return ResolvedApiChannel(
+            baseUrl = cleanBase,
+            apiKey = cleanKey,
+            model = cleanModel,
+            isSeparate = true
         )
     }
 }

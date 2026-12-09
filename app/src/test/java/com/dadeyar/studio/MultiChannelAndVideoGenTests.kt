@@ -67,27 +67,32 @@ class MultiChannelAndVideoGenTests {
     }
 
     @Test
-    fun applyFreeDefaultsPresetSetsAllZeroKeyHfSpacesWithoutErasingUserKey() {
-        val initial = AppSettings(
-            aiCustomBaseUrl = "https://my-private-gateway.ir/v1",
-            aiApiKey = "sk-user-secret-key",
-            useSeparateVideoApi = true
+    fun separatedEdgeAndGeminiAudioChannelsResolveIndependently() {
+        val base = AppSettings(
+            aiCustomBaseUrl = "https://api.dadeyar.ir/v1",
+            aiApiKey = "sk-main-123",
+            edgeTtsBaseUrl = "https://edge.custom.ir/v1",
+            edgeTtsApiKey = "sk-edge-111",
+            edgeTtsModelName = "edge-tts",
+            geminiTtsBaseUrl = "https://gemini.custom.ir/v1",
+            geminiTtsApiKey = "sk-gem-222",
+            geminiTtsModelName = "gemini-3.8-flash-tts"
         )
-        val updated = ApiChannelResolver.applyFreeDefaultsPreset(initial)
+        val edge = ApiChannelResolver.resolveEdgeTtsChannel(base)
+        assertEquals("https://edge.custom.ir/v1", edge.baseUrl)
+        assertEquals("sk-edge-111", edge.apiKey)
+        assertEquals("edge-tts", edge.model)
 
-        // Preserves main key and gateway URL
-        assertEquals("https://my-private-gateway.ir/v1", updated.aiCustomBaseUrl)
-        assertEquals("sk-user-secret-key", updated.aiApiKey)
+        val gem = ApiChannelResolver.resolveGeminiAudioChannel(base)
+        assertEquals("https://gemini.custom.ir/v1", gem.baseUrl)
+        assertEquals("sk-gem-222", gem.apiKey)
+        assertEquals("gemini-3.8-flash-tts", gem.model)
 
-        // Populates all 5 free HF Space URLs and flips preferences
-        assertEquals(ApiChannelResolver.DEFAULT_OMNIVOICE_SPACE, updated.omniVoiceSpaceUrl)
-        assertEquals(ApiChannelResolver.DEFAULT_SEEDVC_SPACE, updated.seedVcSpaceUrl)
-        assertEquals(ApiChannelResolver.DEFAULT_HF_VIDEO_SPACE, updated.hfVideoSpaceUrl)
-        assertEquals(ApiChannelResolver.DEFAULT_HF_IMAGE_SPACE, updated.hfImageSpaceUrl)
-        assertEquals(ApiChannelResolver.DEFAULT_HF_WHISPER_SPACE, updated.hfWhisperSpaceUrl)
-        assertTrue(updated.preferFreeHfImageGen)
-        assertTrue(updated.preferFreeHfWhisperStt)
-        assertEquals(VideoGenSource.HF_FREE_VIDEO_SPACE, updated.defaultVideoGenSource)
+        val el = ApiChannelResolver.resolveElevenLabsChannel(
+            base.copy(elevenLabsApiKey = "sk_el_999", elevenLabsBaseUrl = "https://api.elevenlabs.io")
+        )
+        assertEquals("https://api.elevenlabs.io", el.baseUrl)
+        assertEquals("sk_el_999", el.apiKey)
     }
 
     @Test
@@ -99,10 +104,6 @@ class MultiChannelAndVideoGenTests {
         assertEquals(
             "https://api.dadeyar.ir/v1/videos/generations/job_42",
             MultiSourceVideoGenerator.buildVideoStatusEndpoint("https://api.dadeyar.ir", " job_42 ")
-        )
-        assertEquals(
-            "https://demo-tunnel.trycloudflare.com/health",
-            MultiSourceVideoGenerator.buildColabHealthUrl("https://demo-tunnel.trycloudflare.com/")
         )
         assertEquals(
             "https://api.dadeyar.ir/v1/images/generations",
@@ -124,40 +125,36 @@ class MultiChannelAndVideoGenTests {
         )
         assertEquals("insufficient credits", failedVid.failedError)
 
-        val sseBody = "event: complete\ndata: [{\"video\":{\"path\":\"/tmp/out.mp4\"}}]\n"
-        assertEquals(
-            "https://ltx.hf.space/gradio_api/file=/tmp/out.mp4",
-            MultiSourceVideoGenerator.parseGradioVideoUrl(sseBody, "https://ltx.hf.space/")
-        )
-
         val (b64, imgUrl) = AiImageGeneratorService.extractImageResultFromJson(
             """{"data":[{"b64_json":"AAAA","url":"https://img.example.com/a.png"}]}"""
         )
         assertEquals("AAAA", b64)
         assertEquals("https://img.example.com/a.png", imgUrl)
+        assertEquals(3, VideoGenSource.entries.size)
     }
 
     @Test
-    fun gatewayRelayCoversFreeVideoImageAndWhisperSpaces() {
+    fun gatewayRelayRoutesMetaUploadAndElevenLabsCleanly() {
         val settings = AppSettings(
             useGatewayRelay = true,
             aiCustomBaseUrl = "https://api.dadeyar.ir/v1",
-            aiApiKey = "sk-relay-key"
+            aiApiKey = "sk-relay-key",
+            elevenLabsUseGatewayRelay = true
         )
         val cfg = GatewayRelayConfig.fromSettings(settings)
         assertTrue(cfg.isActive)
 
         assertEquals(
-            "https://api.dadeyar.ir/v1/relay/hf-space/lightricks-ltx-video-distilled/gradio_api/call/predict",
-            cfg.rewriteHfSpaceUrl("https://lightricks-ltx-video-distilled.hf.space/gradio_api/call/predict")
+            "https://api.dadeyar.ir/v1/relay/meta/v21.0/12345/media",
+            cfg.metaGraphUrl("12345/media")
         )
         assertEquals(
-            "https://api.dadeyar.ir/v1/relay/hf-space/black-forest-labs-flux-1-schnell/gradio_api/call/infer",
-            cfg.rewriteHfSpaceUrl("https://black-forest-labs-flux-1-schnell.hf.space/gradio_api/call/infer")
+            "https://api.dadeyar.ir/v1/relay/media/upload",
+            cfg.mediaUploadUrl("")
         )
         assertEquals(
-            "https://api.dadeyar.ir/v1/relay/hf-space/hf-audio-whisper-large-v3-turbo",
-            cfg.rewriteHfSpaceUrl("https://hf-audio-whisper-large-v3-turbo.hf.space")
+            "https://api.dadeyar.ir/v1/relay/elevenlabs/v1/voices",
+            cfg.elevenLabsUrl("https://api.elevenlabs.io", "/v1/voices")
         )
     }
 

@@ -211,7 +211,7 @@ fun HomeScreen(
                 StudioTooltip("ساخت پروژه جدید و ورود مستقیم به تایم‌لاین یکپارچه استودیو تبلیغات") {
                     QuickStartCard(
                         title = "پروژه ویدئوی تبلیغاتی (استودیو)",
-                        subtitle = "تایم‌لاین یکپارچه + ۲۰ قالب آماده + Google Flow و ۴ روش بدون Flow + صداگذاری فارسی",
+                        subtitle = "تایم‌لاین یکپارچه + ۲۰ قالب آماده + Google Flow، آفلاین و Video API + گوینده ایرانی",
                         icon = Icons.Rounded.MovieCreation,
                         accent = Color(0xFF22D3EE),
                         onClick = { showCreateDialog = ProjectType.COMMERCIAL_AD },

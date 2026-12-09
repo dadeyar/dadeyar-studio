@@ -10,9 +10,9 @@
 |---|---|---|
 | `[1]` | معماری کلان، دستگاه هدف (`Xiaomi Pad 7`) و پشته فنی | فعال (فاز ۱) |
 | `[2]` | سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator` | تکمیل‌شده (فاز ۱) |
-| `[3]` | هسته `Dadeyar Studio`، مدل‌های داده، تنظیمات API و موتورهای صوتی | تکمیل‌شده (فاز ۱) |
-| `[4]` | استودیوهای مستقل (STT، کلون صدا HF، Auto-Dub، کاراکتر، محیط ML Kit، محصول) | تکمیل‌شده (فاز ۲) |
-| `[5]` | استودیوی یکپارچه «استودیو» (تبلیغات + موشن‌گرافیک، شیت‌های بازشوی پیش‌تولید، شات‌بازرس ۳تبه و Media3) | تکمیل‌شده (نسخه ۱.۶.۰) |
+| `[3]` | هسته `Dadeyar Studio`، مدل‌های داده، تنظیمات API و موتورهای صوتی (`Edge-TTS` / `Gemini Audio` / `ElevenLabs`) | به‌روزرسانی‌شده (`v2.0.0`) |
+| `[4]` | استودیوهای مستقل (STT گیت‌وی ۴۵ثانیه‌ای، خزانه صدا و ElevenLabs، Auto-Dub، کاراکتر، محیط ML Kit، محصول) | به‌روزرسانی‌شده (`v2.0.0`) |
+| `[5]` | استودیوی یکپارچه «استودیو» (تبلیغات + موشن‌گرافیک، ۶ سبک Ken Burns، قالب‌های ۵۶گانه ۱۰مگابیت و Media3) | به‌روزرسانی‌شده (`v2.0.0`) |
 | `[6]` | استودیوی موشن‌گرافیک (۵۶ قالب + ۱۲ تم متنوع + ترنزیشن + تقویم شمسی + اینستاگرام) | تکمیل‌شده (فاز ۴) |
 | `[7]` | قوانین طلایی Google Flow و محدودیت‌های شناخته‌شده | فعال |
 | `[8]` | راهنمای بیلد، اجرای تست‌ها و بروزرسانی `graphify` | فعال |
@@ -65,12 +65,15 @@
 
 ### [3.1] ماژول‌های پیاده‌سازی‌شده در فاز ۱
 - `security/LicenseCrypto.kt` و `security/LicenseManager.kt`: مدیریت قفل لایسنس، بررسی انقضا، قفل ضدتکرار و ضدبازگردانی ساعت.
-- `data/StudioModels.kt`: مدل‌های آماده برای هر ۴ فاز (`AiProviderType`, `AppSettings`, `AspectRatio`, `ProjectType`, `ProjectStage`, `VoiceSource`, `CharacterPreset`, `EnvironmentPreset`, `ProductAsset`, `SceneItem`, `StudioProject`, `VoiceStudioVoice`).
+- `data/StudioModels.kt`: مدل‌های آماده برای هر ۴ فاز و سریالایزرهای مهاجرت امن نسخه‌های قبلی (`AiTtsModeSerializer`، `VideoGenSourceSerializer`، `KenBurnsStyleSerializer`، `VoiceSourceSerializer`، `AppSettings` با کانال‌های مجزای `edge-tts` / `Gemini Audio` / `ElevenLabs`).
 - `data/StudioStorage.kt`: ذخیره‌سازی JSON روی حافظه داخلی اپ (`filesDir/dadeyar_studio/`).
-- `network/AiProviderService.kt`: کلاینت منعطف هوش مصنوعی با پشتیبانی از **Google Gemini REST** (مدل پیش‌فرض `gemini-4-hydrogen` + تغییر آزاد مدل و Base URL) و **OpenAI-Compatible REST**، دارای متدهای `testConnection`, `generateText`, `generateMultimodal`.
-- `network/VoiceStudioService.kt`: کلاینت سرور محلی `VoiceStudio` (پورت `3900` — `/health`, `/v1/audio/voices`, `/v1/audio/speech`).
-- `network/OmniVoiceSpaceService.kt`: کلاینت پشتیبان کلون صدای رایگان روی HuggingFace Gradio.
-- `network/GeminiTtsService.kt`: کلاینت Gemini TTS با تگ‌های انگلیسی کروشه‌ای.
+- `engine/PersianSpeechNormalizer.kt`: نرمال‌سازی حروف عربی به فارسی، حذف کلمات غیر‌ایرانی (دری/تاجیکی) و حذف سکون رباتیک پیش از ارسال به موتورهای گفتار، با قانون `یِک + اسمِ + صفت`.
+- `network/AiProviderService.kt`: کلاینت منعطف هوش مصنوعی با پشتیبانی از **Google Gemini REST** (مدل پیش‌فرض `gemini-4-hydrogen` + تغییر آزاد مدل و Base URL) و **OpenAI-Compatible REST**، دارای متدهای `testConnection`, `generateText`, `generateMultimodal` و پاک‌سازی خطاهای HTML دروازه (`504/520/522/524`).
+- `network/EdgeTtsService.kt`: موتور ۱ گفتار فارسی سریع و رایگان روی `/v1/audio/speech` گیت‌وی (`fa-IR-DilaraNeural` و `fa-IR-FaridNeural`) با تلاش مجدد خودکار در خطاهای موقت (`429/502/503/504/524`).
+- `network/GeminiAudioTtsService.kt`: موتور ۲ گفتار حرفه‌ای با مدل‌های بومی صوتی جمنای (`responseModalities: ["AUDIO"]` مثل `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts`, `gemini-3.8-flash-tts`) و تنظیمات مستقل Endpoint/Key.
+- `network/GeminiTtsService.kt`: هماهنگ‌کننده جداسازی موتور ۱ (`EDGE_TTS`) و موتور ۲ (`GEMINI_AUDIO`) به همراه فالبک خودکار به `EdgeTtsService` هنگام خطای `Gemini Audio`.
+- `network/ElevenLabsService.kt`: کلاینت کلون تجاری آینده‌نگر (`voices`, `voices/add`, `text-to-speech`, `speech-to-speech`) با پشتیبانی مستقیم یا از طریق رله گیت‌وی (`/v1/relay/elevenlabs/...`).
+- `engine/OfflineAndroidTtsEngine.kt`: فالبک اضطراری صفرمگابایتی روی دستگاه به همراه تشخیص نصب‌نبودن بسته فارسی (`MissingPersianOfflineVoiceException`)، بررسی آماده بودن (`probePersianAvailability`) و دکمه باز کردن مستقیم تنظیمات TTS اندروید (`openAndroidTtsSettings`).
 - `engine/WavUtils.kt`: پردازش، خواندن، نوشتن و نرمال‌سازی فایل‌های WAV و PCM.
 - `ui/theme/Theme.kt`: تم تاریک استودیویی منطبق با برند `DY`، فونت وزیرمتن و `LayoutDirection.Rtl`.
 - `ui/components/SplashScreenOverlay.kt`: صفحه اسپلش برند در ابتدای ورود.
@@ -81,35 +84,36 @@
 
 ## [4] استودیوهای مستقل (فاز ۲ — تکمیل‌شده)
 
-### [4.1] موتور کلون صدا بدون سرور روی تبلت (`HuggingFace OmniVoice`)
-- موتور پیش‌فرض کلون صدا در کل اپلیکیشن **`https://k2-fsa-omnivoice.hf.space`** (`OmniVoiceSpaceService`) است که مستقیم روی تبلت اجرا می‌شود و هیچ سروری نیاز ندارد. سرور محلی `VoiceStudio` (پورت `3900`) به صورت اختیاری در بخش تنظیمات باقی مانده است.
+### [4.1] معماری پایدار صداگذاری و حذف سرویس‌های ناپایدار (`v2.0.0`)
+- تمامی وابستگی‌های ناپایدار **HuggingFace Spaces** (`OmniVoice`, `Seed-VC`, `FLUX`, `Whisper HF`, `LTX-Video HF`)، سرور شخصی **Google Colab / Kaggle** (`ColabNotebookHelper.kt` و `.ipynb`) و سرور محلی Wi-Fi (`VoiceStudioService.kt` پورت `3900`) به‌طور کامل حذف شده‌اند.
+- جایگزین پیش‌فرض و پایدار در کل اپ، **موتور ۱ (`edge-tts`: دلارا / فرید تهرانی روی گیت‌وی)**، **موتور ۲ (`Gemini Audio` بومی جمنای به‌صورت مستقل)** و **کلون تجاری `ElevenLabsService`** (در صورت ثبت کلید API در تنظیمات بخش ۲) به‌همراه حفظ کامل خزانه صداهای ضبط‌شده روی تبلت است.
 
-### [4.2] ماژول‌های جدید فاز ۲ (`engine/`, `network/`, `ui/screens/tools/`)
+### [4.2] ماژول‌های ارتقایافته (`engine/`, `network/`, `ui/screens/tools/`)
 - `engine/VoiceRecorder.kt`: ضبط مستقیم میکروفون (`44.1kHz mono PCM WAV` با نمایش سطح صدا) و پخش پیش‌نمایش صوت (`PreviewAudioPlayer`).
 - `engine/VideoAnalyzer.kt`: استخراج ۴ فریم کلیدی از ویدئو با تامبنیل JPEG، اندازه‌گیری مدت ویدئو، برش نمونه صدای گوینده (`trimWavFile`) برای Auto-Dub و تبدیل به WAV کم‌حجم `16kHz` برای آپلود سریع به AI.
 - `engine/ProductImageEnhancer.kt`: ارتقای آفلاین تصویر محصول (نور، کنتراست، گرما، اشباع و وینیت)، ذخیره در گالری (`Pictures/DadeyarStudio`) و تولید پرامپت استودیویی چندزاویه‌ای Google Flow (`buildFlowProductStudioPrompt`).
-- `engine/ImageUpscaleAndReframeEngine.kt` و `ui/screens/tools/ImageUpscaleStudioScreen.kt`: موتور و استودیوی مستقل + پنجره یکپارچه (`ImageUpscaleReframeDialog`) برای افزایش وضوح (`2×` و `4×` تا `4K` با شارپنس چندمرحله‌ای + کاهش نویز ملایم)، اصلاح چرخش EXIF و تطبیق بدون کشیدگی به ابعاد استاندارد `9:16` (`1080×1920`)، `16:9` (`1920×1080`)، `1:1` (`1080×1080`) و `4:5` (`1080×1350`) با ۴ حالت کادربندی (`پس‌زمینه محو سینمایی`، `برش هوشمند`، `کادر استودیویی تیره` و `کادر سفید فروشگاهی`)، متصل به `ToolsHubScreen`، سکانس‌های `MotionStudioScreen` و گام‌های ۳ و ۴ ویزارد تبلیغات (`WizardStep3Product` / `WizardStep4Environment`).
-- `engine/SubjectCompositor.kt`: جداسازی آفلاین سوژه انسانی با **Google ML Kit Selfie Segmentation** (`com.google.mlkit:segmentation-selfie:16.0.0-beta6`) و ترکیب روی عکس محیط با کنترل موقعیت X/Y، مقیاس و چرخش پرسپکتیو (`android.graphics.Camera`).
-- `engine/DubTrackAssembler.kt` و `engine/VideoAudioMuxer.kt`: زمان‌بندی بدون تداخل قطعات دوبله، میکس `Auto-Ducking` (کاهش صدای محیط اصلی به `۱۴٪` هنگام گفتار)، انکود سخت‌افزاری AAC و ترکیب بدون انکود مجدد ویدئو (`MediaExtractor` + `MediaMuxer`) با ذخیره در گالری (`Movies/DadeyarStudio`).
-- `network/StudioAiWorkflows.kt`: اعراب‌گذاری فارسی با قانون `یِک + اسمِ + صفت`، تبدیل صدا به متن، ترجمه زمان‌بندی‌شده برای دوبله، تحلیل چندفریمی کاراکتر و محیط از ویدئوی نمونه و تولید پرامپت پرتره/بدن.
-- `ui/screens/tools/`: صفحات تعاملی کامل `SpeechToTextScreen.kt`، `VoiceCloneScreen.kt`، `AutoDubScreen.kt`، `CharacterStudioScreen.kt`، `EnvironmentStudioScreen.kt` و `ProductStudioScreen.kt` متصل از `ToolsHubScreen.kt`.
+- `engine/ImageUpscaleAndReframeEngine.kt` و `ui/screens/tools/ImageUpscaleStudioScreen.kt`: موتور و استودیوی مستقل + پنجره یکپارچه (`ImageUpscaleReframeDialog`) برای افزایش وضوح (`2×` و `4×` تا `4K` با شارپنس تطبیقی مبتنی بر روشنایی برای جلوگیری از نویز سایه‌ها)، اصلاح چرخش EXIF و تطبیق بدون کشیدگی به ابعاد استاندارد `9:16`، `16:9`، `1:1` و `4:5`.
+- `engine/SubjectCompositor.kt`: جداسازی آفلاین سوژه انسانی با **Google ML Kit Selfie Segmentation** + مات پس‌زمینه متصل به لبه (`SubjectMatteMath` Flood-Fill برای حفظ بخش‌های سفید داخل محصول + پرزگیری `3×3` لبه + سایه محیطی زیر سوژه) و چرخش پرسپکتیو (`android.graphics.Camera`).
+- `engine/DubTrackAssembler.kt` و `engine/VideoAudioMuxer.kt`: زمان‌بندی بدون تداخل قطعات دوبله، میکس `Auto-Ducking` (کاهش صدای محیط اصلی هنگام گفتار)، انکود سخت‌افزاری AAC و ترکیب بدون انکود مجدد ویدئو (`MediaExtractor` + `MediaMuxer`) با ذخیره در گالری (`Movies/DadeyarStudio`).
+- `network/StudioAiWorkflows.kt`: اعراب‌گذاری فارسی تهرانی با `PersianSpeechNormalizer.IRANIAN_PERSIAN_DIACRITIC_SYSTEM_RULE`، اولویت ۱ **تبدیل صدا به متن روی `/v1/audio/transcriptions` گیت‌وی با تکه‌تکه‌کردن خودکار ۴۵ ثانیه‌ای WAV** (پشتیبانی فایل‌های بالای ۲۰ مگابایت بدون تایم‌اوت) و اولویت ۲ فالبک چندوجهی LLM (`<= 6MB`).
+- `ui/screens/tools/`: صفحات `SpeechToTextScreen.kt`، `VoiceCloneScreen.kt` (خزانه صدا + ElevenLabs + گوینده ایرانی)، `AutoDubScreen.kt`، `CharacterStudioScreen.kt`، `EnvironmentStudioScreen.kt` و `ProductStudioScreen.kt`.
 
 ---
 
 ## [5] استودیوی تبلیغاتی گام‌به‌گام (فاز ۳ — تکمیل‌شده)
 
-### [5.1] تبدیل صدای لب‌خوانی با کشف خودکار سرور (`Seed-VC` + `OmniVoice WSOLA`)
-- `network/HuggingFaceSpaceResolver.kt`: بررسی زنده `/gradio_api/info` روی آدرس فعلی، آدرس‌های پشتیبان و جستجوی زنده از `https://huggingface.co/api/spaces?search=seed-vc` برای یافتن خودکار Space روشن (`RUNNING`) و جایگزینی خودکار آدرس در `AppSettings` بدون نیاز به دخالت کاربر.
-- `network/SeedVcService.kt`: تبدیل صدای کاراکتر ویدئوی Flow به صدای کلون‌شده انتخابی با حفظ ۱۰۰٪ زمان‌بندی، مکث‌ها و لب‌خوانی.
-- `engine/TimeSyncAudioEngine.kt` و `engine/LipSyncVoiceReplacer.kt`: در صورت در دسترس نبودن Seed-VC، جایگزین خودکار از طریق `OmniVoice` + تشخیص بازه‌ی گفتار (VAD) و کشش زمانی بدون تغییر تُن صدا (`WSOLA`) انجام می‌شود تا افکت‌های محیطی قبل و بعد از گفتار نیز دست‌نخورده بمانند.
+### [5.1] جایگزینی صدای کلیپ‌های تبلیغاتی (`ElevenLabs` + `WSOLA Time-Sync`)
+- `engine/TimeSyncAudioEngine.kt` و `engine/LipSyncVoiceReplacer.kt`: جایگزینی صدای کلیپ‌های Google Flow از طریق **ElevenLabs (`convertSpeechToSpeech` / `synthesizeTextToSpeech`)** در صورت فعال‌بودن کلید، و پشتیبانی خودکار توسط **گوینده ایرانی (`edge-tts` / `Gemini Audio`)** + کشش زمانی بدون تغییر تُن صدا (`WSOLA`) برای انطباق کامل با پنجره دیالوگ و حفظ افکت‌های محیطی قبل و بعد از گفتار.
 
-### [5.2] سناریونویسی، کارت‌های Flow و ادغام سخت‌افزاری (`Media3 Transformer`)
-- `network/CommercialScenarioEngine.kt`: سناریونویس چندسکانسی (`۲ تا ۸ شات ۸ثانیه‌ای`) منطبق با قوانین بخش `[7]` (تعداد کلمه ۶–۸ یا ۱۲–۱۵، اعراب کامل و قانون `یِک + اسمِ + صفت`) + کنترل کیفیت فریم‌ها با AI (`inspectFlowClipQuality`).
+### [5.2] سناریونویسی، کارت‌های Flow، ساخت شات و ادغام سخت‌افزاری (`Media3 Transformer`)
+- `engine/OfflineShotGenerator.kt` و `network/MultiSourceVideoGenerator.kt`: ساخت شات مستقل تبلیغاتی در ۳ مسیر پایدار: **آفلاین از عکس Ken Burns** با **۶ حرکت دوربین سینمایی** (`ZOOM_IN_CENTER`, `ZOOM_OUT_REVEAL`, `PAN_LEFT_TO_RIGHT`, `PAN_RIGHT_TO_LEFT`, `DIAGONAL_DRIFT`, `HERO_BREATH`) و بهبود خودکار شارپنس ملایم (`0.34f`) + کاهش نویز، **قالب موشن ۵۶گانه آفلاین**، و **`Video API` تجاری (`/v1/videos/generations`)**.
+- `motion/engine/`: ارتقای `MotionCanvasRenderer.kt` با کش‌کردن `StaticLayout` و سایه‌نوشت زیرنویس خوانا، `MotionAudioMixer.kt` با De-clicking ۱۲ میلی‌ثانیه‌ای سکانس‌ها و `15ms` فید مستر، و `MotionVideoExporter.kt` با بیت‌ریت `10 Mbps` (`BITRATE_MODE_VBR`).
+- `network/CommercialScenarioEngine.kt`: سناریونویس چندسکانسی (`۲ تا ۸ شات ۸ثانیه‌ای`) منطبق با قوانین بخش `[7]` و قوانین لهجه تهرانی `PersianSpeechNormalizer` + کنترل کیفیت فریم‌ها با AI (`inspectFlowClipQuality`).
 - `engine/FlowDownloadsHelper.kt`: لیست‌کردن فوری آخرین ویدئوهای دانلودشده در `Downloads` برای اتصال سریع به شات‌ها.
 - `engine/BgmSynthesizer.kt`, `engine/CardBitmapRenderer.kt`, `engine/CommercialVideoMerger.kt`: رندر کارت‌های `Intro`، `Packshot/CTA` (با عکس واقعی محصول)، `Brand Outro`، زیرنویس مینیمال اختیاری در ناحیه امن پایین تصویر، میکس موسیقی پس‌زمینه با `Auto-Ducking` (`۱۶٪` هنگام گفتار) و ادغام سخت‌افزاری تصویر با **AndroidX Media3 Transformer (`1.4.1`)** برای هر دو ابعاد `9:16` و `16:9`.
-- `engine/CinematicTransitionEffects.kt` و `CommercialVideoMerger.kt`: پشتیبانی از **۸ افکت سینمایی تغییر سکانس (`SceneTransitionStyle`: CUT / CROSS_FADE / DIP_TO_BLACK / FLASH_WHITE / WHIP_PAN_LEFT / ZOOM_PUSH / LIGHT_LEAK / CURTAIN_WIPE)** در Media3 Transformer همراه با رمپ نرم ۳۵ میلی‌ثانیه‌ای صوت و انتخاب در `WizardStep8OutroAndMerge` + پیش‌فرض قابل تنظیم در `SettingsScreen`.
-- `data/CommercialAdTemplates.kt`: افزودن **۸ قالب آماده ویدئوهای تبلیغاتی** (عطر و ادکلن لوکس، کافه و رستوران، کلینیک زیبایی، پوشاک و استایل، گجت و تکنولوژی، املاک و دکوراسیون `16:9`، فروش ویژه فوری، معرفی خدمات حرفه‌ای `16:9`) با رعایت کامل قانون کلمه و اعراب Flow، قابل انتخاب با یک لمس در `HomeScreen` و `WizardStep1Brief`.
-- `ui/screens/` (`UnifiedStudioScreen.kt` + `MainShellScreen.kt` + `commercial/CommercialStudioScreen.kt`, `CommercialSetupSheets.kt`, `CommercialShotInspector.kt`, `CommercialTimelineStudio.kt`) + `engine/TimelinePreviewAudioController.kt` + `ui/components/StudioTooltips.kt`: استودیوی یکپارچه **«استودیو»** جایگزین ویزارد ۸ مرحله‌ای پیشین (`CommercialWizardScreen*.kt` حذف شدند) شامل شیت‌ها/دیالوگ‌های بازشوی پیش‌تولید (بریف و ۲۰ قالب، کاراکتر و لباس، محصول، محیط)، نوار ۳تبه شات (`ویدئو و برش`، `دیالوگ و سناریو`، `صدا و لب‌خوانی`) و پخش هم‌زمان صوت و موزیک پس‌زمینه.
+- `engine/CinematicTransitionEffects.kt` و `CommercialVideoMerger.kt`: پشتیبانی از **۸ افکت سینمایی تغییر سکانس (`SceneTransitionStyle`: CUT / CROSS_FADE / DIP_TO_BLACK / FLASH_WHITE / WHIP_PAN_LEFT / ZOOM_PUSH / LIGHT_LEAK / CURTAIN_WIPE)**.
+- `data/CommercialAdTemplates.kt`: افزودن **۲۰ قالب آماده کسب‌وکارهای ایرانی** قابل انتخاب با یک لمس در `HomeScreen` و شیت بریف.
+- `ui/screens/` (`UnifiedStudioScreen.kt` + `MainShellScreen.kt` + `commercial/CommercialStudioScreen.kt`, `CommercialSetupSheets.kt`, `CommercialShotInspector.kt`, `CommercialTimelineStudio.kt`) + `engine/TimelinePreviewAudioController.kt` + `ui/components/StudioTooltips.kt`.
 
 ---
 
@@ -149,11 +153,17 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
   `cd C:\Users\Ehsan\Desktop\video-generator; .\gradlew.bat testDebugUnitTest assembleDebug --no-daemon`
 
 ### [8.3] بروزرسانی گراف دانش (`graphify`)
-گراف دانش پروژه در پوشه‌ی `graphify-out/` در هر تغییر کد بروزرسانی می‌شود؛ وضعیت نهایی فعلی: **۱۹۴۱ گره، ۷۳۸۸ یال و ۹۲ اجتماع در ۱۲۰ فایل اسکن‌شده** (گزارش در `graphify-out/GRAPH_REPORT.md`، نمای تعاملی در `graphify-out/graph.html` و داده‌ی خام در `graphify-out/graph.json`).
+گراف دانش قبلی در پوشه‌ی `graphify-out/` مربوط به اسکن نسخه `v1.6.5` پیش از بازآرایی `v2.0.0` است (`1941` گره / `7388` یال).
 
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v2.0.0 — بازآرایی معماری پایدار، حذف کامل HuggingFace/Colab/VoiceStudio، جداسازی موتورهای گفتار فارسی تهرانی، کلون تجاری ElevenLabs، ارتقای موتورهای آفلاین و STT تکه‌ای گیت‌وی (2026-12-10):**
+  - **پاکسازی کامل سرویس‌های ناپایدار و مهاجرت امن داده‌های ذخیره‌شده:** حذف ۷ فایل ویدئویی/صوتی ناپایدار شامل `HuggingFaceSpaceResolver.kt`، `OmniVoiceSpaceService.kt`، `SeedVcService.kt`، `VoiceStudioService.kt`، `ColabNotebookHelper.kt` و فایل‌های نوت‌بوک `Dadeyar_Free_GPU_Video_Server.ipynb` به‌همراه پاکسازی رله HF از [GatewayRelayConfig.kt](app/src/main/java/com/dadeyar/studio/network/GatewayRelayConfig.kt) و [ApiChannelResolver.kt](app/src/main/java/com/dadeyar/studio/network/ApiChannelResolver.kt)؛ افزودن سریالایزرهای مهاجرت در [StudioModels.kt](app/src/main/java/com/dadeyar/studio/data/StudioModels.kt) و [MotionModels.kt](app/src/main/java/com/dadeyar/studio/motion/model/MotionModels.kt) تا تنظیمات، پروژه‌ها و صدای ذخیره‌شدهٔ مخزن («روشا») در تبلت بدون افت داده مهاجرت یابند.
+  - **جداسازی موتور ۱ و ۲ و حذف کامل لهجهٔ افغانی با اعراب‌گذاری سبک تهرانی:** ایجاد [`PersianSpeechNormalizer.kt`](app/src/main/java/com/dadeyar/studio/engine/PersianSpeechNormalizer.kt)، [`EdgeTtsService.kt`](app/src/main/java/com/dadeyar/studio/network/EdgeTtsService.kt) (موتور ۱ سریع و رایگان ایرانی `fa-IR-DilaraNeural` / `fa-IR-FaridNeural` با تلاش مجدد خطاهای `429/502/503/504/524`) و [`GeminiAudioTtsService.kt`](app/src/main/java/com/dadeyar/studio/network/GeminiAudioTtsService.kt) (موتور ۲ بومی جمنای با `responseModalities: ["AUDIO"]`، Endpoint/Key مجزا و فالبک خودکار به `edge-tts`) به‌همراه هماهنگی در [`GeminiTtsService.kt`](app/src/main/java/com/dadeyar/studio/network/GeminiTtsService.kt) و تقویت پرامپت‌های تهرانی در [`CommercialScenarioEngine.kt`](app/src/main/java/com/dadeyar/studio/network/CommercialScenarioEngine.kt) و [`MotionAiGenerator.kt`](app/src/main/java/com/dadeyar/studio/motion/network/MotionAiGenerator.kt) + پاک‌سازی خطاهای HTML `504` در [`AiProviderService.kt`](app/src/main/java/com/dadeyar/studio/network/AiProviderService.kt).
+  - **کلون تجاری ElevenLabs، بسته آفلاین اندروید و تکه‌تکه‌کردن ۴۵ثانیه‌ای STT روی گیت‌وی:** ایجاد [`ElevenLabsService.kt`](app/src/main/java/com/dadeyar/studio/network/ElevenLabsService.kt) و اتصال به [`VoiceCloneScreen.kt`](app/src/main/java/com/dadeyar/studio/ui/screens/tools/VoiceCloneScreen.kt)، [`AutoDubScreen.kt`](app/src/main/java/com/dadeyar/studio/ui/screens/tools/AutoDubScreen.kt)، [`LipSyncVoiceReplacer.kt`](app/src/main/java/com/dadeyar/studio/engine/LipSyncVoiceReplacer.kt)، [`CommercialShotInspector.kt`](app/src/main/java/com/dadeyar/studio/ui/screens/commercial/CommercialShotInspector.kt) و [`MotionVoiceSynthesizer.kt`](app/src/main/java/com/dadeyar/studio/motion/engine/MotionVoiceSynthesizer.kt)؛ ارتقای [`OfflineAndroidTtsEngine.kt`](app/src/main/java/com/dadeyar/studio/engine/OfflineAndroidTtsEngine.kt) و تایم‌لاین/تنظیمات با تشخیص بسته فارسی و دکمه‌های مستقیم «باز کردن تنظیمات TTS اندروید» و «سوییچ به edge-tts ایرانی»؛ و ارتقای [`StudioAiWorkflows.kt`](app/src/main/java/com/dadeyar/studio/network/StudioAiWorkflows.kt) به اولویت `/v1/audio/transcriptions` با تکه‌تکه‌کردن ۴۵ ثانیه‌ای + فالبک چندوجهی LLM.
+  - **بهینه‌سازی موتورهای هسته آفلاین:** افزودن ۶ حرکت دوربین (`DIAGONAL_DRIFT` و `HERO_BREATH`) و شارپنس ملایم در [`OfflineShotGenerator.kt`](app/src/main/java/com/dadeyar/studio/engine/OfflineShotGenerator.kt)، مات سیل Flood-Fill + پرزگیری لبه `3×3` + سایه محیطی در [`SubjectCompositor.kt`](app/src/main/java/com/dadeyar/studio/engine/SubjectCompositor.kt)، شارپنس تطبیقی مبتنی بر روشنایی در [`ImageUpscaleAndReframeEngine.kt`](app/src/main/java/com/dadeyar/studio/engine/ImageUpscaleAndReframeEngine.kt)، کش `StaticLayout` و سایه زیرنویس در [`MotionCanvasRenderer.kt`](app/src/main/java/com/dadeyar/studio/motion/engine/MotionCanvasRenderer.kt)، De-clicking `12ms` در [`MotionAudioMixer.kt`](app/src/main/java/com/dadeyar/studio/motion/engine/MotionAudioMixer.kt) و خروجی `10 Mbps` VBR در [`MotionVideoExporter.kt`](app/src/main/java/com/dadeyar/studio/motion/engine/MotionVideoExporter.kt).
+  - **تست واحد، بیلد و تایید زنده (`Xiaomi Pad 7`):** ارتقای نسخه به `versionCode = 15` / `versionName = "2.0.0"` در [build.gradle.kts](app/build.gradle.kts)، پاس کامل **۶۸/۶۸ تست واحد** در ۱۱ سوئیت (`0` خطا / `0` ردشده)، خروجی نهایی `DadeyarStudio.apk` (`112,810,179` بایت)، تایید زندهٔ مهاجرت داده‌ها (`پروژه‌های اخیر` و صدای «روشا»)، تست زندهٔ موفق موتور ۱ (`موتور ۱ (edge-tts ایران) فعال است ✅ (5.1s)`)، تولید زندهٔ صوت WAV درون اپ (`1,257,420` بایت)، تشخیص بسته آفلاین فارسی در `Xiaomi Pad 7` و **صفر کرش** در `logcat`.
 - **v1.6.5 — رفع خطای ۵۰۴ کلادفلر و failover چندسروره در OmniVoice + لهجه فارسی ایرانی گوینده هوشمند آنلاین (2026-12-09):**
   - **مقاوم‌سازی در برابر خطای `504` و نشت HTML کلادفلر ([`HuggingFaceSpaceResolver.kt`](app/src/main/java/com/dadeyar/studio/network/HuggingFaceSpaceResolver.kt)):** افزودن `sanitizeHttpErrorBody` برای تبدیل صفحات HTML/Cloudflare و خطاهای دروازه (`502/503/504/520/522/524`) به پیام فارسی تمیز، استفاده از `controlClient` با تایم‌اوت سریع `45s` برای متادیتا و شروع پردازش، و تکرار خودکار ۱باره با تاخیر `1.5s` در خطاهای موقت `502/503/504/524`.
   - **Failover چندسروره در OmniVoice و انتخاب صریح زبان فارسی ([`OmniVoiceSpaceService.kt`](app/src/main/java/com/dadeyar/studio/network/OmniVoiceSpaceService.kt) و [`LipSyncVoiceReplacer.kt`](app/src/main/java/com/dadeyar/studio/engine/LipSyncVoiceReplacer.kt)):** افزودن `DEFAULT_MIRROR_SPACES` (`k2-fsa-omnivoice`، `harmonyshoes-omnivoice` و `mlx-community-omnivoice`) با جابه‌جایی خودکار در صورت `504`/خطا، تایم‌اوت سریع `45s` برای آپلود صوت مرجع و `resolveEffectiveLanguage` برای ارسال صریح `"Persian"` روی متن فارسی.

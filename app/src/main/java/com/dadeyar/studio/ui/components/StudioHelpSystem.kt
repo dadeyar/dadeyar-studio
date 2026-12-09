@@ -45,7 +45,6 @@ enum class HelpTopic {
     THINKING_EFFORT,
     GATEWAY_RELAY,
     VIDEO_4_METHODS,
-    COLAB_KAGGLE_30SEC,
     TIMELINE_BEGINNER,
     VOICE_CLONE_VAULT,
     CHARACTER_IDENTITY_OUTFIT,
@@ -71,14 +70,14 @@ object StudioHelpCatalog {
     val entries: Map<HelpTopic, HelpTopicContent> = mapOf(
         HelpTopic.FREE_QUICK_SETUP to HelpTopicContent(
             topic = HelpTopic.FREE_QUICK_SETUP,
-            titleFa = "تفاوت سرویس‌های رایگانِ بدون کلید با سرویس‌های کلیددار",
-            summaryFa = "برای کلون صدا (OmniVoice)، لب‌خوانی (Seed-VC)، ساخت تصویر (FLUX)، تبدیل گفتار به متن (Whisper) و ساخت ویدئو (LTX/Wan2.1) روی HuggingFace نیازی به خرید اشتراک یا واردکردن کلید اختصاصی نیست و اپ آدرس‌های رایگان پیش‌فرض را پر می‌کند.",
+            titleFa = "موتورهای رایگان بدون کلید اختصاصی و سرویس‌های کلیددار",
+            summaryFa = "برای نریشن فارسی با لهجه تهرانی (edge-tts: دلارا و فرید) از طریق گیت‌وی داده‌یار، موشن‌گرافیک ۵۶ قالبه، ساخت شات از عکس و خزانه صدا نیازی به سرویس‌های ناپایدار خارجی ندارید. برای گوینده بومی Gemini Audio و کلون تجاری ElevenLabs نیز تنظیمات مجزا در دسترس است.",
             stepsFa = listOf(
-                "برای پر کردن همه سرویس‌های رایگان، دکمه «راه‌اندازی سریع رایگان» را در بالای تنظیمات بزنید.",
-                "برای سناریونویسی AI یا اگر داخل ایران بدون VPN هستید، کلید اصلی/گیت‌وی خود را در بخش ۱ وارد و رله را روشن کنید.",
-                "مدل‌های حرفه‌ای مثل Veo، Kling، OpenAI یا Claude کلید API اختصاصی (یا کلید گیت‌وی داده‌یار) می‌خواهند."
+                "در بخش ۱ تنظیمات، آدرس گیت‌وی و کلید اصلی خود را وارد و ذخیره کنید.",
+                "در تنظیمات صدای فارسی، موتور ۱ (edge-tts ایرانی) همیشه آنلاین است و موتور ۲ (Gemini Audio) برای مدل‌های صوتی جمنای به‌صورت مستقل تنظیم می‌شود.",
+                "برای کلون اختصاصی صدا در آینده، کلید رسمی ElevenLabs را در بخش ۲ تنظیمات وارد کنید."
             ),
-            beginnerTipFa = "اگر تازه‌کار هستید: فقط دکمه «راه‌اندازی سریع رایگان» را بزنید و یک کلید در بخش ۱ بگذارید؛ بقیه گزینه‌ها خودکار تنظیم می‌شوند!"
+            beginnerTipFa = "فقط با وارد کردن آدرس و کلید گیت‌وی داده‌یار در بخش ۱، سناریونویسی، گوینده ایرانی، تبدیل صدا به متن و تصویر/ویدئو آماده کار می‌شوند."
         ),
         HelpTopic.API_CHANNELS_OVERVIEW to HelpTopicContent(
             topic = HelpTopic.API_CHANNELS_OVERVIEW,
@@ -106,7 +105,7 @@ object StudioHelpCatalog {
         HelpTopic.GATEWAY_RELAY to HelpTopicContent(
             topic = HelpTopic.GATEWAY_RELAY,
             titleFa = "کارکرد بدون فیلترشکن در ایران (رله گیت‌وی داده‌یار)",
-            summaryFa = "با روشن‌کردن رله بدون فیلترشکن، درخواست‌های HuggingFace (کلون صدا، لب‌خوانی، تصویر و ویدئوی رایگان، Whisper) و اینستاگرام از طریق سرور خارجی داده‌یار با امنیت کامل عبور می‌کنند و به اینترنت آزاد وصل می‌شوند.",
+            summaryFa = "با روشن‌کردن رله بدون فیلترشکن، درخواست‌های اینستاگرام (Graph API)، آپلود رسانه و کلون ElevenLabs (در صورت فعال‌بودن) از طریق سرور داده‌یار عبور می‌کنند و کلیدها از طریق گیت‌وی امن پردازش می‌شوند.",
             stepsFa = listOf(
                 "در بخش ۱ آدرس گیت‌وی داده‌یار و کلید خودتان را وارد کنید.",
                 "در بخش ۱-ب سوییچ «رله بدون فیلترشکن» را روشن و دکمه تست رله را بزنید.",
@@ -116,27 +115,15 @@ object StudioHelpCatalog {
         ),
         HelpTopic.VIDEO_4_METHODS to HelpTopicContent(
             topic = HelpTopic.VIDEO_4_METHODS,
-            titleFa = "۴ روش ساخت ویدئوی شات (کاملاً مستقل از Google Flow)",
-            summaryFa = "در تایم‌لاین یکپارچه استودیو مجبور نیستید حتماً منتظر Google Flow بمانید؛ با زدن «ساخت ویدئوی شات» می‌توانید از میان ۴ روش بدون Flow بهترین گزینه را انتخاب کنید:",
+            titleFa = "روش‌های ساخت ویدئوی شات (کاملاً مستقل و پایدار)",
+            summaryFa = "در تایم‌لاین یکپارچه استودیو می‌توانید کنار کلیپ‌های ایمپورت‌شده از Google Flow، از ۳ موتور پایدار و بدون محدودیت استفاده کنید:",
             stepsFa = listOf(
-                "۱) آفلاین روی تبلت (از عکس): بدون نیاز به اینترنت و فوری! روی عکس محصول یا محیط شما حرکت دوربین سینمایی (زوم/پن) می‌اندازد.",
+                "۱) آفلاین روی تبلت (از عکس Ken Burns): بدون نیاز به اینترنت و فوری! روی عکس محصول یا محیط شما ۶ نوع حرکت دوربین سینمایی با شارپنس ملایم می‌اندازد.",
                 "۲) آفلاین قالب موشن‌گرافیک: یکی از ۵۶ قالب حرفه‌ای موشن را به کلیپ MP4 آماده تبلیغ تبدیل می‌کند.",
-                "۳) HuggingFace رایگان: بدون کلید، پرامپت و عکس شما را به سرور LTX-Video / Wan2.1 می‌فرستد (همراه رله بدون VPN).",
-                "۴) Google Colab / Kaggle رایگان: نوت‌بوک را روی جیمیل خود Run کنید و لینک موقت بدهید تا شات‌ها روی GPU رایگان T4 ساخته شوند.",
-                "۵) Video API حرفه‌ای: اگر کلید Veo / Kling / Wan یا گیت‌وی داده‌یار دارید مستقیم با کیفیت بالا رندر بگیرید."
+                "۳) Video API تجاری (/v1/videos/generations): اگر کلید Veo / Kling / Wan یا گیت‌وی داده‌یار دارید مستقیم ویدئوی جدید رندر بگیرید.",
+                "۴) ورود دستی از Google Flow: کلیپ‌های دانلودشده از مرورگر Google Flow را با یک لمس وارد تایم‌لاین کنید."
             ),
-            beginnerTipFa = "سریع‌ترین روش برای شروع: اول با «آفلاین از عکس» و «قالب موشن» شات‌های بدون نقص بسازید یا از HuggingFace رایگان استفاده کنید!"
-        ),
-        HelpTopic.COLAB_KAGGLE_30SEC to HelpTopicContent(
-            topic = HelpTopic.COLAB_KAGGLE_30SEC,
-            titleFa = "آموزش ۳۰ ثانیه‌ای GPU رایگان Google Colab / Kaggle",
-            summaryFa = "نیازی به کدنویسی یا خرید کلید ندارید! برای هر نوبت ۲ تا ۴ ساعته کار رایگان روی GPU قدرتمند گوگل فقط کافی است نوت‌بوک آماده ما را در مرورگر اجرا کنید:",
-            stepsFa = listOf(
-                "دکمه «باز کردن نوت‌بوک آماده Colab» را در تنظیمات (یا پنجره ساخت شات) لمس کنید.",
-                "در صفحه بازشده روی کلید Run (▶) کلیک کنید و حدود ۱ تا ۲ دقیقه منتظر بمانید تا لینک trycloudflare نمایش داده شود.",
-                "لینک ساخته‌شده را کپی کرده و در باکس Colab داخل اپ پیست و ذخیره کنید."
-            ),
-            beginnerTipFa = "هر بار سهمیه ۳–۴ ساعته تمام شد، با یک جیمیل دیگر همین لینک جدید را پیست کنید تا بلافاصله ادامه دهید."
+            beginnerTipFa = "سریع‌ترین روش برای شروع: با «آفلاین از عکس»، «قالب موشن» یا کلیپ‌های Google Flow همیشه و بدون توقف خروجی تمیز بگیرید!"
         ),
         HelpTopic.TIMELINE_BEGINNER to HelpTopicContent(
             topic = HelpTopic.TIMELINE_BEGINNER,
@@ -164,7 +151,7 @@ object StudioHelpCatalog {
         HelpTopic.CHARACTER_IDENTITY_OUTFIT to HelpTopicContent(
             topic = HelpTopic.CHARACTER_IDENTITY_OUTFIT,
             titleFa = "ساخت کاراکتر ثابت (چهره یکسان در همه ابزارها) و تغییر لباس",
-            summaryFa = "پکیج هویت کاراکتر، ویژگی‌های صورت و سن شخصیت را مستقل از لباس قفل می‌کند تا چهره در Flow، Colab و Video API تغییر نکند و در عین حال بتوانید برای هر تبلیغ لباس متفاوت بپوشانید.",
+            summaryFa = "پکیج هویت کاراکتر، ویژگی‌های صورت و سن شخصیت را مستقل از لباس قفل می‌کند تا چهره در Google Flow، تولید تصویر و Video API تغییر نکند و در عین حال بتوانید برای هر تبلیغ لباس متفاوت بپوشانید.",
             stepsFa = listOf(
                 "تصویر پرتره (و در صورت داشتن سه‌رخ و تمام‌قد) را وارد یا با AI مستقیم بسازید.",
                 "در زمان ساخت ویدئو (از دکمه «کاراکتر و لباس» بالای تایم‌لاین استودیو) می‌توانید فقط پوشش پیش‌فرض را به یکی از ۸ لباس آماده یا لباس دلخواه تغییر دهید.",
@@ -188,8 +175,8 @@ object StudioHelpCatalog {
     val quickStartOrder: List<HelpTopic> = listOf(
         HelpTopic.FREE_QUICK_SETUP,
         HelpTopic.VIDEO_4_METHODS,
-        HelpTopic.COLAB_KAGGLE_30SEC,
         HelpTopic.TIMELINE_BEGINNER,
+        HelpTopic.VOICE_CLONE_VAULT,
         HelpTopic.API_CHANNELS_OVERVIEW,
         HelpTopic.GATEWAY_RELAY
     )
@@ -298,10 +285,10 @@ fun QuickStartHelpDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     StudioHelpCatalog.quickStartOrder.forEach { t ->
                         val shortLabel = when (t) {
-                            HelpTopic.FREE_QUICK_SETUP -> "رایگان یا کلید؟"
-                            HelpTopic.VIDEO_4_METHODS -> "ساخت ویدئو بدون Flow"
-                            HelpTopic.COLAB_KAGGLE_30SEC -> "راهنمای Colab"
+                            HelpTopic.FREE_QUICK_SETUP -> "موتورهای صوتی"
+                            HelpTopic.VIDEO_4_METHODS -> "ساخت ویدئو"
                             HelpTopic.TIMELINE_BEGINNER -> "تایم‌لاین"
+                            HelpTopic.VOICE_CLONE_VAULT -> "خزانه صدا"
                             HelpTopic.API_CHANNELS_OVERVIEW -> "جداسازی API"
                             HelpTopic.GATEWAY_RELAY -> "بدون فیلترشکن"
                             else -> StudioHelpCatalog.entries[t]?.titleFa.orEmpty()

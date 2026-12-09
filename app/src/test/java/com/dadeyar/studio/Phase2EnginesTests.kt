@@ -1,16 +1,22 @@
 package com.dadeyar.studio
 
+import com.dadeyar.studio.data.AiTtsMode
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.GeminiVoice
+import com.dadeyar.studio.data.VoiceConfig
 import com.dadeyar.studio.data.VoiceGender
 import com.dadeyar.studio.engine.DubTrackAssembler
+import com.dadeyar.studio.engine.PersianSpeechNormalizer
 import com.dadeyar.studio.engine.ProductImageEnhancer
 import com.dadeyar.studio.engine.VideoAnalyzer
 import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.network.AiProviderService
-import com.dadeyar.studio.network.OmniVoiceSpaceService
+import com.dadeyar.studio.network.EdgeTtsService
+import com.dadeyar.studio.network.GeminiAudioTtsService
 import com.dadeyar.studio.network.StudioAiWorkflows
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,19 +26,29 @@ import java.io.FileOutputStream
 class Phase2EnginesTests {
 
     @Test
-    fun appSettingsUsesHuggingFaceOmniVoiceByDefaultAndParsesSse() {
+    fun appSettingsSeparatesEdgeTtsAndGeminiAudioEnginesAndNormalizesIranianPersian() {
         val settings = AppSettings()
-        assertEquals("https://k2-fsa-omnivoice.hf.space", settings.omniVoiceSpaceUrl)
+        assertEquals(AiTtsMode.EDGE_TTS, settings.aiTtsMode)
+        assertEquals("edge-tts", settings.edgeTtsModelName)
+        assertEquals("gemini-2.5-flash-preview-tts", settings.geminiTtsModelName)
+        assertTrue(settings.geminiTtsFallbackToEdge)
 
-        val sse = """
-            event: generating
-            data: null
+        val edgeCandidates = EdgeTtsService.buildEdgeTtsCandidates(settings.edgeTtsModelName, "سلام دنیا", GeminiVoice.DESPINA)
+        assertEquals("edge-tts" to "fa-IR-DilaraNeural", edgeCandidates.first())
 
-            event: complete
-            data: [{"path": "/tmp/gradio/abc/out.wav", "url": "https://k2-fsa-omnivoice.hf.space/gradio_api/file=/tmp/gradio/abc/out.wav"}]
-        """.trimIndent()
-        val parsed = OmniVoiceSpaceService.parseSseCompleteAudioUrl(sse, settings.omniVoiceSpaceUrl)
-        assertEquals("https://k2-fsa-omnivoice.hf.space/gradio_api/file=/tmp/gradio/abc/out.wav", parsed)
+        val audioModels = GeminiAudioTtsService.buildModelCandidates(settings.geminiTtsModelName)
+        assertTrue(audioModels.contains("gemini-2.5-flash-preview-tts"))
+        assertTrue(audioModels.contains("gemini-3.8-flash-tts"))
+
+        // Normalize Arabic forms + strip robotic sukoon + keep ezafe
+        val rawText = "عَطْرِ لاكْچِري، يكي از بِهْتَرين ها در كشور است\u200C."
+        val prepared = PersianSpeechNormalizer.prepareForEdgeTts(rawText)
+        assertFalse(prepared.contains('\u0652')) // no sukoon
+        assertTrue(prepared.contains('ی'))
+        assertTrue(prepared.contains('ک'))
+
+        val gemPrep = PersianSpeechNormalizer.prepareForGeminiAudio(rawText, VoiceConfig())
+        assertTrue(gemPrep.contains("تهرانی") || gemPrep.contains("Iran"))
     }
 
     @Test

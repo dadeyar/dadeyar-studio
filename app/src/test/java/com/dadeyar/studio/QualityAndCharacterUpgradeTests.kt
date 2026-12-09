@@ -85,8 +85,8 @@ class QualityAndCharacterUpgradeTests {
             timestampEpochMs = 1_796_360_100_000L,
             category = QualityReportCategory.SERVICE_UNAVAILABLE,
             severity = QualitySeverity.ERROR,
-            component = "SeedVcService",
-            title = "صف شلوغ HuggingFace",
+            component = "ElevenLabsService",
+            title = "سرویس کلون صدا در دسترس نیست",
             causeSummary = "HTTP 503",
             deviceId = "DEV-01",
             appVersion = "1.1.0"
@@ -118,7 +118,7 @@ class QualityAndCharacterUpgradeTests {
         assertTrue(digest.contains("${QualityReportCategory.APP_CRASH.labelFa}: 1 مورد"))
         assertTrue(digest.contains("${QualityReportCategory.SERVICE_UNAVAILABLE.labelFa}: 1 مورد"))
         assertTrue(digest.contains("${QualityReportCategory.USER_FEEDBACK.labelFa}: 1 مورد"))
-        assertTrue(digest.contains("صف شلوغ HuggingFace"))
+        assertTrue(digest.contains("سرویس کلون صدا در دسترس نیست"))
     }
 
     @Test

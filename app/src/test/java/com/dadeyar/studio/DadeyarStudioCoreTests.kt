@@ -5,8 +5,9 @@ import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.ProjectType
 import com.dadeyar.studio.data.StudioProject
+import com.dadeyar.studio.data.VideoGenSource
 import com.dadeyar.studio.network.AiProviderService
-import com.dadeyar.studio.network.VoiceStudioService
+import com.dadeyar.studio.network.ElevenLabsService
 import com.dadeyar.studio.security.ActivationOutcome
 import com.dadeyar.studio.security.LicenseCrypto
 import com.dadeyar.studio.security.LicenseDuration
@@ -109,11 +110,12 @@ class DadeyarStudioCoreTests {
     }
 
     @Test
-    fun voiceStudioServiceParsesVoicesAndStudioModelsRoundTrip() {
-        val raw = """{"voices":[{"id":"v1","name":"صدای خانم سارا","language":"fa"}]}"""
-        val parsed = VoiceStudioService.parseVoicesJson(raw)
+    fun elevenLabsParsesVoicesAndStudioModelsMigrateLegacyJsonCleanly() {
+        val raw = """{"voices":[{"voice_id":"el_v1","name":"صدای روشا","category":"cloned"}]}"""
+        val parsed = ElevenLabsService.parseVoicesJson(raw)
         assertEquals(1, parsed.size)
-        assertEquals("v1", parsed[0].id)
+        assertEquals("el_v1", parsed[0].voiceId)
+        assertEquals("صدای روشا", parsed[0].name)
 
         val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
         val settings = AppSettings(
@@ -131,5 +133,11 @@ class DadeyarStudioCoreTests {
         val decodedProj = json.decodeFromString<StudioProject>(json.encodeToString(proj))
         assertEquals("gemini-4-hydrogen", decodedSettings.aiModelName)
         assertEquals(AspectRatio.LANDSCAPE_16_9, decodedProj.aspectRatio)
+
+        // Legacy saved settings from HF/Colab era migrate safely to OFFLINE_KEN_BURNS
+        val legacySettingsJson = """{"defaultVideoGenSource":"HF_FREE_VIDEO_SPACE","aiApiKey":"sk-keep"}"""
+        val migrated = json.decodeFromString<AppSettings>(legacySettingsJson)
+        assertEquals(VideoGenSource.OFFLINE_KEN_BURNS, migrated.defaultVideoGenSource)
+        assertEquals("sk-keep", migrated.aiApiKey)
     }
 }

@@ -70,7 +70,7 @@ class CommercialScenarioEngine(private val aiService: AiProviderService) {
             You are an expert Iranian commercial director and Google Flow prompt engineer.
             Write a $shotCount-shot commercial script (each shot = 8 seconds) for "$prodSummary" (client: "$clientName").
             $speechRule
-            - PERSIAN DIACRITICS RULE: Write every Persian line with FULL accurate Persian diacritics (فتحه، کسره، ضمه، تشدید، کسره‌ی اضافه). NEVER use "اسم + ی نکره + صفت" (like "انتخابی خاص") — ALWAYS rewrite it as "یِک + اسمِ + صفت" (like "یِک اِنتِخابِ خاص").
+            - PERSIAN DIACRITICS & IRANIAN ACCENT RULE: Write every Persian line in strictly contemporary Iranian Tehrani Persian (NEVER Afghan Dari/Tajik phrasing or Arabic tanwin). Use accurate, light natural Persian diacritics (کسره‌ی اضافه «ِ»، تشدید «ّ»، و حرکتِ رفعِ ابهام مثل «مُدِل»، «شُد»، «یِک») WITHOUT heavy sukoon (ْ). NEVER use "اسم + ی نکره + صفت" (like "انتخابی خاص") — ALWAYS rewrite it as "یِک + اسمِ + صفت" (like "یِک اِنتِخابِ خاص").
             - Output STRICT JSON array ONLY:
             [
               {

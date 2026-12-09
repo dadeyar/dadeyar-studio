@@ -58,9 +58,8 @@ import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.motion.model.MotionProject
 import com.dadeyar.studio.motion.storage.MotionStorage
 import com.dadeyar.studio.network.AiProviderService
+import com.dadeyar.studio.network.ElevenLabsService
 import com.dadeyar.studio.network.GeminiTtsService
-import com.dadeyar.studio.network.OmniVoiceSpaceService
-import com.dadeyar.studio.network.VoiceStudioService
 import com.dadeyar.studio.ui.components.StudioTooltip
 import com.dadeyar.studio.ui.screens.commercial.CommercialStudioScreen
 import com.dadeyar.studio.ui.screens.motion.MotionStudioScreen
@@ -87,8 +86,7 @@ fun UnifiedStudioScreen(
     products: List<ProductAsset>,
     voiceProfiles: List<SavedVoiceProfile>,
     aiService: AiProviderService,
-    voiceStudioService: VoiceStudioService,
-    omniVoiceService: OmniVoiceSpaceService,
+    elevenLabsService: ElevenLabsService,
     geminiTtsService: GeminiTtsService,
     onSelectCommercialProject: (StudioProject) -> Unit,
     onDeleteCommercialProject: (String) -> Unit,
@@ -195,7 +193,7 @@ fun UnifiedStudioScreen(
                             products = products,
                             voiceProfiles = voiceProfiles,
                             aiService = aiService,
-                            omniVoiceService = omniVoiceService,
+                            elevenLabsService = elevenLabsService,
                             onProjectUpdated = onCommercialProjectUpdated,
                             onCreateDefaultProject = {
                                 onCreateProject("پروژه جدید", "", ProjectType.COMMERCIAL_AD, settings.defaultAspectRatio)
@@ -219,8 +217,7 @@ fun UnifiedStudioScreen(
                             onSelectProject = onSelectMotionProject,
                             onProjectsChanged = onMotionProjectsChanged,
                             aiService = aiService,
-                            voiceStudioService = voiceStudioService,
-                            omniVoiceService = omniVoiceService,
+                            elevenLabsService = elevenLabsService,
                             geminiTtsService = geminiTtsService,
                             voiceProfiles = voiceProfiles
                         )

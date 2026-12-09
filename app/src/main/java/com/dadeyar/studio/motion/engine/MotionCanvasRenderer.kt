@@ -57,6 +57,8 @@ class MotionCanvasRenderer(context: Context) {
     private val decorPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var cachedCaptionKey: String = ""
+    private var cachedCaptionLayout: StaticLayout? = null
 
     private data class Particle(
         val x: Float,
@@ -570,15 +572,25 @@ class MotionCanvasRenderer(context: Context) {
         val pop = p.easeOutBack((segT / 0.25f).coerceIn(0f, 1f))
         val scale = 0.92f + 0.08f * pop
 
-        val captionText = caps[idx]
+        val captionText = com.dadeyar.studio.engine.PersianSpeechNormalizer.normalizePersianGlyphs(caps[idx])
         p.textPaint.typeface = tfBlack
         p.textPaint.textSize = 38f
         p.textPaint.color = Color.WHITE
+        p.textPaint.setShadowLayer(4f, 0f, 2f, Color.argb(140, 0, 0, 0))
         val maxW = 840
-        val layout = StaticLayout.Builder.obtain(captionText, 0, captionText.length, p.textPaint, maxW)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setLineSpacing(6f, 1.15f)
-            .build()
+        val cacheKey = "${captionText}|$maxW"
+        val layout = if (cacheKey == cachedCaptionKey && cachedCaptionLayout != null) {
+            cachedCaptionLayout!!
+        } else {
+            StaticLayout.Builder.obtain(captionText, 0, captionText.length, p.textPaint, maxW)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setLineSpacing(6f, 1.15f)
+                .build()
+                .also {
+                    cachedCaptionKey = cacheKey
+                    cachedCaptionLayout = it
+                }
+        }
 
         val boxH = layout.height + 48f
         val boxW = (0 until layout.lineCount).maxOfOrNull { layout.getLineWidth(it) }?.plus(84f)?.coerceIn(320f, 940f) ?: 600f
@@ -597,6 +609,7 @@ class MotionCanvasRenderer(context: Context) {
 
         canvas.translate(cx - maxW / 2f, boxRect.top + 24f)
         layout.draw(canvas)
+        p.textPaint.clearShadowLayer()
         canvas.restore()
     }
 
