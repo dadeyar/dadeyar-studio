@@ -122,7 +122,9 @@ class SeedVcService(
                 tempDl.delete()
             }
         } catch (e: Exception) {
-            if (e !is kotlinx.coroutines.CancellationException) {
+            if (e !is kotlinx.coroutines.CancellationException &&
+                !OmniVoiceSpaceService.isZeroGpuQuotaError(e.localizedMessage)
+            ) {
                 com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
                     category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
                     component = "SeedVcService(${space.baseUrl})",
@@ -260,7 +262,9 @@ class SeedVcService(
             val finalDur = WavUtils.concatWavFilesWithCrossfade(convertedChunks, outWavFile, crossfadeSec = overlap)
             Result.success(SeedVcResult(durationSec = finalDur.coerceAtLeast(0.8f), usedSpaceUrl = lastSpaceUrl))
         } catch (e: Exception) {
-            if (e !is kotlinx.coroutines.CancellationException) {
+            if (e !is kotlinx.coroutines.CancellationException &&
+                !OmniVoiceSpaceService.isZeroGpuQuotaError(e.localizedMessage)
+            ) {
                 com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
                     category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
                     component = "SeedVcService(LongAudio)",

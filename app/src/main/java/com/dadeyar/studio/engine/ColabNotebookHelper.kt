@@ -54,7 +54,7 @@ object ColabNotebookHelper {
 
     fun getOneCellColabScript(): String = """
 # === Dadeyar Studio Free T4 GPU Video Server (Colab / Kaggle 1-Cell) ===
-!pip install -q fastapi uvicorn python-multipart diffusers transformers accelerate imageio[ffmpeg] pillow
+!pip install -q fastapi uvicorn python-multipart diffusers transformers accelerate imageio[ffmpeg] pillow edge-tts
 !wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared
 
 import base64, io, os, subprocess, threading, time, uuid
@@ -186,6 +186,38 @@ async def voice_convert(
     if res.returncode != 0 or not wavs:
         raise HTTPException(500, (res.stderr or res.stdout or "Seed-VC failed")[-250:])
     return FileResponse(wavs[0], media_type="audio/wav", filename=f"vc_{wid}.wav")
+
+@app.post("/api/voice-clone")
+async def voice_clone(
+    ref_audio: UploadFile = File(...),
+    text: str = Form(...),
+    speed: float = Form(1.0),
+):
+    import re
+    ensure_seedvc_repo()
+    wid = str(uuid.uuid4())[:8]
+    wdir = f"/tmp/dadeyar_vclone_{wid}"
+    os.makedirs(wdir, exist_ok=True)
+    ref_p, base_mp3, base_wav, out_dir = f"{wdir}/ref.wav", f"{wdir}/base.mp3", f"{wdir}/base.wav", f"{wdir}/out"
+    os.makedirs(out_dir, exist_ok=True)
+    with open(ref_p, "wb") as f:
+        f.write(await ref_audio.read())
+    is_fa = bool(re.search(r"[\u0600-\u06FF]", text))
+    voice = "fa-IR-DilaraNeural" if is_fa else "en-US-AriaNeural"
+    pct = int(round((float(speed) - 1.0) * 100))
+    rate_arg = f"+{pct}%" if pct >= 0 else f"{pct}%"
+    subprocess.run(["edge-tts", "--voice", voice, "--rate", rate_arg, "--text", text.strip(), "--write-media", base_mp3], check=True)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", base_mp3, "-ac", "1", "-ar", "44100", base_wav], check=True)
+    cmd = [
+        "python3", "/tmp/seed-vc/inference.py",
+        "--source", base_wav, "--target", ref_p, "--output", out_dir,
+        "--diffusion-steps", "16", "--f0-condition", "False", "--auto-f0-adjust", "False", "--fp16", "True",
+    ]
+    res = subprocess.run(cmd, cwd="/tmp/seed-vc", capture_output=True, text=True)
+    wavs = [os.path.join(out_dir, fn) for fn in os.listdir(out_dir) if fn.endswith(".wav")] if os.path.isdir(out_dir) else []
+    if res.returncode != 0 or not wavs:
+        raise HTTPException(500, (res.stderr or res.stdout or "Voice clone failed")[-250:])
+    return FileResponse(wavs[0], media_type="audio/wav", filename=f"clone_{wid}.wav")
 
 threading.Thread(target=lambda: uvicorn.run(app, host="0.0.0.0", port=7860, log_level="warning"), daemon=True).start()
 time.sleep(2)

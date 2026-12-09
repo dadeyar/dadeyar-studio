@@ -33,17 +33,34 @@ class OmniVoiceSpaceService(
         speed: Float,
         outWavFile: File,
         relayConfig: GatewayRelayConfig? = null,
-        language: String = "Auto"
+        language: String = "Auto",
+        colabServerUrl: String = "",
+        colabUseRelay: Boolean = false,
+        reportToQualityMonitor: Boolean = true
     ): Result<Float> = withContext(Dispatchers.IO) {
-        val normalized = normalizeSpaceUrl(spaceBaseUrl)
-            ?: return@withContext Result.failure(IllegalArgumentException("آدرس سرویس OmniVoice معتبر نیست."))
-        val base = relayConfig?.rewriteHfSpaceUrl(normalized) ?: normalized
         if (!refAudioFile.exists() || refAudioFile.length() < 100) {
             return@withContext Result.failure(IllegalArgumentException("ابتدا یک نمونه صدای کوتاه (۳ تا ۱۰ ثانیه) ضبط یا انتخاب کنید."))
         }
         if (targetText.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("متن نریشن خالی است."))
         }
+
+        val cleanColab = colabServerUrl.trim().trimEnd('/')
+        if (cleanColab.isNotBlank()) {
+            val colabRes = cloneViaColabServer(
+                colabBaseUrl = cleanColab,
+                targetText = targetText,
+                refAudioFile = refAudioFile,
+                speed = speed,
+                outWavFile = outWavFile,
+                relayConfig = if (colabUseRelay) relayConfig else null
+            )
+            if (colabRes.isSuccess) return@withContext colabRes
+        }
+
+        val normalized = normalizeSpaceUrl(spaceBaseUrl)
+            ?: return@withContext Result.failure(IllegalArgumentException("آدرس سرویس OmniVoice معتبر نیست."))
+        val base = relayConfig?.rewriteHfSpaceUrl(normalized) ?: normalized
 
         try {
             val uploadedPath = uploadReferenceAudio(base, refAudioFile, relayConfig)
@@ -117,7 +134,10 @@ class OmniVoiceSpaceService(
                 tempDl.delete()
             }
         } catch (e: Exception) {
-            if (e !is kotlinx.coroutines.CancellationException) {
+            if (e !is kotlinx.coroutines.CancellationException &&
+                reportToQualityMonitor &&
+                !isZeroGpuQuotaError(e.localizedMessage)
+            ) {
                 com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
                     category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
                     component = "OmniVoiceSpaceService",
@@ -132,6 +152,63 @@ class OmniVoiceSpaceService(
                 ""
             }
             Result.failure(RuntimeException("خطای کلون رایگان OmniVoice: ${e.localizedMessage ?: "نامشخص"}$vpnHint", e))
+        }
+    }
+
+    private fun cloneViaColabServer(
+        colabBaseUrl: String,
+        targetText: String,
+        refAudioFile: File,
+        speed: Float,
+        outWavFile: File,
+        relayConfig: GatewayRelayConfig?
+    ): Result<Float> {
+        val endpoint = "$colabBaseUrl/api/voice-clone"
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("text", targetText.trim())
+            .addFormDataPart("speed", speed.coerceIn(0.75f, 1.35f).toString())
+            .addFormDataPart("ref_audio", refAudioFile.name, refAudioFile.asRequestBody("audio/wav".toMediaType()))
+            .build()
+        val reqBuilder = Request.Builder().url(endpoint).post(body)
+        relayConfig?.applyAuthIfNeeded(reqBuilder, endpoint)
+        return try {
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val err = resp.body?.string().orEmpty().take(180)
+                    return Result.failure(RuntimeException("خطای Colab Voice Clone (${resp.code}): $err"))
+                }
+                val bytes = resp.body?.bytes()
+                    ?: return Result.failure(IllegalStateException("خروجی صوتی Colab خالی بود."))
+                if (bytes.size < 128 || WavUtils.isLikelyJsonOrTextError(bytes)) {
+                    return Result.failure(IllegalStateException("خروجی Colab معتبر نبود."))
+                }
+                val ext = WavUtils.detectAudioExtension(bytes, resp.header("Content-Type").orEmpty())
+                val tempDl = File(outWavFile.parentFile ?: refAudioFile.parentFile, "colab_vc_${System.currentTimeMillis()}.$ext")
+                try {
+                    tempDl.writeBytes(bytes)
+                    outWavFile.parentFile?.mkdirs()
+                    val decRes = AudioDecoder.decodeFileToMono44100Wav(tempDl, outWavFile)
+                    if (decRes.isFailure) {
+                        if (WavUtils.readWavHeader(tempDl) != null) {
+                            tempDl.copyTo(outWavFile, overwrite = true)
+                        } else {
+                            outWavFile.delete()
+                            return Result.failure(RuntimeException("خطا در تبدیل خروجی صوتی Colab ($ext)."))
+                        }
+                    }
+                    val stats = WavUtils.analyzeWavAudio(outWavFile)
+                    if (stats == null || !stats.isAudible) {
+                        outWavFile.delete()
+                        return Result.failure(IllegalStateException("فایل صوتی کلون‌شده در Colab خالی یا بی‌صدا بود."))
+                    }
+                    Result.success(stats.durationSec.coerceAtLeast(1.0f))
+                } finally {
+                    tempDl.delete()
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(RuntimeException("خطای اتصال به Colab Voice Clone: ${e.localizedMessage ?: "نامشخص"}", e))
         }
     }
 
@@ -169,6 +246,16 @@ class OmniVoiceSpaceService(
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        fun isZeroGpuQuotaError(message: String?): Boolean {
+            val m = message?.lowercase().orEmpty()
+            if (m.isBlank()) return false
+            return m.contains("سهمیه موقت gpu") ||
+                m.contains("zerogpu") ||
+                m.contains("gpu quota") ||
+                m.contains("quota exceeded") ||
+                m.contains("exceeded your gpu")
+        }
 
         fun normalizeSpaceUrl(raw: String): String? {
             val trimmed = raw.trim().trimEnd('/')

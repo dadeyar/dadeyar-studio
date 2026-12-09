@@ -2,6 +2,7 @@ package com.dadeyar.studio
 
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.GeminiVoice
+import com.dadeyar.studio.engine.ColabNotebookHelper
 import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.motion.engine.MotionVoiceSynthesizer
 import com.dadeyar.studio.motion.model.MotionProject
@@ -150,5 +151,22 @@ class VoiceOverReliabilityTests {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun zeroGpuQuotaErrorHelperRecognizesQuotaMessagesOnly() {
+        assertTrue(OmniVoiceSpaceService.isZeroGpuQuotaError("سهمیه موقت GPU رایگان HuggingFace (ZeroGPU) پر شده است."))
+        assertTrue(OmniVoiceSpaceService.isZeroGpuQuotaError("You have exceeded your GPU quota (60s left)."))
+        assertTrue(OmniVoiceSpaceService.isZeroGpuQuotaError("ZeroGPU quota exceeded"))
+        assertFalse(OmniVoiceSpaceService.isZeroGpuQuotaError("Unable to resolve host"))
+        assertFalse(OmniVoiceSpaceService.isZeroGpuQuotaError(null))
+    }
+
+    @Test
+    fun colabScriptExposesVoiceCloneEndpoint() {
+        val script = ColabNotebookHelper.getOneCellColabScript()
+        assertTrue(script.contains("/api/voice-clone"))
+        assertTrue(script.contains("/api/voice-convert"))
+        assertTrue(script.contains("edge-tts"))
     }
 }

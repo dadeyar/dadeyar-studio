@@ -714,7 +714,11 @@ fun VoiceCloneScreen(
                         val ref = refWavFile ?: return@Button
                         scope.launch {
                             isBusy = true
-                            statusText = if (useLocalServer) "ارسال به سرور محلی VoiceStudio..." else "در حال کلون صدا روی HuggingFace OmniVoice..."
+                            statusText = when {
+                                useLocalServer -> "ارسال به سرور محلی VoiceStudio..."
+                                settings.colabVideoServerUrl.isNotBlank() -> "در حال کلون صدا روی سرور GPU Colab/Kaggle..."
+                                else -> "در حال کلون صدا روی HuggingFace OmniVoice..."
+                            }
                             val out = File(storage.mediaDir("voice_clone"), "cloned_${System.currentTimeMillis()}.wav")
                             val res = if (useLocalServer) {
                                 val up = voiceStudioService.uploadVoice(settings.voiceStudioUrl, settings.voiceStudioApiKey, "DadeyarClone", ref)
@@ -731,7 +735,9 @@ fun VoiceCloneScreen(
                                     refText = refTranscript,
                                     speed = speed,
                                     outWavFile = out,
-                                    relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
+                                    relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings),
+                                    colabServerUrl = settings.colabVideoServerUrl,
+                                    colabUseRelay = settings.colabUseGatewayRelay
                                 )
                             }
                             isBusy = false

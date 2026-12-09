@@ -169,7 +169,10 @@ object MotionVoiceSynthesizer {
                     refText = prof.refText,
                     speed = 1.04f,
                     outWavFile = outWavFile,
-                    relayConfig = GatewayRelayConfig.fromSettings(settings)
+                    relayConfig = GatewayRelayConfig.fromSettings(settings),
+                    colabServerUrl = settings.colabVideoServerUrl,
+                    colabUseRelay = settings.colabUseGatewayRelay,
+                    reportToQualityMonitor = !GeminiTtsService.canUseOnlineTts(settings)
                 )
                 if (omniRes.isSuccess) {
                     val dur = omniRes.getOrThrow()

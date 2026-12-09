@@ -110,7 +110,10 @@ class LipSyncVoiceReplacer(
                 refText = targetVoiceRefText,
                 speed = 1.0f,
                 outWavFile = rawClonedSpeech,
-                relayConfig = relayConfig
+                relayConfig = relayConfig,
+                colabServerUrl = settings.colabVideoServerUrl,
+                colabUseRelay = settings.colabUseGatewayRelay,
+                reportToQualityMonitor = !GeminiTtsService.canUseOnlineTts(settings)
             )
         } else Result.failure(IllegalStateException("نمونه صدا انتخاب نشده است"))
 

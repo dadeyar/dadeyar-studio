@@ -334,7 +334,10 @@ fun AutoDubScreen(
                                             refText = "",
                                             speed = 1.0f,
                                             outWavFile = segWav,
-                                            relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
+                                            relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings),
+                                            colabServerUrl = settings.colabVideoServerUrl,
+                                            colabUseRelay = settings.colabUseGatewayRelay,
+                                            reportToQualityMonitor = !GeminiTtsService.canUseOnlineTts(settings)
                                         )
                                         if (omniRes.isFailure && GeminiTtsService.canUseOnlineTts(settings)) {
                                             progressMessage = "سهمیه رایگان کلون صدا پر است؛ تولید بخش ${i + 1} با گوینده آنلاین..."
