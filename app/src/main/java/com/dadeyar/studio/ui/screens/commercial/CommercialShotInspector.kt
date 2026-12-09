@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.CharacterPreset
 import com.dadeyar.studio.data.EnvironmentPreset
+import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.ProductAsset
 import com.dadeyar.studio.data.ProjectStage
 import com.dadeyar.studio.data.SavedVoiceProfile
@@ -65,6 +66,7 @@ import com.dadeyar.studio.data.SceneItem
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.data.VideoGenSource
+import com.dadeyar.studio.data.VoiceConfig
 import com.dadeyar.studio.data.VoiceEffectPreset
 import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.FlowDownloadsHelper
@@ -74,6 +76,7 @@ import com.dadeyar.studio.engine.ProductImageEnhancer
 import com.dadeyar.studio.engine.RecentDeviceVideo
 import com.dadeyar.studio.engine.VoiceEffectsProcessor
 import com.dadeyar.studio.network.CommercialScenarioEngine
+import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.StudioAiWorkflows
 import com.dadeyar.studio.ui.components.HelpInfoButton
 import com.dadeyar.studio.ui.components.HelpTopic
@@ -130,6 +133,8 @@ fun CommercialShotInspector(
         )
     }
     var replacingVoice by remember { mutableStateOf(false) }
+    var directNarratorVoice by remember(selectedScene.id) { mutableStateOf(GeminiVoice.DESPINA) }
+    val directTtsService = remember { GeminiTtsService() }
     val voicePreviewPlayer = remember { PreviewAudioPlayer() }
     var playingConvertedVoice by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
@@ -620,6 +625,52 @@ fun CommercialShotInspector(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+
+                // Direct Persian Narrator TTS (always available even without cloned voice profiles or HF quota)
+                Text("تولید مستقیم صدای گوینده فارسی (سریع و بدون کلون):", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GeminiVoice.entries.forEach { gv ->
+                        FilterChip(
+                            selected = directNarratorVoice == gv,
+                            onClick = { directNarratorVoice = gv },
+                            label = { Text(gv.titleFa) }
+                        )
+                    }
+                }
+                OutlinedButton(
+                    enabled = !replacingVoice && selectedScene.dialogueFaDiacritized.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            replacingVoice = true
+                            val outWav = File(storage.mediaDir("lip_sync_voice"), "tts_${selSceneIdx}_${System.currentTimeMillis()}.wav")
+                            val res = directTtsService.synthesizeSpeech(
+                                settings = settings,
+                                text = selectedScene.dialogueFaDiacritized,
+                                voiceConfig = VoiceConfig(geminiVoice = directNarratorVoice),
+                                outWavFile = outWav
+                            )
+                            replacingVoice = false
+                            res.onSuccess { dur ->
+                                val list = project.scenes.toMutableList()
+                                list[selSceneIdx] = selectedScene.copy(
+                                    convertedVoiceWavPath = outWav.absolutePath,
+                                    convertedVoiceMethodFa = "گوینده هوشمند فارسی (${directNarratorVoice.titleFa})",
+                                    audioChoice = SceneAudioChoice.CUSTOM_VOICEOVER
+                                )
+                                onUpdate(project.copy(scenes = list))
+                                onVoiceUpdated()
+                                onShowMessage("صدای گوینده شات ${selSceneIdx + 1} ساخته شد ✅ (${"%.1f".format(dur)}s)")
+                            }.onFailure { err ->
+                                onShowMessage(err.localizedMessage ?: "خطا در تولید صدای گوینده شات")
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("تولید صدای گوینده هوشمند فارسی (سریع و بدون کلون)")
                 }
 
                 if (hasConverted) {

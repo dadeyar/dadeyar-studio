@@ -1,6 +1,7 @@
 package com.dadeyar.studio.motion.model
 
 import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.SceneTransitionStyle
 import kotlinx.serialization.Serializable
 import java.util.UUID
@@ -336,9 +337,9 @@ enum class MotionBgmStyle(val titleFa: String) {
 
 @Serializable
 enum class MotionVoiceSource(val titleFa: String) {
-    GEMINI_TTS("هوش مصنوعی جمنای (فارسی ایرانی)"),
-    OMNIVOICE_FREE_CLONE("کلون رایگان صدا (OmniVoice آنلاین)"),
-    OFFLINE_ANDROID_TTS("گوینده آفلاین دستگاه (رایگان و همیشه فعال)"),
+    GEMINI_TTS("گوینده هوشمند فارسی (آنلاین • سریع)"),
+    OMNIVOICE_FREE_CLONE("کلون رایگان صدا (OmniVoice)"),
+    OFFLINE_ANDROID_TTS("گوینده آفلاین اندروید (نیازمند بسته فارسی)"),
     VOICESTUDIO_CLONE("سرور محلی VoiceStudio (پورت 3900)"),
     MANUAL_MIC("ضبط با میکروفون یا انتخاب فایل صوتی")
 }
@@ -462,6 +463,7 @@ data class MotionProject(
     val headerLabel: String = "معرفی ابزار هوش مصنوعی",
     val voiceSource: MotionVoiceSource = MotionVoiceSource.GEMINI_TTS,
     val selectedVoiceProfileId: String = "",
+    val narratorVoice: GeminiVoice = GeminiVoice.DESPINA,
     val scenes: List<MotionSceneItem> = emptyList(),
     val commentCta: CommentCtaConfig = CommentCtaConfig(),
     val rawVideoFileName: String? = null,

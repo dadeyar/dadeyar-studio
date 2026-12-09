@@ -99,9 +99,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.SceneTransitionStyle
-import com.dadeyar.studio.data.VoiceConfig
 import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.ImageTargetPreset
 import com.dadeyar.studio.engine.PreviewAudioPlayer
@@ -110,6 +110,7 @@ import com.dadeyar.studio.engine.TimelinePreviewAudioController
 import com.dadeyar.studio.engine.VoiceRecorder
 import com.dadeyar.studio.motion.engine.MotionCanvasRenderer
 import com.dadeyar.studio.motion.engine.MotionVideoExporter
+import com.dadeyar.studio.motion.engine.MotionVoiceSynthesizer
 import com.dadeyar.studio.motion.engine.ProjectSceneAssembler
 import com.dadeyar.studio.motion.engine.templates.TemplatePreviewCatalog
 import com.dadeyar.studio.motion.model.BrandOutroConfig
@@ -415,6 +416,7 @@ fun MotionStudioScreen(
                                 omniVoiceService = omniVoiceService,
                                 voiceStudioService = voiceStudioService,
                                 voiceProfiles = voiceProfiles,
+                                audioPlayer = audioPlayer,
                                 playTimeSec = playTimeSec,
                                 isPlaying = isPlaying,
                                 isMuted = isMuted,
@@ -551,6 +553,7 @@ fun MotionStudioScreen(
                             omniVoiceService = omniVoiceService,
                             voiceStudioService = voiceStudioService,
                             voiceProfiles = voiceProfiles,
+                            audioPlayer = audioPlayer,
                             playTimeSec = playTimeSec,
                             isPlaying = isPlaying,
                             isMuted = isMuted,
@@ -1132,9 +1135,10 @@ private fun MotionScenesAndTemplatesTab(
     var showTemplatePicker by remember { mutableStateOf(false) }
     var showOverlayUpscaleDialog by remember { mutableStateOf(false) }
     var synthesizingVoice by remember { mutableStateOf(false) }
+    var synthesizingAll by remember { mutableStateOf(false) }
     var isRecordingMic by remember { mutableStateOf(false) }
     var playingSceneAudio by remember { mutableStateOf(false) }
-    var selectedCloneProfileId by remember { mutableStateOf(voiceProfiles.firstOrNull()?.id.orEmpty()) }
+    val selectedCloneProfileId = project.selectedVoiceProfileId.ifBlank { voiceProfiles.firstOrNull()?.id.orEmpty() }
 
     val overlayImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null || scene == null) return@rememberLauncherForActivityResult
@@ -1332,15 +1336,33 @@ private fun MotionScenesAndTemplatesTab(
                 voiceProfiles.forEach { vp ->
                     FilterChip(
                         selected = selectedCloneProfileId == vp.id,
-                        onClick = { selectedCloneProfileId = vp.id },
+                        onClick = { onUpdateProject(project.copy(selectedVoiceProfileId = vp.id)) },
                         label = { Text(vp.name) }
                     )
                 }
             }
         }
 
+        if (project.voiceSource in listOf(
+                MotionVoiceSource.GEMINI_TTS,
+                MotionVoiceSource.OMNIVOICE_FREE_CLONE,
+                MotionVoiceSource.OFFLINE_ANDROID_TTS
+            )
+        ) {
+            Text("گوینده فارسی (آنلاین / پشتیبان):", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                GeminiVoice.entries.forEach { gv ->
+                    FilterChip(
+                        selected = project.narratorVoice == gv,
+                        onClick = { onUpdateProject(project.copy(narratorVoice = gv)) },
+                        label = { Text(gv.titleFa) }
+                    )
+                }
+            }
+        }
+
         val sceneWav = motionStorage.sceneAudioFile(project.id, scene.id)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (project.voiceSource == MotionVoiceSource.MANUAL_MIC) {
                 Button(onClick = {
                     if (isRecordingMic) {
@@ -1370,77 +1392,32 @@ private fun MotionScenesAndTemplatesTab(
                 }
             } else {
                 Button(
-                    enabled = !synthesizingVoice && scene.narrationText.isNotBlank(),
+                    enabled = !synthesizingVoice && !synthesizingAll && scene.narrationText.isNotBlank(),
                     onClick = {
                         scope.launch {
                             synthesizingVoice = true
-                            val result: Result<Float> = when (project.voiceSource) {
-                                MotionVoiceSource.GEMINI_TTS -> {
-                                    val apiRes = geminiTtsService.synthesizeSpeech(
-                                        settings = settings,
-                                        text = scene.narrationText,
-                                        voiceConfig = VoiceConfig(),
-                                        outWavFile = sceneWav
-                                    )
-                                    if (apiRes.isSuccess) apiRes
-                                    else com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
-                                        context = context,
-                                        text = scene.narrationText,
-                                        outWavFile = sceneWav
-                                    )
-                                }
-                                MotionVoiceSource.OMNIVOICE_FREE_CLONE -> {
-                                    val prof = voiceProfiles.firstOrNull { it.id == selectedCloneProfileId }
-                                    if (prof == null || !File(prof.refAudioPath).exists()) {
-                                        com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
-                                            context = context,
-                                            text = scene.narrationText,
-                                            outWavFile = sceneWav
-                                        )
-                                    } else {
-                                        val omniRes = omniVoiceService.cloneAndSynthesize(
-                                            spaceBaseUrl = settings.omniVoiceSpaceUrl,
-                                            targetText = scene.narrationText,
-                                            refAudioFile = File(prof.refAudioPath),
-                                            refText = prof.refText,
-                                            speed = 1.04f,
-                                            outWavFile = sceneWav,
-                                            relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
-                                        )
-                                        if (omniRes.isSuccess) omniRes
-                                        else com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
-                                            context = context,
-                                            text = scene.narrationText,
-                                            outWavFile = sceneWav
-                                        )
-                                    }
-                                }
-                                MotionVoiceSource.OFFLINE_ANDROID_TTS -> com.dadeyar.studio.engine.OfflineAndroidTtsEngine.synthesizeToWav(
-                                    context = context,
-                                    text = scene.narrationText,
-                                    outWavFile = sceneWav
-                                )
-                                MotionVoiceSource.VOICESTUDIO_CLONE -> {
-                                    val voices = voiceStudioService.listVoices(settings.voiceStudioUrl, settings.voiceStudioApiKey).getOrNull().orEmpty()
-                                    val vid = voices.firstOrNull()?.id.orEmpty()
-                                    voiceStudioService.synthesize(
-                                        baseUrl = settings.voiceStudioUrl,
-                                        apiKey = settings.voiceStudioApiKey,
-                                        voiceId = vid,
-                                        text = scene.narrationText,
-                                        speed = 1.0f,
-                                        outWavFile = sceneWav
-                                    )
-                                }
-                                MotionVoiceSource.MANUAL_MIC -> Result.success(scene.durationSec)
-                            }
+                            val result = MotionVoiceSynthesizer.synthesizeSceneVoice(
+                                context = context,
+                                project = project,
+                                narrationText = scene.narrationText,
+                                outWavFile = sceneWav,
+                                settings = settings,
+                                voiceProfiles = voiceProfiles,
+                                geminiTtsService = geminiTtsService,
+                                omniVoiceService = omniVoiceService,
+                                voiceStudioService = voiceStudioService,
+                                selectedProfileIdOverride = selectedCloneProfileId
+                            )
                             synthesizingVoice = false
-                            result.onSuccess { dur ->
+                            result.onSuccess { vRes ->
                                 val list = project.scenes.toMutableList()
-                                list[safeIdx] = scene.copy(audioFileName = sceneWav.name, durationSec = (dur + 0.4f).coerceIn(3f, 20f))
+                                list[safeIdx] = scene.copy(
+                                    audioFileName = sceneWav.name,
+                                    durationSec = (vRes.durationSec + 0.4f).coerceIn(3f, 20f)
+                                )
                                 onUpdateProject(project.copy(scenes = list))
                                 onAudioUpdated()
-                                onShowMessage("صدای سکانس آماده شد (${"%.1f".format(dur)}s) ✅")
+                                onShowMessage(vRes.statusMessageFa)
                             }.onFailure { err ->
                                 onShowMessage(err.localizedMessage ?: "خطا در تولید صدا")
                             }
@@ -1454,6 +1431,67 @@ private fun MotionScenesAndTemplatesTab(
                     }
                     Spacer(Modifier.width(6.dp))
                     Text("تولید صدای سکانس", color = Color.Black)
+                }
+
+                OutlinedButton(
+                    enabled = !synthesizingVoice && !synthesizingAll && project.scenes.any { it.narrationText.isNotBlank() },
+                    onClick = {
+                        scope.launch {
+                            synthesizingAll = true
+                            val list = project.scenes.toMutableList()
+                            var okCount = 0
+                            var usedFallbackAny = false
+                            var firstErr: String? = null
+                            for (i in list.indices) {
+                                val sc = list[i]
+                                if (sc.narrationText.isBlank()) continue
+                                val outF = motionStorage.sceneAudioFile(project.id, sc.id)
+                                val effProj = if (usedFallbackAny && project.voiceSource != MotionVoiceSource.GEMINI_TTS) {
+                                    project.copy(voiceSource = MotionVoiceSource.GEMINI_TTS)
+                                } else {
+                                    project
+                                }
+                                val r = MotionVoiceSynthesizer.synthesizeSceneVoice(
+                                    context = context,
+                                    project = effProj,
+                                    narrationText = sc.narrationText,
+                                    outWavFile = outF,
+                                    settings = settings,
+                                    voiceProfiles = voiceProfiles,
+                                    geminiTtsService = geminiTtsService,
+                                    omniVoiceService = omniVoiceService,
+                                    voiceStudioService = voiceStudioService,
+                                    selectedProfileIdOverride = selectedCloneProfileId
+                                )
+                                if (r.isSuccess) {
+                                    val vr = r.getOrThrow()
+                                    if (vr.usedFallback) usedFallbackAny = true
+                                    list[i] = sc.copy(
+                                        audioFileName = outF.name,
+                                        durationSec = (vr.durationSec + 0.4f).coerceIn(3f, 20f)
+                                    )
+                                    okCount++
+                                } else if (firstErr == null) {
+                                    firstErr = r.exceptionOrNull()?.localizedMessage
+                                }
+                            }
+                            synthesizingAll = false
+                            if (okCount > 0) {
+                                onUpdateProject(project.copy(scenes = list))
+                                onAudioUpdated()
+                                val fbNote = if (usedFallbackAny) " (با گوینده آنلاین پشتیبان)" else ""
+                                onShowMessage("صدای $okCount سکانس ساخته شد$fbNote ✅")
+                            } else {
+                                onShowMessage(firstErr ?: "خطا در تولید صدای سکانس‌ها")
+                            }
+                        }
+                    }
+                ) {
+                    if (synthesizingAll) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text("ساخت صوت همه سکانس‌ها")
                 }
             }
 

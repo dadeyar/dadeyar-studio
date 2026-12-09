@@ -65,7 +65,7 @@ import java.io.File
 private enum class DubVoiceMode(val titleFa: String) {
     CLONE_ORIGINAL("کلون صدای گوینده اصلی ویدئو (HuggingFace OmniVoice)"),
     CLONE_CUSTOM("کلون با فایل صدای دلخواه (HuggingFace OmniVoice)"),
-    GEMINI_TTS("گوینده آماده Gemini TTS")
+    GEMINI_TTS("گوینده هوشمند آنلاین (سریع و پایدار)")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -313,12 +313,13 @@ fun AutoDubScreen(
                                     return@launch
                                 }
 
+                                var usedOnlineFallback = false
                                 for ((i, seg) in segments.withIndex()) {
                                     progressRatio = (i + 1).toFloat() / (segments.size + 1).toFloat()
                                     progressMessage = "تولید صدای دوبله بخش ${i + 1} از ${segments.size}..."
                                     val segWav = File(workDir, "dub_seg_${i}_${System.currentTimeMillis()}.wav")
-                                    val synthRes = if (voiceMode == DubVoiceMode.GEMINI_TTS) {
-                                        delay(900L)
+                                    val synthRes = if (voiceMode == DubVoiceMode.GEMINI_TTS || usedOnlineFallback) {
+                                        if (voiceMode == DubVoiceMode.GEMINI_TTS && i > 0) delay(300L)
                                         geminiTtsService.synthesizeSpeech(
                                             settings = settings,
                                             text = seg.translatedText,
@@ -326,7 +327,7 @@ fun AutoDubScreen(
                                             outWavFile = segWav
                                         )
                                     } else {
-                                        omniVoiceService.cloneAndSynthesize(
+                                        val omniRes = omniVoiceService.cloneAndSynthesize(
                                             spaceBaseUrl = settings.omniVoiceSpaceUrl,
                                             targetText = seg.translatedText,
                                             refAudioFile = refFile!!,
@@ -335,6 +336,23 @@ fun AutoDubScreen(
                                             outWavFile = segWav,
                                             relayConfig = com.dadeyar.studio.network.GatewayRelayConfig.fromSettings(settings)
                                         )
+                                        if (omniRes.isFailure && GeminiTtsService.canUseOnlineTts(settings)) {
+                                            progressMessage = "سهمیه رایگان کلون صدا پر است؛ تولید بخش ${i + 1} با گوینده آنلاین..."
+                                            val fallbackRes = geminiTtsService.synthesizeSpeech(
+                                                settings = settings,
+                                                text = seg.translatedText,
+                                                voiceConfig = VoiceConfig(geminiVoice = selectedGeminiVoice),
+                                                outWavFile = segWav
+                                            )
+                                            if (fallbackRes.isSuccess) {
+                                                usedOnlineFallback = true
+                                                fallbackRes
+                                            } else {
+                                                omniRes
+                                            }
+                                        } else {
+                                            omniRes
+                                        }
                                     }
                                     if (synthRes.isFailure) {
                                         snackbar.showSnackbar(synthRes.exceptionOrNull()?.localizedMessage ?: "خطا در تولید صدای بخش ${i + 1}")
@@ -358,7 +376,12 @@ fun AutoDubScreen(
                                 val muxRes = VideoAudioMuxer.muxVideoWithDubbedWav(context, videoUri, mixedWav, outMp4)
                                 muxRes.onSuccess { file ->
                                     outputMp4File = file
-                                    snackbar.showSnackbar("ویدئوی دوبله‌شده با موفقیت ساخته شد ✅")
+                                    val fbMsg = if (usedOnlineFallback) {
+                                        "ویدئوی دوبله‌شده ساخته شد ✅ (به‌دلیل پر بودن سهمیه رایگان کلون صدا، از گوینده هوشمند آنلاین استفاده شد)"
+                                    } else {
+                                        "ویدئوی دوبله‌شده با موفقیت ساخته شد ✅"
+                                    }
+                                    snackbar.showSnackbar(fbMsg)
                                 }.onFailure { err ->
                                     snackbar.showSnackbar(err.localizedMessage ?: "خطا در خروجی گرفتن ویدئو")
                                 }

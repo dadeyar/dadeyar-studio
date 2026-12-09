@@ -50,16 +50,26 @@ object OfflineAndroidTtsEngine {
                 )
             }
 
-            // Pick Persian locale if installed on device, otherwise default locale cleanly
+            // Pick Persian locale if installed on device; reject silent English fallback for Persian text
+            val needsPersian = WavUtils.containsPersianOrArabic(cleanText)
             val faLocale = Locale("fa", "IR")
+            val faOnly = Locale("fa")
+            var persianSelected = false
             val avail = tts.isLanguageAvailable(faLocale)
             if (avail >= TextToSpeech.LANG_AVAILABLE) {
-                tts.language = faLocale
-            } else {
-                val faOnly = Locale("fa")
-                if (tts.isLanguageAvailable(faOnly) >= TextToSpeech.LANG_AVAILABLE) {
-                    tts.language = faOnly
-                }
+                val res = tts.setLanguage(faLocale)
+                persianSelected = res >= TextToSpeech.LANG_AVAILABLE
+            }
+            if (!persianSelected && tts.isLanguageAvailable(faOnly) >= TextToSpeech.LANG_AVAILABLE) {
+                val res = tts.setLanguage(faOnly)
+                persianSelected = res >= TextToSpeech.LANG_AVAILABLE
+            }
+            if (needsPersian && !persianSelected) {
+                return@withContext Result.failure(
+                    IllegalStateException(
+                        "بسته صدای فارسی در Google TTS دستگاه نصب نیست (از تنظیمات اندروید → Text-to-Speech زبان فارسی را دانلود کنید یا از گوینده هوشمند آنلاین استفاده کنید)."
+                    )
+                )
             }
             tts.setSpeechRate(speechRate.coerceIn(0.75f, 1.35f))
 
@@ -89,19 +99,31 @@ object OfflineAndroidTtsEngine {
 
             if (!synthSuccess || !tempRaw.exists() || tempRaw.length() < 64) {
                 return@withContext Result.failure(
-                    RuntimeException("بسته صدای فارسی در Google TTS دستگاه نصب نیست (از تنظیمات اندروید Text-to-Speech زبان فارسی را دانلود کنید یا کلون صدای آنلاین را بزنید).")
+                    RuntimeException("بسته صدای فارسی در Google TTS دستگاه نصب نیست (از تنظیمات اندروید Text-to-Speech زبان فارسی را دانلود کنید یا گوینده هوشمند آنلاین را بزنید).")
                 )
             }
 
             withContext(Dispatchers.IO) {
                 outWavFile.parentFile?.mkdirs()
                 val dec = AudioDecoder.decodeFileToMono44100Wav(tempRaw, outWavFile)
-                if (dec.isSuccess) {
-                    Result.success(dec.getOrThrow().coerceAtLeast(1.2f))
-                } else {
-                    tempRaw.copyTo(outWavFile, overwrite = true)
-                    Result.success(WavUtils.getWavDurationSec(outWavFile).coerceAtLeast(1.5f))
+                if (dec.isFailure) {
+                    if (WavUtils.readWavHeader(tempRaw) != null) {
+                        tempRaw.copyTo(outWavFile, overwrite = true)
+                    } else {
+                        outWavFile.delete()
+                        return@withContext Result.failure(
+                            RuntimeException("فایل خروجی گوینده آفلاین معتبر نبود: ${dec.exceptionOrNull()?.localizedMessage ?: "نامشخص"}")
+                        )
+                    }
                 }
+                val stats = WavUtils.analyzeWavAudio(outWavFile)
+                if (stats == null || !stats.isAudible) {
+                    outWavFile.delete()
+                    return@withContext Result.failure(
+                        RuntimeException("گوینده آفلاین دستگاه صدای قابل‌شنیدنی تولید نکرد؛ بسته زبان فارسی Google TTS روی دستگاه کامل نصب نیست.")
+                    )
+                }
+                Result.success(stats.durationSec.coerceAtLeast(0.8f))
             }
         } catch (e: Exception) {
             Result.failure(RuntimeException("خطای گوینده آفلاین دستگاه: ${e.localizedMessage ?: "نامشخص"}", e))

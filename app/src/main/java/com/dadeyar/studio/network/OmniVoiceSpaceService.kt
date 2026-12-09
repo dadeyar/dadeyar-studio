@@ -81,24 +81,38 @@ class OmniVoiceSpaceService(
             val dlReqBuilder = Request.Builder().url(audioUrl).get()
             relayConfig?.applyAuthIfNeeded(dlReqBuilder, audioUrl)
             val dlReq = dlReqBuilder.build()
-            val tempDl = File(outWavFile.parentFile ?: refAudioFile.parentFile, "omnivoice_dl_${System.currentTimeMillis()}.tmp")
-            try {
-                client.newCall(dlReq).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        throw RuntimeException("خطای دانلود فایل صوتی کلون‌شده (${resp.code})")
-                    }
-                    val stream = resp.body?.byteStream() ?: throw IllegalStateException("فایل صوتی خالی بود.")
-                    stream.use { inp -> tempDl.outputStream().use { inp.copyTo(it) } }
+            val bytesAndCt = client.newCall(dlReq).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw RuntimeException("خطای دانلود فایل صوتی کلون‌شده (${resp.code})")
                 }
-                if (tempDl.length() < 100L) throw IllegalStateException("فایل صوتی خالی بود.")
+                val bytes = resp.body?.bytes() ?: throw IllegalStateException("فایل صوتی خالی بود.")
+                bytes to resp.header("Content-Type").orEmpty()
+            }
+            val rawBytes = bytesAndCt.first
+            val contentType = bytesAndCt.second
+            if (rawBytes.size < 128 || WavUtils.isLikelyJsonOrTextError(rawBytes)) {
+                throw IllegalStateException("فایل صوتی کلون‌شده معتبر نبود یا خطای متنی دریافت شد.")
+            }
+            val ext = WavUtils.detectAudioExtension(rawBytes, contentType)
+            val tempDl = File(outWavFile.parentFile ?: refAudioFile.parentFile, "omnivoice_dl_${System.currentTimeMillis()}.$ext")
+            try {
+                tempDl.writeBytes(rawBytes)
                 outWavFile.parentFile?.mkdirs()
                 val decodeRes = AudioDecoder.decodeFileToMono44100Wav(tempDl, outWavFile)
-                if (decodeRes.isSuccess) {
-                    return@withContext Result.success(decodeRes.getOrThrow().coerceAtLeast(1.5f))
+                if (decodeRes.isFailure) {
+                    if (WavUtils.readWavHeader(tempDl) != null) {
+                        tempDl.copyTo(outWavFile, overwrite = true)
+                    } else {
+                        outWavFile.delete()
+                        throw RuntimeException("خطا در تبدیل خروجی صوتی کلون‌شده ($ext): ${decodeRes.exceptionOrNull()?.localizedMessage ?: "نامشخص"}")
+                    }
                 }
-                tempDl.copyTo(outWavFile, overwrite = true)
-                val dur = WavUtils.getWavDurationSec(outWavFile).coerceAtLeast(1.5f)
-                Result.success(dur)
+                val stats = WavUtils.analyzeWavAudio(outWavFile)
+                if (stats == null || !stats.isAudible) {
+                    outWavFile.delete()
+                    throw IllegalStateException("فایل صوتی کلون‌شده خالی یا بی‌صدا بود.")
+                }
+                Result.success(stats.durationSec.coerceAtLeast(1.0f))
             } finally {
                 tempDl.delete()
             }

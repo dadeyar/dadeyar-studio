@@ -1,6 +1,7 @@
 package com.dadeyar.studio.network
 
 import com.dadeyar.studio.data.VoiceStudioVoice
+import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.WavUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -148,13 +149,38 @@ class VoiceStudioService {
                 if (!resp.isSuccessful) {
                     return@withContext Result.failure(RuntimeException("خطای تولید صدا در VoiceStudio (${resp.code})"))
                 }
-                val bytes = resp.body?.bytes() ?: return@withContext Result.failure(
-                    RuntimeException("فایل صوتی از سرور دریافت نشد.")
-                )
+                val bytes = resp.body?.bytes()
+                if (bytes == null || bytes.size < 128) {
+                    return@withContext Result.failure(RuntimeException("فایل صوتی از سرور دریافت نشد."))
+                }
+                if (WavUtils.isLikelyJsonOrTextError(bytes)) {
+                    return@withContext Result.failure(RuntimeException("پاسخ خطای متنی از سرور VoiceStudio دریافت شد."))
+                }
                 outWavFile.parentFile?.mkdirs()
-                outWavFile.writeBytes(bytes)
-                val dur = WavUtils.getWavDurationSec(outWavFile).coerceAtLeast(1.5f)
-                Result.success(dur)
+                val ext = WavUtils.detectAudioExtension(bytes, resp.header("Content-Type").orEmpty())
+                val tempFile = File(outWavFile.parentFile, "vs_raw_${System.currentTimeMillis()}.$ext")
+                try {
+                    tempFile.writeBytes(bytes)
+                    val decRes = AudioDecoder.decodeFileToMono44100Wav(tempFile, outWavFile)
+                    if (decRes.isFailure) {
+                        if (WavUtils.readWavHeader(tempFile) != null) {
+                            tempFile.copyTo(outWavFile, overwrite = true)
+                        } else {
+                            outWavFile.delete()
+                            return@withContext Result.failure(
+                                RuntimeException("فایل صوتی VoiceStudio قابل رمزگشایی نبود ($ext).")
+                            )
+                        }
+                    }
+                } finally {
+                    tempFile.delete()
+                }
+                val stats = WavUtils.analyzeWavAudio(outWavFile)
+                if (stats == null || !stats.isAudible) {
+                    outWavFile.delete()
+                    return@withContext Result.failure(RuntimeException("فایل صوتی خروجی VoiceStudio خالی یا بی‌صدا بود."))
+                }
+                Result.success(stats.durationSec.coerceAtLeast(1.0f))
             }
         } catch (e: Exception) {
             Result.failure(RuntimeException("خطای ارتباط با VoiceStudio: ${e.localizedMessage ?: "نامشخص"}"))

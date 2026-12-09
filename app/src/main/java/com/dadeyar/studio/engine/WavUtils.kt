@@ -30,6 +30,102 @@ object WavUtils {
         val samples: ShortArray
     )
 
+    data class WavAudioStats(
+        val durationSec: Float,
+        val peakAbs: Int,
+        val rms: Double,
+        val activeRatio: Double,
+        val isAudible: Boolean
+    )
+
+    fun containsPersianOrArabic(text: String): Boolean =
+        Regex("[\\u0600-\\u06FF]").containsMatchIn(text)
+
+    fun isLikelyJsonOrTextError(bytes: ByteArray): Boolean {
+        if (bytes.isEmpty()) return true
+        val sampleLen = min(bytes.size, 64)
+        val preview = String(bytes, 0, sampleLen, Charsets.UTF_8).trimStart().lowercase()
+        return preview.startsWith("{") ||
+            preview.startsWith("[") ||
+            preview.startsWith("<!doctype") ||
+            preview.startsWith("<html") ||
+            preview.startsWith("error:")
+    }
+
+    fun detectAudioExtension(bytes: ByteArray, contentType: String = ""): String {
+        val ct = contentType.lowercase()
+        if (bytes.size >= 12 &&
+            String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(bytes, 8, 4, Charsets.US_ASCII) == "WAVE"
+        ) {
+            return "wav"
+        }
+        if (bytes.size >= 3 && String(bytes, 0, 3, Charsets.US_ASCII) == "ID3") return "mp3"
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && (bytes[1].toInt() and 0xE0) == 0xE0) return "mp3"
+        if (bytes.size >= 4 && String(bytes, 0, 4, Charsets.US_ASCII) == "OggS") return "ogg"
+        if (bytes.size >= 4 && String(bytes, 0, 4, Charsets.US_ASCII) == "fLaC") return "flac"
+        if (bytes.size >= 12 && String(bytes, 4, 4, Charsets.US_ASCII) == "ftyp") return "m4a"
+        return when {
+            ct.contains("mpeg") || ct.contains("mp3") -> "mp3"
+            ct.contains("wav") -> "wav"
+            ct.contains("ogg") -> "ogg"
+            ct.contains("flac") -> "flac"
+            ct.contains("mp4") || ct.contains("aac") || ct.contains("m4a") -> "m4a"
+            else -> "tmp"
+        }
+    }
+
+    fun analyzeWavAudio(file: File): WavAudioStats? {
+        val hdr = readWavHeader(file) ?: return null
+        if (hdr.bitsPerSample != 16 || hdr.dataSize <= 0L) return null
+        val frameBytes = hdr.channels.coerceAtLeast(1) * 2
+        val totalSamples = hdr.dataSize / 2L
+        if (totalSamples <= 0L) return null
+        val durationSec = (hdr.dataSize.toDouble() / (frameBytes.toDouble() * hdr.sampleRate.toDouble())).toFloat()
+
+        return runCatching {
+            var peakAbs = 0
+            var sumSq = 0.0
+            var activeCount = 0L
+            var readSampleCount = 0L
+            val chunk = ByteArray(32 * 1024)
+            val bb = ByteBuffer.wrap(chunk).order(ByteOrder.LITTLE_ENDIAN)
+
+            RandomAccessFile(file, "r").use { raf ->
+                raf.seek(hdr.dataOffset)
+                var remaining = hdr.dataSize
+                while (remaining >= 2L) {
+                    val toRead = min(chunk.size.toLong(), remaining).toInt() and 0x7FFFFFFE
+                    if (toRead <= 0) break
+                    val n = raf.read(chunk, 0, toRead)
+                    if (n <= 1) break
+                    val even = n and 0x7FFFFFFE
+                    for (i in 0 until even step 2) {
+                        val s = bb.getShort(i).toInt()
+                        val a = abs(s)
+                        if (a > peakAbs) peakAbs = a
+                        sumSq += s.toDouble() * s.toDouble()
+                        if (a > 200) activeCount++
+                        readSampleCount++
+                    }
+                    remaining -= n.toLong()
+                }
+            }
+
+            if (readSampleCount <= 0L) return null
+            val rms = kotlin.math.sqrt(sumSq / readSampleCount.toDouble())
+            val activeRatio = activeCount.toDouble() / readSampleCount.toDouble()
+            val isAudible = durationSec >= 0.35f && peakAbs >= 350 && rms >= 35.0
+            WavAudioStats(
+                durationSec = durationSec,
+                peakAbs = peakAbs,
+                rms = rms,
+                activeRatio = activeRatio,
+                isAudible = isAudible
+            )
+        }.getOrNull()
+    }
+
     fun buildWavHeaderBytes(dataSize: Long, sampleRate: Int = 44100, channels: Int = 1): ByteArray {
         val clampedSize = dataSize.coerceAtLeast(0L).coerceAtMost(0xFFFFFFFEL - 36L).toInt()
         val buf = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
