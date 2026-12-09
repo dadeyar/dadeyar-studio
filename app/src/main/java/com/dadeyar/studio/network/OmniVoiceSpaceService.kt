@@ -55,6 +55,7 @@ class OmniVoiceSpaceService(
                 colabBaseUrl = cleanColab,
                 targetText = targetText,
                 refAudioFile = refAudioFile,
+                refText = refText,
                 speed = speed,
                 outWavFile = outWavFile,
                 relayConfig = if (colabUseRelay) relayConfig else null
@@ -172,6 +173,7 @@ class OmniVoiceSpaceService(
         colabBaseUrl: String,
         targetText: String,
         refAudioFile: File,
+        refText: String,
         speed: Float,
         outWavFile: File,
         relayConfig: GatewayRelayConfig?
@@ -180,6 +182,7 @@ class OmniVoiceSpaceService(
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("text", targetText.trim())
+            .addFormDataPart("ref_text", refText.trim())
             .addFormDataPart("speed", speed.coerceIn(0.75f, 1.35f).toString())
             .addFormDataPart("ref_audio", refAudioFile.name, refAudioFile.asRequestBody("audio/wav".toMediaType()))
             .build()

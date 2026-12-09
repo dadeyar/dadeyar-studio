@@ -168,7 +168,7 @@ class VoiceOverReliabilityTests {
         val script = ColabNotebookHelper.getOneCellColabScript()
         assertTrue(script.contains("/api/voice-clone"))
         assertTrue(script.contains("/api/voice-convert"))
-        assertTrue(script.contains("edge-tts"))
+        assertTrue(script.contains("omnivoice"))
     }
 
     @Test

@@ -53,8 +53,8 @@ object ColabNotebookHelper {
     }
 
     fun getOneCellColabScript(): String = """
-# === Dadeyar Studio Free T4 GPU Video Server (Colab / Kaggle 1-Cell) ===
-!pip install -q fastapi uvicorn python-multipart diffusers transformers accelerate imageio[ffmpeg] pillow edge-tts
+# === Dadeyar Studio Free T4 GPU Video & Voice Server (Colab / Kaggle 1-Cell) ===
+!pip install -q omnivoice soundfile fastapi uvicorn python-multipart diffusers "transformers>=5.3.0" accelerate sentencepiece imageio[ffmpeg] pillow
 !wget -q https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -O /usr/local/bin/cloudflared && chmod +x /usr/local/bin/cloudflared
 
 import base64, io, os, subprocess, threading, time, uuid
@@ -67,11 +67,17 @@ from diffusers import LTXPipeline, LTXImageToVideoPipeline
 from diffusers.utils import export_to_video
 
 dtype = torch.bfloat16 if (torch.cuda.is_available() and torch.cuda.is_bf16_supported()) else torch.float16
-print("Loading Lightricks/LTX-Video with CPU offload for free T4 GPU...")
-pipe_t2v = LTXPipeline.from_pretrained("Lightricks/LTX-Video", torch_dtype=dtype)
-pipe_t2v.enable_model_cpu_offload()
-pipe_t2v.vae.enable_tiling()
+pipe_t2v = None
 pipe_i2v = None
+
+def get_t2v_pipe():
+    global pipe_t2v
+    if pipe_t2v is None:
+        print("Loading Lightricks/LTX-Video with CPU offload for free T4 GPU...")
+        pipe_t2v = LTXPipeline.from_pretrained("Lightricks/LTX-Video", torch_dtype=dtype)
+        pipe_t2v.enable_model_cpu_offload()
+        pipe_t2v.vae.enable_tiling()
+    return pipe_t2v
 
 app = FastAPI(title="Dadeyar Free GPU Video Server")
 jobs = {}
@@ -92,12 +98,13 @@ def run_job(jid: str, req: VideoReq):
         num_frames = max(25, min(121, int(req.duration_sec * 16) // 8 * 8 + 1))
         w = max(256, min(768, (req.width // 32) * 32))
         h = max(256, min(768, (req.height // 32) * 32))
+        base_pipe = get_t2v_pipe()
         raw_b64 = (req.image_base64 or req.image_b64 or "").strip()
         if raw_b64:
             if "," in raw_b64:
                 raw_b64 = raw_b64.split(",", 1)[1]
             if pipe_i2v is None:
-                pipe_i2v = LTXImageToVideoPipeline.from_pipe(pipe_t2v)
+                pipe_i2v = LTXImageToVideoPipeline.from_pipe(base_pipe)
             init_img = Image.open(io.BytesIO(base64.b64decode(raw_b64))).convert("RGB").resize((w, h))
             frames = pipe_i2v(
                 image=init_img,
@@ -109,7 +116,7 @@ def run_job(jid: str, req: VideoReq):
                 num_inference_steps=28,
             ).frames[0]
         else:
-            frames = pipe_t2v(
+            frames = base_pipe(
                 prompt=req.prompt,
                 negative_prompt="blurry, distorted face, text watermark, low quality",
                 width=w,
@@ -148,11 +155,33 @@ def dl(jid: str):
     return FileResponse(item["path"], media_type="video/mp4", filename=f"{jid}.mp4")
 
 def ensure_seedvc_repo():
-    if not os.path.isdir("/tmp/seed-vc/.git"):
-        subprocess.run(["git", "clone", "--depth", "1", "https://github.com/Plachta/seed-vc.git", "/tmp/seed-vc"], check=True)
-        req_f = "/tmp/seed-vc/requirements.txt"
-        if os.path.isfile(req_f):
-            subprocess.run(["pip", "install", "-q", "-r", req_f], check=False)
+    if not os.path.isdir("/tmp/seed-vc/modules"):
+        subprocess.run(["rm", "-rf", "/tmp/seed-vc"], check=False)
+        subprocess.run(["git", "clone", "--depth", "1", "https://huggingface.co/spaces/Plachta/Seed-VC", "/tmp/seed-vc"], check=True)
+        subprocess.run(["pip", "install", "-q", "munch", "einops", "descript-audio-codec", "hydra-core", "pydub"], check=False)
+
+omnivoice_model = None
+seedvc_wrapper = None
+
+def get_omnivoice_model():
+    global omnivoice_model
+    if omnivoice_model is None:
+        from omnivoice import OmniVoice
+        print("Loading k2-fsa/OmniVoice on T4 GPU...")
+        omnivoice_model = OmniVoice.from_pretrained("k2-fsa/OmniVoice", device_map="cuda:0", dtype=dtype)
+    return omnivoice_model
+
+def get_seedvc_wrapper():
+    global seedvc_wrapper
+    if seedvc_wrapper is None:
+        ensure_seedvc_repo()
+        import sys
+        if "/tmp/seed-vc" not in sys.path:
+            sys.path.insert(0, "/tmp/seed-vc")
+        from seed_vc_wrapper import SeedVCWrapper
+        print("Loading SeedVCWrapper on T4 GPU...")
+        seedvc_wrapper = SeedVCWrapper()
+    return seedvc_wrapper
 
 @app.post("/api/voice-convert")
 async def voice_convert(
@@ -162,62 +191,68 @@ async def voice_convert(
     auto_f0_adjust: str = Form("true"),
     pitch_shift: int = Form(0),
 ):
-    ensure_seedvc_repo()
+    import soundfile as sf
     wid = str(uuid.uuid4())[:8]
     wdir = f"/tmp/dadeyar_vc_{wid}"
     os.makedirs(wdir, exist_ok=True)
-    src_p, ref_p, out_dir = f"{wdir}/src.wav", f"{wdir}/ref.wav", f"{wdir}/out"
-    os.makedirs(out_dir, exist_ok=True)
+    src_p, ref_p, out_p = f"{wdir}/src.wav", f"{wdir}/ref.wav", f"{wdir}/vc_{wid}.wav"
     with open(src_p, "wb") as f:
         f.write(await source_audio.read())
     with open(ref_p, "wb") as f:
         f.write(await target_audio.read())
-    cmd = [
-        "python3", "/tmp/seed-vc/inference.py",
-        "--source", src_p, "--target", ref_p, "--output", out_dir,
-        "--diffusion-steps", "18",
-        "--f0-condition", "True" if singing_mode.lower() == "true" else "False",
-        "--auto-f0-adjust", "True" if auto_f0_adjust.lower() == "true" else "False",
-        "--semi-tone-shift", str(int(pitch_shift)),
-        "--fp16", "True",
-    ]
-    res = subprocess.run(cmd, cwd="/tmp/seed-vc", capture_output=True, text=True)
-    wavs = [os.path.join(out_dir, fn) for fn in os.listdir(out_dir) if fn.endswith(".wav")] if os.path.isdir(out_dir) else []
-    if res.returncode != 0 or not wavs:
-        raise HTTPException(500, (res.stderr or res.stdout or "Seed-VC failed")[-250:])
-    return FileResponse(wavs[0], media_type="audio/wav", filename=f"vc_{wid}.wav")
+    try:
+        vc = get_seedvc_wrapper()
+        final_audio = None
+        for _, full_aud in vc.convert_voice(
+            source=src_p,
+            target=ref_p,
+            diffusion_steps=16,
+            length_adjust=1.0,
+            inference_cfg_rate=0.7,
+            f0_condition=(singing_mode.lower() == "true"),
+            auto_f0_adjust=(auto_f0_adjust.lower() == "true"),
+            pitch_shift=int(pitch_shift),
+            stream_output=True,
+        ):
+            if full_aud is not None:
+                final_audio = full_aud
+        if final_audio is None:
+            raise RuntimeError("Seed-VC returned empty audio")
+        if isinstance(final_audio, tuple):
+            sr, wav_np = final_audio
+        else:
+            sr, wav_np = getattr(vc, "sr", 22050), final_audio
+        sf.write(out_p, wav_np, int(sr))
+        return FileResponse(out_p, media_type="audio/wav", filename=f"vc_{wid}.wav")
+    except Exception as e:
+        raise HTTPException(500, f"Seed-VC error: {e}")
 
 @app.post("/api/voice-clone")
 async def voice_clone(
     ref_audio: UploadFile = File(...),
     text: str = Form(...),
     speed: float = Form(1.0),
+    ref_text: str = Form(""),
 ):
-    import re
-    ensure_seedvc_repo()
+    import soundfile as sf
     wid = str(uuid.uuid4())[:8]
     wdir = f"/tmp/dadeyar_vclone_{wid}"
     os.makedirs(wdir, exist_ok=True)
-    ref_p, base_mp3, base_wav, out_dir = f"{wdir}/ref.wav", f"{wdir}/base.mp3", f"{wdir}/base.wav", f"{wdir}/out"
-    os.makedirs(out_dir, exist_ok=True)
+    ref_p, out_p = f"{wdir}/ref.wav", f"{wdir}/clone_{wid}.wav"
     with open(ref_p, "wb") as f:
         f.write(await ref_audio.read())
-    is_fa = bool(re.search(r"[\u0600-\u06FF]", text))
-    voice = "fa-IR-DilaraNeural" if is_fa else "en-US-AriaNeural"
-    pct = int(round((float(speed) - 1.0) * 100))
-    rate_arg = f"+{pct}%" if pct >= 0 else f"{pct}%"
-    subprocess.run(["edge-tts", "--voice", voice, "--rate", rate_arg, "--text", text.strip(), "--write-media", base_mp3], check=True)
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", base_mp3, "-ac", "1", "-ar", "44100", base_wav], check=True)
-    cmd = [
-        "python3", "/tmp/seed-vc/inference.py",
-        "--source", base_wav, "--target", ref_p, "--output", out_dir,
-        "--diffusion-steps", "16", "--f0-condition", "False", "--auto-f0-adjust", "False", "--fp16", "True",
-    ]
-    res = subprocess.run(cmd, cwd="/tmp/seed-vc", capture_output=True, text=True)
-    wavs = [os.path.join(out_dir, fn) for fn in os.listdir(out_dir) if fn.endswith(".wav")] if os.path.isdir(out_dir) else []
-    if res.returncode != 0 or not wavs:
-        raise HTTPException(500, (res.stderr or res.stdout or "Voice clone failed")[-250:])
-    return FileResponse(wavs[0], media_type="audio/wav", filename=f"clone_{wid}.wav")
+    try:
+        model = get_omnivoice_model()
+        audios = model.generate(
+            text=text.strip(),
+            ref_audio=ref_p,
+            ref_text=(ref_text.strip() or None),
+            speed=float(speed),
+        )
+        sf.write(out_p, audios[0], 24000)
+        return FileResponse(out_p, media_type="audio/wav", filename=f"clone_{wid}.wav")
+    except Exception as e:
+        raise HTTPException(500, f"OmniVoice clone error: {e}")
 
 threading.Thread(target=lambda: uvicorn.run(app, host="0.0.0.0", port=7860, log_level="warning"), daemon=True).start()
 time.sleep(2)
