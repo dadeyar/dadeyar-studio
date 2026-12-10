@@ -17,6 +17,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import kotlin.math.roundToInt
 
 data class CharacterPromptBundle(
     val name: String,
@@ -36,8 +37,9 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         return aiService.generateText(
             settings = settings,
             systemPrompt = PersianSpeechNormalizer.IRANIAN_PERSIAN_DIACRITIC_SYSTEM_RULE.trimIndent(),
-            userPrompt = cleanInput
-        ).map { raw -> PersianSpeechNormalizer.normalizePersianGlyphs(raw) }
+            userPrompt = cleanInput,
+            temperature = 0.2f
+        ).map { raw -> PersianSpeechNormalizer.sanitizeBrokenHarakat(raw) }
     }
 
     /**
@@ -94,15 +96,16 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
                 prompt = prompt,
                 mimeType = "audio/wav",
                 base64Data = b64,
-                suppressQualityReport = hasGeminiKeyPool
+                suppressQualityReport = hasGeminiKeyPool,
+                temperature = 0.15f
             )
             if (multimodalRes.isSuccess) {
-                return multimodalRes.map { PersianSpeechNormalizer.normalizePersianGlyphs(it) }
+                return multimodalRes.map { PersianSpeechNormalizer.sanitizeBrokenHarakat(it) }
             }
             if (hasGeminiKeyPool) {
-                val gemSttRes = aiService.generateAudioViaGeminiKeyPool(settings, prompt, b64)
+                val gemSttRes = aiService.generateAudioViaGeminiKeyPool(settings, prompt, b64, temperature = 0.15f)
                 if (gemSttRes.isSuccess) {
-                    return gemSttRes.map { PersianSpeechNormalizer.normalizePersianGlyphs(it) }
+                    return gemSttRes.map { PersianSpeechNormalizer.sanitizeBrokenHarakat(it) }
                 }
                 mmErrMsg = gemSttRes.exceptionOrNull()?.localizedMessage ?: multimodalRes.exceptionOrNull()?.localizedMessage
             } else {
@@ -151,28 +154,14 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
             val timestampedTranscript = sttChunksRes.getOrThrow().joinToString("\n") { (window, text) ->
                 "[${"%.1f".format(window.first)}s - ${"%.1f".format(window.second)}s]: $text"
             }
-            val segSysPrompt = """
-                You are a senior Iranian broadcast dubbing scriptwriter and voice director.
-                Transform the timestamped transcript below into natural, vivid, emotionally engaging timed segments within 0.0 to ${"%.1f".format(durSec)} seconds so a Persian voice actor can dub the video cleanly in sync.
-                Translate each segment into: ${targetLanguage.promptInstruction}.
-                CRITICAL TIMING & NATURAL FLOW RULES:
-                1. MERGE short adjacent fragments spoken by the same speaker into complete flowing sentences (typically 2.5s to 8.0s each) — NEVER split a 2-word lead-in like "Quick update" into its own tiny isolated segment unless there is a >0.6s pause or speaker switch.
-                2. STRICT WORD BUDGET: keep each translated segment concise — maximum ~1.9 words per second of (endSec - startSec) — so warm natural spoken dubbing finishes with comfortable breathing room before ${"%.1f".format(durSec)}s without rushing the ending syllable.
-                3. STRICT PERSIAN PROSODY (if Persian target):
-                   - Use lively, warm, expressive contemporary Iranian Tehrani Persian (NEVER Afghan Dari/Tajik terms, NEVER stiff literal word-for-word translation).
-                   - Avoid awkward transliterated English loanwords (e.g. avoid «ایرلاین‌ها», «رِزِرو», «آفر»); replace them with crisp native Iranian Persian words (e.g. «شرکت‌های هواپیمایی», «پروازها», «بلیت», «پیشنهاد ویژه») so neural voice engines pronounce every syllable smoothly.
-                   - Express natural speech cadence using flowing commas (،) between clauses and end punctuation only at the end — AVOID mid-sentence exclamation marks or semicolons (؛) and AVOID dense Arabic harakat (َ ِ ُ ْ).
-                Output STRICT JSON array ONLY:
-                [{"startSec": 0.2, "endSec": 7.6, "originalText": "...", "translatedText": "..."}]
-            """.trimIndent()
+            val segSysPrompt = buildDubbingPrompt(durSec, targetLanguage, isTranscriptInput = true)
             val segRes = aiService.generateText(
                 settings = settings,
                 systemPrompt = segSysPrompt,
-                userPrompt = "Total duration: ${"%.1f".format(durSec)}s\nTranscript chunks:\n$timestampedTranscript"
+                userPrompt = "Total duration: ${"%.1f".format(durSec)}s\nTranscript chunks:\n$timestampedTranscript",
+                temperature = 0.2f
             ).mapCatching { raw ->
-                val segs = parseDubSegmentsJson(raw)
-                if (segs.isEmpty()) throw IllegalStateException("گفتاری در صوت ویدئو تشخیص داده نشد.")
-                segs.map { it.copy(translatedText = PersianSpeechNormalizer.normalizePersianGlyphs(it.translatedText)) }
+                finalizeAndBalanceDubSegments(settings, raw, durSec, targetLanguage)
             }
             if (segRes.isSuccess) return segRes
         }
@@ -180,37 +169,32 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         // Priority 2 (Gateway Multimodal) -> Priority 3 (ZeroGPU-free Gemini Flash key-pool relay)
         if (wavFile16k.length() <= MAX_MULTIMODAL_AUDIO_BYTES) {
             val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
-            val prompt = """
-                Listen carefully to this audio track (total ${"%.1f".format(durSec)} seconds) and break all spoken dialogue into complete natural timed sentences (merge 1-2 word fragments into flowing sentences unless separated by a >0.6s pause).
-                Translate each segment into: ${targetLanguage.promptInstruction}.
-                Keep each translated segment strictly concise (~1.9 words per second max) so spoken dubbing fits comfortably inside (endSec - startSec) and ends with breathing room before ${"%.1f".format(durSec)}s.
-                If target language is Persian, strictly use lively, warm contemporary Iranian Tehrani Persian (never Afghan Dari, never stiff literal wording, avoid transliterated English loanwords like ایرلاین/رزرو), smooth commas (،) instead of mid-sentence ! or semicolons, and NO dense harakat clutter.
-                Output STRICT JSON array only (no markdown):
-                [{"startSec": 0.2, "endSec": 7.6, "originalText": "...", "translatedText": "..."}]
-            """.trimIndent()
+            val prompt = buildDubbingPrompt(durSec, targetLanguage, isTranscriptInput = false)
             val directRes = aiService.generateMultimodal(
                 settings = settings,
                 prompt = prompt,
                 mimeType = "audio/wav",
                 base64Data = b64,
-                suppressQualityReport = hasGeminiKeyPool
+                suppressQualityReport = hasGeminiKeyPool,
+                temperature = 0.2f
             )
             if (directRes.isSuccess) {
                 val parsed = runCatching {
-                    val segs = parseDubSegmentsJson(directRes.getOrThrow())
-                    if (segs.isEmpty()) throw IllegalStateException("گفتاری در صوت ویدئو تشخیص داده نشد.")
-                    segs.map { it.copy(translatedText = PersianSpeechNormalizer.normalizePersianGlyphs(it.translatedText)) }
+                    finalizeAndBalanceDubSegments(settings, directRes.getOrThrow(), durSec, targetLanguage)
                 }
                 if (parsed.isSuccess) return parsed
             }
             var poolErr: Throwable? = null
             if (hasGeminiKeyPool) {
-                val gemDirectRes = aiService.generateAudioViaGeminiKeyPool(settings, prompt, b64)
+                val gemDirectRes = aiService.generateAudioViaGeminiKeyPool(
+                    settings = settings,
+                    prompt = prompt,
+                    wavBytesBase64 = b64,
+                    temperature = 0.2f
+                )
                 if (gemDirectRes.isSuccess) {
                     val parsedGem = runCatching {
-                        val segs = parseDubSegmentsJson(gemDirectRes.getOrThrow())
-                        if (segs.isEmpty()) throw IllegalStateException("گفتاری در صوت ویدئو تشخیص داده نشد.")
-                        segs.map { it.copy(translatedText = PersianSpeechNormalizer.normalizePersianGlyphs(it.translatedText)) }
+                        finalizeAndBalanceDubSegments(settings, gemDirectRes.getOrThrow(), durSec, targetLanguage)
                     }
                     if (parsedGem.isSuccess) return parsedGem
                     poolErr = parsedGem.exceptionOrNull()
@@ -229,6 +213,88 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         return Result.failure(
             sttChunksRes.exceptionOrNull() ?: RuntimeException("تبدیل صوت فایل حجیم ناموفق بود؛ اتصال به /v1/audio/transcriptions را بررسی کنید.")
         )
+    }
+
+    private fun buildDubbingPrompt(
+        durSec: Float,
+        targetLanguage: DubTargetLanguage,
+        isTranscriptInput: Boolean
+    ): String {
+        val (minWords, maxWords) = computeDubbingWordBudget(durSec)
+        val sourceLine = if (isTranscriptInput) {
+            "Transform the timestamped transcript below into timed dubbing segments inside 0.0 to ${"%.1f".format(durSec)} seconds."
+        } else {
+            "Listen carefully to this audio track (total ${"%.1f".format(durSec)} seconds) and transcribe + break all spoken dialogue into timed segments."
+        }
+        return """
+            You are a senior Iranian broadcast dubbing scriptwriter and voice director.
+            $sourceLine
+            Translate each segment into: ${targetLanguage.promptInstruction}.
+            CRITICAL FIDELITY, WORD-BUDGET & TIMING RULES:
+            1. FULL FAITHFUL MEANING (NO OMISSIONS): Translate 100% of the core information, actions, entities, and second half of every sentence faithfully — NEVER truncate or drop important facts just to make a sentence ultra-short.
+            2. MATCH SPOKEN VIDEO DURATION: Target a total of $minWords to $maxWords words across the whole clip (~2.1 to 2.6 natural spoken words per second inside each segment's (endSec - startSec) window) by choosing crisp everyday spoken phrasing instead of wordy bureaucratic fillers, so audio aligns naturally with the ${"%.1f".format(durSec)}s video.
+            3. NATURAL SEGMENTATION: Merge short adjacent 1-3 word fragments from the same speaker into flowing complete sentences (typically 2.5s to 8.0s each) unless separated by a >0.6s pause.
+            4. CLEAN PERSIAN ORTHOGRAPHY & PROSODY (if Persian target):
+               - Use warm, lively contemporary Iranian Tehrani Persian (NEVER Afghan Dari/Tajik terms, NEVER stiff word-for-word phrasing).
+               - Write clean standard Persian WITHOUT harakat/diacritics on ordinary words (NEVER place َ ُ ِ ْ on کردن، شدن، رفتن؛ keep only natural tanwin like حتماً/لطفاً).
+               - Replace awkward loanwords (ایرلاین/رزرو) with fluent native words (شرکت‌های هواپیمایی، پروازها، بلیت).
+               - Use smooth commas (،) between clauses and end punctuation only at the end.
+            Output STRICT JSON array ONLY (no markdown):
+            [{"startSec": 0.2, "endSec": 7.6, "originalText": "...", "translatedText": "..."}]
+        """.trimIndent()
+    }
+
+    private suspend fun finalizeAndBalanceDubSegments(
+        settings: AppSettings,
+        rawJson: String,
+        durSec: Float,
+        targetLanguage: DubTargetLanguage
+    ): List<DubSegment> {
+        val rawSegs = parseDubSegmentsJson(rawJson)
+        if (rawSegs.isEmpty()) throw IllegalStateException("گفتاری در صوت ویدئو تشخیص داده نشد.")
+        val cleaned = rawSegs.map { seg ->
+            seg.copy(
+                translatedText = if (targetLanguage == DubTargetLanguage.PERSIAN) {
+                    PersianSpeechNormalizer.sanitizeBrokenHarakat(seg.translatedText)
+                } else {
+                    PersianSpeechNormalizer.normalizePersianGlyphs(seg.translatedText)
+                }
+            )
+        }
+        val issue = checkDubbingWordBudgetMismatch(cleaned, durSec) ?: return cleaned
+        val (minWords, maxWords) = computeDubbingWordBudget(durSec)
+        val inputJson = cleaned.joinToString(",\n", prefix = "[\n", postfix = "\n]") { seg ->
+            """{"startSec": ${seg.startSec}, "endSec": ${seg.endSec}, "originalText": ${jsonEscape(seg.originalText)}, "translatedText": ${jsonEscape(seg.translatedText)}}"""
+        }
+        val direction = if (issue < 0) {
+            "The current translation is INCOMPLETE (too short / dropped facts). Expand translatedText so 100% of originalText meaning is preserved cleanly in $minWords..$maxWords total words."
+        } else {
+            "The current translation is TOO WORDY for ${"%.1f".format(durSec)}s. Tighten verbose filler phrasing cleanly while keeping 100% of factual meaning so total words stay inside $minWords..$maxWords."
+        }
+        val refineSys = """
+            You are a bilingual broadcast dubbing editor. Target language: ${targetLanguage.promptInstruction}.
+            $direction
+            Keep exact same segment count (${cleaned.size}) and timestamps. Do NOT add harakat (`َ ُ ِ ْ`) to ordinary Persian words.
+            Output STRICT JSON array ONLY with fields startSec, endSec, originalText, translatedText.
+        """.trimIndent()
+        val refined = aiService.generateText(
+            settings = settings,
+            systemPrompt = refineSys,
+            userPrompt = inputJson,
+            temperature = 0.15f
+        ).mapCatching { parseDubSegmentsJson(it) }.getOrNull()
+        if (refined != null && refined.size == cleaned.size) {
+            return refined.map { seg ->
+                seg.copy(
+                    translatedText = if (targetLanguage == DubTargetLanguage.PERSIAN) {
+                        PersianSpeechNormalizer.sanitizeBrokenHarakat(seg.translatedText)
+                    } else {
+                        PersianSpeechNormalizer.normalizePersianGlyphs(seg.translatedText)
+                    }
+                )
+            }
+        }
+        return cleaned
     }
 
     private suspend fun transcribeWithGatewayChunking(
@@ -415,6 +481,40 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
             }
             return out
         }
+
+        fun computeDubbingWordBudget(durSec: Float): Pair<Int, Int> {
+            val safeDur = durSec.coerceAtLeast(2.0f)
+            val minWords = (safeDur * 1.75f).roundToInt().coerceAtLeast(3)
+            val maxWords = (safeDur * 2.75f).roundToInt().coerceAtLeast(minWords + 5)
+            return minWords to maxWords
+        }
+
+        /**
+         * Returns `-1` if translation severely dropped content, `+1` if too verbose for video duration,
+         * or `null` when word density matches the video timeline cleanly (~1.75 to 3.1 words/sec).
+         */
+        fun checkDubbingWordBudgetMismatch(segments: List<DubSegment>, totalDurSec: Float): Int? {
+            if (segments.isEmpty()) return null
+            val safeDur = totalDurSec.coerceAtLeast(2.0f)
+            val origWords = segments.sumOf { s -> s.originalText.trim().split(Regex("\\s+")).count { it.isNotBlank() } }
+            val transWords = segments.sumOf { s -> s.translatedText.trim().split(Regex("\\s+")).count { it.isNotBlank() } }
+            val (minWords, _) = computeDubbingWordBudget(safeDur)
+            if (origWords >= 10 && transWords < minWords && transWords < (origWords * 0.55f).roundToInt()) {
+                return -1
+            }
+            if (transWords > (safeDur * 3.10f).roundToInt()) {
+                return 1
+            }
+            return null
+        }
+
+        private fun jsonEscape(raw: String): String =
+            "\"" + raw
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "")
+                .replace("\t", "\\t") + "\""
 
         fun parseDubSegmentsJson(rawText: String): List<DubSegment> {
             val clean = stripCodeFences(rawText)

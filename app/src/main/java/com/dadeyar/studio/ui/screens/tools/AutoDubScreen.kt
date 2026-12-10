@@ -354,15 +354,15 @@ fun AutoDubScreen(
                                     progressRatio = (i + 1).toFloat() / (segments.size + 1).toFloat()
                                     progressMessage = "تولید صدای دوبله بخش ${i + 1} از ${segments.size}..."
                                     val segWav = File(workDir, "dub_seg_${i}_${System.currentTimeMillis()}.wav")
-                                    val slotSec = (seg.endSec - seg.startSec).coerceAtLeast(0.8f)
-                                    val wordCount = seg.translatedText.trim().split(Regex("\\s+")).count { it.isNotBlank() }
-                                    val wordsPerSec = wordCount.toFloat() / slotSec
-                                    val dynamicSpeed = when {
-                                        wordsPerSec > 3.1f -> 1.18f
-                                        wordsPerSec > 2.5f -> 1.10f
-                                        wordsPerSec < 1.2f && slotSec >= 2.8f -> 0.96f
-                                        else -> 1.0f
-                                    }
+                                    val nextStartBound = segments.getOrNull(i + 1)?.startSec
+                                        ?: (videoDurationSec - 0.14f)
+                                    val baseSlotSec = (seg.endSec - seg.startSec).coerceAtLeast(0.8f)
+                                    val maxWindowSec = (nextStartBound - seg.startSec - 0.05f).coerceAtLeast(baseSlotSec)
+                                    val dynamicSpeed = DubTrackAssembler.computeCalibratedSpeechSpeed(
+                                        text = seg.translatedText,
+                                        targetSlotSec = maxWindowSec,
+                                        isEdgeTts = chosenEngineMode == AiTtsMode.EDGE_TTS
+                                    )
                                     val segVoiceConfig = VoiceConfig(
                                         edgeVoice = selectedEdgeVoice,
                                         geminiVoice = selectedGeminiVoice,
@@ -453,6 +453,28 @@ fun AutoDubScreen(
                                     if (synthRes.isFailure) {
                                         snackbar.showSnackbar(synthRes.exceptionOrNull()?.localizedMessage ?: "خطا در تولید صدای بخش ${i + 1}")
                                         return@launch
+                                    }
+                                    // Closed-loop timing check for Edge-TTS: if generated audio noticeably overflows
+                                    // the video slot, re-synthesize natively at exact calibrated rate (no chipmunk WSOLA).
+                                    val measuredSec = synthRes.getOrThrow()
+                                    if ((chosenEngineMode == AiTtsMode.EDGE_TTS || usedEdgeFallbackFromGemini || usedEdgeFallbackFromElevenLabs) &&
+                                        measuredSec > maxWindowSec * 1.18f
+                                    ) {
+                                        val correctedSpeed = DubTrackAssembler.computeClosedLoopCorrectionSpeed(
+                                            currentSpeed = dynamicSpeed,
+                                            measuredAudioSec = measuredSec,
+                                            targetSlotSec = maxWindowSec
+                                        )
+                                        if (correctedSpeed > dynamicSpeed + 0.03f) {
+                                            progressMessage = "تنظیم دقیق سرعت بخش ${i + 1} برای همگامی کامل با تصویر..."
+                                            geminiTtsService.synthesizeSpeechDetailed(
+                                                settings = settings,
+                                                text = seg.translatedText,
+                                                voiceConfig = segVoiceConfig.copy(speedMultiplierOverride = correctedSpeed),
+                                                outWavFile = segWav,
+                                                preferredModeOverride = AiTtsMode.EDGE_TTS
+                                            )
+                                        }
                                     }
                                     synthesizedFiles.add(seg.startSec to segWav)
                                 }

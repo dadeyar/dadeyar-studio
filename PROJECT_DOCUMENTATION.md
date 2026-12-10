@@ -10,8 +10,8 @@
 |---|---|---|
 | `[1]` | معماری کلان، دستگاه هدف (`Xiaomi Pad 7`) و پشته فنی | فعال (فاز ۱) |
 | `[2]` | سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator` | تکمیل‌شده (فاز ۱) |
-| `[3]` | هسته «استدیو داده یار» (`Dadeyar Studio`)، مدل‌های داده، مدیریت صف/هم‌زمانی و استخر نامحدود کلید `Gemini Audio` | به‌روزرسانی‌شده (`v2.0.6`) |
-| `[4]` | استودیوهای مستقل (STT گیت‌وی + فالبک ضد-ZeroGPU جمنای، خزانه صدا، Auto-Dub، کاراکتر/محیط، محصول) | به‌روزرسانی‌شده (`v2.0.6`) |
+| `[3]` | هسته «استدیو داده یار» (`Dadeyar Studio`)، مدل‌های داده، مدیریت صف/هم‌زمانی، استخر کلید و پروسودی فارسی `Edge-TTS`/`Gemini` | به‌روزرسانی‌شده (`v2.0.7`) |
+| `[4]` | استودیوهای مستقل (STT + فالبک جمنای، ترجمه کامل/هم‌زمان با `Auto-Dub`، خزانه صدا، کاراکتر/محیط، محصول) | به‌روزرسانی‌شده (`v2.0.7`) |
 | `[5]` | استودیوی یکپارچه «استودیو» (تبلیغات + موشن‌گرافیک، ۶ سبک Ken Burns، کنترل کیفیت ۷۲۰p و تفکیک صدای گوینده) | به‌روزرسانی‌شده (`v2.0.3`) |
 | `[6]` | استودیوی موشن‌گرافیک (۵۶ قالب + ۱۲ تم متنوع + ترنزیشن + تقویم شمسی + اینستاگرام) | تکمیل‌شده (فاز ۴) |
 | `[7]` | قوانین طلایی Google Flow و محدودیت‌های شناخته‌شده | فعال |
@@ -159,6 +159,17 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v2.0.7 — همسان‌سازی کامل ترجمه دوبله با مدت ویدئو، حذف اعراب غلط (`کُردُن`) و بهینه‌سازی پروسودی فارسی `Edge-TTS` و `Gemini Audio` (2026-12-10):**
+  - **ثبات ترجمه کامل بدون خلاصه‌سازی ناقص و تناسب با مدت ویدئو (`StudioAiWorkflows.kt`, `AiProviderService.kt`, `AutoDubScreen.kt`, `DubTrackAssembler.kt`):**
+    - افزودن پارامتر اختیاری `temperature` در متدهای تولید متن و چندرسانه‌ای [`AiProviderService.kt`](app/src/main/java/com/dadeyar/studio/network/AiProviderService.kt) و تنظیم `temperature = 0.2f` (و `0.15f` در بازبینی) در [`StudioAiWorkflows.kt`](app/src/main/java/com/dadeyar/studio/network/StudioAiWorkflows.kt) برای ثبات طول و واژگان خروجی.
+    - بازنویسی پرامپت `buildDubbingPrompt` با قانون **وفاداری ۱۰۰٪ به تمام بخش‌های جمله بدون حذف اطلاعات** و بودجه کلمه واقعی برای فارسی (`~1.75–2.75` کلمه در ثانیه در `computeDubbingWordBudget`) به‌همراه بازبینی خودکار `finalizeAndBalanceDubSegments` / `checkDubbingWordBudgetMismatch` در صورت ناقص‌بودن یا طولانی‌شدن بیش‌ازحد.
+    - پیاده‌سازی کالیبراسیون و کنترل سرعت حلقه‌بسته در [`DubTrackAssembler.kt`](app/src/main/java/com/dadeyar/studio/engine/DubTrackAssembler.kt) (`computeCalibratedSpeechSpeed` و `computeClosedLoopCorrectionSpeed`) و اتصال به [`AutoDubScreen.kt`](app/src/main/java/com/dadeyar/studio/ui/screens/tools/AutoDubScreen.kt) تا اگر صدای تولیدشده از بودجه زمانی تصویر بیشتر بود، سرعت بومی گوینده دقیقاً متناسب شود.
+  - **حذف اعراب غلط (`کُردَن`/`کُردُن`) و ارتقای `Edge-TTS` مایکروسافت (`StudioModels.kt`, `PersianSpeechNormalizer.kt`, `EdgeTtsService.kt`):**
+    - تغییر دستور `DubTargetLanguage.PERSIAN` در [`StudioModels.kt`](app/src/main/java/com/dadeyar/studio/data/StudioModels.kt) از «اعراب کامل» به «فارسی روان و معیار ایران بدون اعرابِ اضافی».
+    - افزودن `sanitizeBrokenHarakat` در [`PersianSpeechNormalizer.kt`](app/src/main/java/com/dadeyar/studio/engine/PersianSpeechNormalizer.kt) (حذف حرکات غلط چندعلامتی مثل `کُردُن` / `شُدُن` با حفظ تنوین استاندارد `حتماً`) و ارتقای `prepareForEdgeTts` (تبدیل `%` به `درصد`، تبدیل `:` / پرانتز / خط تیره و شکست خط، و درج ویرگول تنفسی قبل از حروف ربط جملات طولانی) + تنظیم سرعت پایه `1.05x` برای `fa-IR-DilaraNeural`/`fa-IR-FaridNeural` در [`EdgeTtsService.kt`](app/src/main/java/com/dadeyar/studio/network/EdgeTtsService.kt).
+  - **تست واحد، بیلد و تایید زنده (`Xiaomi Pad 7`):**
+    - ارتقای نسخه به `versionCode = 22` / `versionName = "2.0.7"` در [build.gradle.kts](app/build.gradle.kts)، افزودن تست `cleanPersianHarakatSanitizerEdgeTtsProsodyAndDubbingSyncBudgetWorkTogether` در [GatewayAndMultiModelTests.kt](app/src/test/java/com/dadeyar/studio/GatewayAndMultiModelTests.kt)، پاس کامل **۷۵/۷۵ تست واحد** در ۱۱ سوئیت (`0` خطا / `0` ردشده)، بیلد `DadeyarStudio.apk` (`111,451,631` بایت).
+    - تایید زنده مرحله ۱ و ۲ دوبله `Gemini Audio` روی `Xiaomi Pad 7` (`Tech For All` ← متن کامل فارسی بدون اعراب غلط و رندر `DadeyarDub_1796929823622.mp4` با حجم `1,128,566` بایت، `quality_logs = 63` و صفر کرش) + تست زنده `/v1/audio/speech` (`edge-tts` در `HTTP 200`).
 - **v2.0.6 — پشتیبانی کلیدهای جدید `AQ.` گوگل، محافظ اشتباه کلید در کادر نام مدل، اصلاح دستور TTS-only و فالبک ضد-ZeroGPU جمنای در دوبله/STT (2026-12-10):**
   - **پشتیبانی از کلیدهای جدید `AQ.` گوگل (`ApiChannelResolver.kt`, `SettingsScreen.kt`):** افزودن پیشوند `AQ.` در کنار `AIza` در `resolveGeminiAudioRequest` تا کلیدهای جدید Google AI Studio نیز بدون نیاز به فیلترشکن خودکار از `/v1/relay/gemini/...` عبور کنند.
   - **محافظ نام مدل در برابر ورود اشتباهی کلید (`AiProviderService.kt`, `ApiChannelResolver.kt`, `SettingsScreen.kt`):** افزودن `AiProviderService.looksLikeApiKey` و نادیده‌گرفتن ایمن آن در `generateText`، `generateMultimodalParts` و `resolveAudioChannel` + نمایش راهنمای خطا در [SettingsScreen.kt](app/src/main/java/com/dadeyar/studio/ui/screens/SettingsScreen.kt) هنگام قرار دادن تصادفی کلید در کادر `مدل STT`.

@@ -75,7 +75,9 @@ class EdgeTtsService {
             edgeVoice = voiceConfig.edgeVoice
         )
         val endpoint = AiProviderService.buildOpenAiSpeechEndpoint(channel.baseUrl)
-        val targetSpeed = voiceConfig.resolvedSpeedMultiplier()
+        val rawSpeed = voiceConfig.resolvedSpeedMultiplier()
+        // Slightly lift default 1.0x Microsoft fa-IR voices to 1.05x so Dilara/Farid sound lively instead of sluggish
+        val targetSpeed = if (rawSpeed in 0.98f..1.02f) 1.05f else rawSpeed.coerceIn(0.85f, 1.32f)
 
         var lastErrorMsg = "خطای سرویس گوینده edge-tts (/v1/audio/speech)"
         var lastErrorCode = 0

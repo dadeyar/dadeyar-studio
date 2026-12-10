@@ -101,7 +101,8 @@ class AiProviderService {
     suspend fun generateText(
         settings: AppSettings,
         systemPrompt: String,
-        userPrompt: String
+        userPrompt: String,
+        temperature: Float? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         val cleanKey = settings.aiApiKey.trim()
         if (cleanKey.isBlank()) {
@@ -115,9 +116,9 @@ class AiProviderService {
 
         return@withContext when (settings.aiProviderType) {
             AiProviderType.GEMINI -> {
-                val primaryPayload = buildGeminiTextPayload(systemPrompt, userPrompt, effort = effort, model = model)
+                val primaryPayload = buildGeminiTextPayload(systemPrompt, userPrompt, effort = effort, model = model, temperature = temperature)
                 val fallbackPayload = if (effort != AiThinkingEffort.AUTO) {
-                    buildGeminiTextPayload(systemPrompt, userPrompt, effort = AiThinkingEffort.AUTO, model = model)
+                    buildGeminiTextPayload(systemPrompt, userPrompt, effort = AiThinkingEffort.AUTO, model = model, temperature = temperature)
                 } else null
                 callGeminiRest(
                     apiKey = cleanKey,
@@ -128,9 +129,9 @@ class AiProviderService {
                 )
             }
             AiProviderType.OPENAI_COMPATIBLE -> {
-                val primaryPayload = buildOpenAiPayload(model, systemPrompt, userPrompt, effort = effort)
+                val primaryPayload = buildOpenAiPayload(model, systemPrompt, userPrompt, effort = effort, temperature = temperature)
                 val fallbackPayload = if (effort != AiThinkingEffort.AUTO) {
-                    buildOpenAiPayload(model, systemPrompt, userPrompt, effort = AiThinkingEffort.AUTO)
+                    buildOpenAiPayload(model, systemPrompt, userPrompt, effort = AiThinkingEffort.AUTO, temperature = temperature)
                 } else null
                 callOpenAiCompatible(
                     apiKey = cleanKey,
@@ -148,19 +149,22 @@ class AiProviderService {
         prompt: String,
         mimeType: String,
         base64Data: String,
-        suppressQualityReport: Boolean = false
+        suppressQualityReport: Boolean = false,
+        temperature: Float? = null
     ): Result<String> = generateMultimodalParts(
         settings = settings,
         prompt = prompt,
         mediaParts = listOf(mimeType to base64Data),
-        suppressQualityReport = suppressQualityReport
+        suppressQualityReport = suppressQualityReport,
+        temperature = temperature
     )
 
     suspend fun generateMultimodalParts(
         settings: AppSettings,
         prompt: String,
         mediaParts: List<Pair<String, String>>,
-        suppressQualityReport: Boolean = false
+        suppressQualityReport: Boolean = false,
+        temperature: Float? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         val cleanKey = settings.aiApiKey.trim()
         if (cleanKey.isBlank()) {
@@ -189,9 +193,9 @@ class AiProviderService {
 
         return@withContext when (settings.aiProviderType) {
             AiProviderType.GEMINI -> {
-                val primaryPayload = buildGeminiMultiPartsPayload(prompt, mediaParts, effort = effort, model = model)
+                val primaryPayload = buildGeminiMultiPartsPayload(prompt, mediaParts, effort = effort, model = model, temperature = temperature)
                 val fallbackPayload = if (effort != AiThinkingEffort.AUTO) {
-                    buildGeminiMultiPartsPayload(prompt, mediaParts, effort = AiThinkingEffort.AUTO, model = model)
+                    buildGeminiMultiPartsPayload(prompt, mediaParts, effort = AiThinkingEffort.AUTO, model = model, temperature = temperature)
                 } else null
                 callGeminiRest(
                     apiKey = cleanKey,
@@ -212,9 +216,9 @@ class AiProviderService {
                         IllegalArgumentException("فرمت رسانه انتخاب‌شده در حالت OpenAI-Compatible پشتیبانی نمی‌شود.")
                     )
                 }
-                val primaryPayload = buildOpenAiMultiPartsPayload(model, prompt, mediaParts, effort = effort)
+                val primaryPayload = buildOpenAiMultiPartsPayload(model, prompt, mediaParts, effort = effort, temperature = temperature)
                 val fallbackPayload = if (effort != AiThinkingEffort.AUTO) {
-                    buildOpenAiMultiPartsPayload(model, prompt, mediaParts, effort = AiThinkingEffort.AUTO)
+                    buildOpenAiMultiPartsPayload(model, prompt, mediaParts, effort = AiThinkingEffort.AUTO, temperature = temperature)
                 } else null
                 callOpenAiCompatible(
                     apiKey = cleanKey,
@@ -235,7 +239,8 @@ class AiProviderService {
     suspend fun generateAudioViaGeminiKeyPool(
         settings: AppSettings,
         prompt: String,
-        wavBytesBase64: String
+        wavBytesBase64: String,
+        temperature: Float? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         val explicitPool = ApiChannelResolver.resolveExplicitGeminiKeyPool(settings)
         if (explicitPool.isEmpty()) {
@@ -254,7 +259,13 @@ class AiProviderService {
             for (model in modelCandidates) {
                 val resolved = ApiChannelResolver.resolveGeminiAudioRequest(settings, model, explicitKeyOverride = keyOverride)
                 if (resolved.headers.isEmpty()) continue@keyLoop
-                val payload = buildGeminiMultiPartsPayload(prompt, mediaParts, effort = AiThinkingEffort.AUTO, model = model)
+                val payload = buildGeminiMultiPartsPayload(
+                    prompt = prompt,
+                    mediaParts = mediaParts,
+                    effort = AiThinkingEffort.AUTO,
+                    model = model,
+                    temperature = temperature
+                )
                 try {
                     val snapshot = GatewayRateLimitSupport.executeWithRetry(
                         client = client,
@@ -604,28 +615,39 @@ class AiProviderService {
         fun buildOpenAiSpeechEndpoint(customBaseUrl: String): String =
             "${normalizeOpenAiApiBase(customBaseUrl)}/audio/speech"
 
-        private fun buildGeminiGenerationConfigBlock(model: String, effort: AiThinkingEffort): String {
-            if (effort == AiThinkingEffort.AUTO) return ""
-            val thinkingJson = if (model.contains("2.5", ignoreCase = true)) {
-                """"thinkingBudget": ${effort.geminiBudgetTokens}"""
-            } else {
-                """"thinkingLevel": ${jsonEscape(effort.geminiLevel ?: "MEDIUM")}"""
+        private fun buildGeminiGenerationConfigBlock(
+            model: String,
+            effort: AiThinkingEffort,
+            temperature: Float? = null
+        ): String {
+            val fields = mutableListOf<String>()
+            if (temperature != null) {
+                fields.add(""""temperature": ${temperature.coerceIn(0f, 2f)}""")
             }
-            return """"generationConfig": {"thinkingConfig": {$thinkingJson}},"""
+            if (effort != AiThinkingEffort.AUTO) {
+                val thinkingJson = if (model.contains("2.5", ignoreCase = true)) {
+                    """"thinkingBudget": ${effort.geminiBudgetTokens}"""
+                } else {
+                    """"thinkingLevel": ${jsonEscape(effort.geminiLevel ?: "MEDIUM")}"""
+                }
+                fields.add(""""thinkingConfig": {$thinkingJson}""")
+            }
+            return if (fields.isEmpty()) "" else """"generationConfig": {${fields.joinToString(", ")}},"""
         }
 
         fun buildGeminiTextPayload(
             systemPrompt: String,
             userPrompt: String,
             effort: AiThinkingEffort = AiThinkingEffort.AUTO,
-            model: String = ""
+            model: String = "",
+            temperature: Float? = null
         ): String {
             val sysBlock = if (systemPrompt.isNotBlank()) {
                 """"systemInstruction": {"parts": [{"text": ${jsonEscape(systemPrompt)}}]},"""
             } else {
                 ""
             }
-            val genCfg = buildGeminiGenerationConfigBlock(model, effort)
+            val genCfg = buildGeminiGenerationConfigBlock(model, effort, temperature)
             return """
                 {
                   $sysBlock
@@ -640,16 +662,24 @@ class AiProviderService {
             mimeType: String,
             base64Data: String,
             effort: AiThinkingEffort = AiThinkingEffort.AUTO,
-            model: String = ""
-        ): String = buildGeminiMultiPartsPayload(prompt, listOf(mimeType to base64Data), effort = effort, model = model)
+            model: String = "",
+            temperature: Float? = null
+        ): String = buildGeminiMultiPartsPayload(
+            prompt,
+            listOf(mimeType to base64Data),
+            effort = effort,
+            model = model,
+            temperature = temperature
+        )
 
         fun buildGeminiMultiPartsPayload(
             prompt: String,
             mediaParts: List<Pair<String, String>>,
             effort: AiThinkingEffort = AiThinkingEffort.AUTO,
-            model: String = ""
+            model: String = "",
+            temperature: Float? = null
         ): String {
-            val genCfg = buildGeminiGenerationConfigBlock(model, effort)
+            val genCfg = buildGeminiGenerationConfigBlock(model, effort, temperature)
             val inlineJson = mediaParts.joinToString(",\n") { (mime, b64) ->
                 """{"inlineData": {"mimeType": ${jsonEscape(mime)}, "data": ${jsonEscape(b64)}}}"""
             }
@@ -684,9 +714,11 @@ class AiProviderService {
             model: String,
             prompt: String,
             mediaParts: List<Pair<String, String>>,
-            effort: AiThinkingEffort = AiThinkingEffort.AUTO
+            effort: AiThinkingEffort = AiThinkingEffort.AUTO,
+            temperature: Float? = null
         ): String {
             val effortLine = effort.openAiValue?.let { """"reasoning_effort": ${jsonEscape(it)},""" }.orEmpty()
+            val tempLine = temperature?.let { """"temperature": ${it.coerceIn(0f, 2f)},""" }.orEmpty()
             val encodedMedia = mediaParts.joinToString(", ") { (mime, b64) ->
                 if (mime.startsWith("audio/", ignoreCase = true)) {
                     val fmt = audioMimeToFormat(mime)
@@ -703,6 +735,7 @@ class AiProviderService {
             return """
                 {
                   "model": ${jsonEscape(model)},
+                  $tempLine
                   $effortLine
                   "messages": [{"role": "user", "content": [$content]}]
                 }
@@ -720,9 +753,11 @@ class AiProviderService {
             model: String,
             systemPrompt: String,
             userPrompt: String,
-            effort: AiThinkingEffort = AiThinkingEffort.AUTO
+            effort: AiThinkingEffort = AiThinkingEffort.AUTO,
+            temperature: Float? = null
         ): String {
             val effortLine = effort.openAiValue?.let { """"reasoning_effort": ${jsonEscape(it)},""" }.orEmpty()
+            val tempLine = temperature?.let { """"temperature": ${it.coerceIn(0f, 2f)},""" }.orEmpty()
             val sysMsg = if (systemPrompt.isNotBlank()) {
                 """{"role": "system", "content": ${jsonEscape(systemPrompt)}},"""
             } else {
@@ -731,6 +766,7 @@ class AiProviderService {
             return """
                 {
                   "model": ${jsonEscape(model)},
+                  $tempLine
                   $effortLine
                   "messages": [
                     $sysMsg

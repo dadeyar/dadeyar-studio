@@ -607,4 +607,64 @@ class GatewayAndMultiModelTests {
             )
         )
     }
+
+    @Test
+    fun cleanPersianHarakatSanitizerEdgeTtsProsodyAndDubbingSyncBudgetWorkTogether() {
+        // 1) Broken LLM harakat on verbs (like کُردَن / کُردُن) is cleaned while standard tanwin stays intact
+        val broken = "سفرها زیاد شُدُن و پرواز کُردُن خیلی راحت‌تر شده؛ حتماً امتحان کنید."
+        val sanitized = com.dadeyar.studio.engine.PersianSpeechNormalizer.sanitizeBrokenHarakat(broken)
+        assertFalse(sanitized.contains('\u064F'))
+        assertTrue(sanitized.contains("شدن"))
+        assertTrue(sanitized.contains("کردن"))
+        assertTrue(sanitized.contains("حتماً"))
+
+        // 2) Edge-TTS prosody converts %, colons, parentheses and long-clause conjunctions smoothly
+        val rawEdge = "تخفیف 25% (فقط امروز): فروش پروازها افزایش پیدا کرد اما ظرفیت رو به اتمام است."
+        val edgeReady = com.dadeyar.studio.engine.PersianSpeechNormalizer.prepareForEdgeTts(rawEdge)
+        assertTrue(edgeReady.contains("25 درصد"))
+        assertFalse(edgeReady.contains(":"))
+        assertFalse(edgeReady.contains("("))
+        assertTrue(edgeReady.contains("، اما"))
+
+        // 3) Dubbing word budget catches 18->6 truncation (-1), verbose overflow (+1), and passes balanced segments
+        val shortTruncated = listOf(
+            com.dadeyar.studio.data.DubSegment(
+                startSec = 0.2f,
+                endSec = 7.6f,
+                originalText = "Quick update global travel surges as updated visa policies boost tourism and airlines report record bookings this month",
+                translatedText = "سفرها زیاد شده، ویزاها آسون‌تر شده."
+            )
+        )
+        assertEquals(-1, com.dadeyar.studio.network.StudioAiWorkflows.checkDubbingWordBudgetMismatch(shortTruncated, 7.9f))
+
+        val balanced = listOf(
+            com.dadeyar.studio.data.DubSegment(
+                startSec = 0.2f,
+                endSec = 7.6f,
+                originalText = "Quick update global travel surges as updated visa policies boost tourism and airlines report record bookings this month",
+                translatedText = "خبر فوری، سفرهای جهانی با قوانین جدید ویزا رونق گرفته و شرکت‌های هواپیمایی این ماه رکورد بلیت‌فروشی را شکسته‌اند."
+            )
+        )
+        assertEquals(null, com.dadeyar.studio.network.StudioAiWorkflows.checkDubbingWordBudgetMismatch(balanced, 7.9f))
+
+        val calibratedEdgeSpeed = com.dadeyar.studio.engine.DubTrackAssembler.computeCalibratedSpeechSpeed(
+            balanced.first().translatedText,
+            targetSlotSec = 7.4f,
+            isEdgeTts = true
+        )
+        assertTrue(calibratedEdgeSpeed in 1.03f..1.24f)
+
+        val closedLoopSpeed = com.dadeyar.studio.engine.DubTrackAssembler.computeClosedLoopCorrectionSpeed(
+            currentSpeed = 1.08f,
+            measuredAudioSec = 9.2f,
+            targetSlotSec = 7.4f
+        )
+        assertTrue(closedLoopSpeed > 1.20f && closedLoopSpeed <= 1.32f)
+
+        // 4) Low temperature emitted cleanly for deterministic translation
+        val gemTemp = AiProviderService.buildGeminiTextPayload("sys", "hi", temperature = 0.2f)
+        assertTrue(gemTemp.contains("\"temperature\": 0.2"))
+        val oaTemp = AiProviderService.buildOpenAiPayload("gemini-4-hydrogen", "sys", "hi", temperature = 0.2f)
+        assertTrue(oaTemp.contains("\"temperature\": 0.2"))
+    }
 }

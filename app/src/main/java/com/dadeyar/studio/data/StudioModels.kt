@@ -389,7 +389,7 @@ data class StudioProject(
 
 @Serializable
 enum class DubTargetLanguage(val titleFa: String, val promptInstruction: String) {
-    PERSIAN("فارسی (با اعراب کامل)", "Iranian Persian (Farsi) with full Persian diacritics (اعراب کامل) and natural spoken commercial phrasing"),
+    PERSIAN("فارسی روان و معیار ایران", "contemporary fluent Iranian Tehrani Persian (fa-IR) in clean standard Persian orthography WITHOUT arbitrary harakat/diacritics (never put َ ُ ِ on ordinary verbs/nouns like کردن، شدن، رفتن؛ keep only standard adverbial tanwin like حتماً/لطفاً)"),
     ENGLISH("انگلیسی", "Natural fluent English"),
     ARABIC("عربی", "Natural Modern Standard Arabic"),
     TURKISH("ترکی استانبولی", "Natural Istanbul Turkish")

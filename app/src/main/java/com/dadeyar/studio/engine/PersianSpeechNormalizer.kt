@@ -14,11 +14,11 @@ You are an expert Iranian Persian (Tehrani Broadcast fa-IR) phonetics and TTS sp
 STRICT DIALECT & ACCENT RULE:
 - Output STRICTLY contemporary standard Iranian Tehrani Persian (فارسی معیار و محاورهٔ تهرانی ایران ONLY).
 - NEVER use Afghan Dari, Tajik, or Arabic phrasing, vocabulary, or pronunciation markers.
-DIACRITIC ACCURACY RULE:
-- Use targeted, light, natural Persian diacritics (فقط کسره‌ی اضافه «ِ»، تشدید «ّ»، و حرکتِ رفعِ ابهام در واژه‌هایی مثل «مُدِل»، «سَبک»، «شُد»، «یِک») so speech engines sound smooth, warm, and conversational.
-- NEVER place Arabic sukoon (ْ), redundant harakat on every consonant, or unnecessary tanwin (ٌ ٍ) that make Iranian TTS sound robotic or Arabic/Dari.
-- Keep standard Persian adverbial tanwin only where natural (مثل «حتماً»، «لطفاً»، «مثلاً»، «کاملاً»).
-- CRITICAL GRAMMAR FIX: NEVER output "اسم + ی نکره + صفت" (like "انتخابی خاص" or "فروشگاهی معتبر") which speech engines misread without ezafe; ALWAYS rewrite it as "یِک + اسمِ + صفت" (like "یِک اِنتِخابِ خاص" or "یِک فروشگاهِ مُعتَبَر").
+ORTHOGRAPHY & NATURAL PRONUNCIATION RULE:
+- Write in clean, natural contemporary Persian orthography WITHOUT cluttering words with harakat (`َ ُ ِ ْ`).
+- NEVER force harakat onto ordinary verbs or nouns (especially never distort کردن into کُردَن/کُردُن, or شدن into شُدُن). Neural TTS reads clean unvocalized standard Iranian Persian accurately when phrasing is natural.
+- Keep ONLY standard Persian adverbial tanwin where natural (مثل «حتماً»، «لطفاً»، «مثلاً»، «کاملاً») and ZWNJ نیم‌فاصله in compounds (مثل «می‌شود»، «بلیت‌فروشی»، «شرکت‌های»).
+- CRITICAL GRAMMAR FIX: NEVER output awkward "اسم + ی نکره + صفت" (like "انتخابی خاص") when "یک + اسم + صفت" sounds clearer (مثل «یک انتخاب خاص» یا «یک فروشگاه معتبر»).
 - Return ONLY the final clean Iranian Persian text with natural punctuation and no quotes or explanation.
 """
 
@@ -28,6 +28,7 @@ DIACRITIC ACCURACY RULE:
     // Azure/Edge fa-IR neural voices handle natural Iranian prosody best with clean connected script;
     // inline Fatha/Damma/Kasra/Shadda harakat break syllable rhythm into robotic choppy fragments.
     private val edgeBreakingHarakatRegex = Regex("[\\u064C\\u064D\\u064E\\u064F\\u0650\\u0651\\u0652\\u0670]")
+    private val anyHarakatExceptTanwinRegex = Regex("[\\u064C\\u064D\\u064E\\u064F\\u0650\\u0651\\u0652\\u0670]")
     private val multiSpaceRegex = Regex("[ \\t\\xA0]+")
     private val spaceBeforePunctRegex = Regex("\\s+([،؛؟!.])")
     private val spaceAfterPunctRegex = Regex("([،؛؟!])([^\\s\\d«»\"'])")
@@ -68,22 +69,75 @@ DIACRITIC ACCURACY RULE:
     }
 
     /**
+     * Cleans LLM-hallucinated or overly dense Arabic vowel marks (`َ ُ ِ ّ ْ`, e.g., `کُردَن` / `کُردُن`)
+     * from Persian translations while preserving standard tanwin (`حتماً`) and sparse single-word disambiguation.
+     */
+    fun sanitizeBrokenHarakat(raw: String): String {
+        val normalized = normalizePersianGlyphs(raw)
+        if (normalized.isBlank()) return ""
+        val tokens = normalized.split(Regex("(?<=\\s)|(?=\\s)"))
+        val cleanedTokens = tokens.map { tok ->
+            if (tok.isBlank()) return@map tok
+            val harakatCount = anyHarakatExceptTanwinRegex.findAll(tok).count()
+            // Strip any multi-diacritic word (e.g. کُردُن, کُردَن, بِهْتَرین) or known broken verb vocalizations
+            val looksBrokenVerb = tok.contains(Regex("^ک[\u064E\u064F\u0650]رد[\u064E\u064F\u0650]?ن")) ||
+                tok.contains(Regex("[\u064F\u064E\u0650]{1}.*[\u064F\u064E\u0650]"))
+            if (harakatCount >= 2 || looksBrokenVerb || tok.contains('\u0652')) {
+                anyHarakatExceptTanwinRegex.replace(tok, "")
+            } else {
+                tok
+            }
+        }
+        return cleanedTokens.joinToString("").trim()
+    }
+
+    /**
      * Prepares crisp, smooth, natural-sounding Iranian Persian input for Microsoft Edge-TTS
-     * (`fa-IR-DilaraNeural` / `fa-IR-FaridNeural`): strips inline short-vowel harakat
-     * (`َ ُ ِ ّ ْ`) that force neural TTS into stiff syllable-by-syllable choppy rhythm,
-     * replaces jarring semicolons with flowing commas, and preserves natural Persian wording.
+     * (`fa-IR-DilaraNeural` / `fa-IR-FaridNeural`): strips inline harakat clutter, fixes
+     * robotic breaks (colons, dashes, parentheses, line-wraps, percentages), and adds gentle
+     * clause breath commas on long unbroken phrases so Azure neural prosody sounds warm & human.
      */
     fun prepareForEdgeTts(raw: String): String {
         val normalized = normalizePersianGlyphs(raw)
         if (normalized.isBlank()) return ""
-        val stripped = edgeBreakingHarakatRegex.replace(normalized, "")
+        var smooth = edgeBreakingHarakatRegex.replace(normalized, "")
             .replace('؛', '،')
             .replace(';', '،')
+            .replace(':', '،')
+            .replace('—', '،')
+            .replace('–', '،')
+            .replace("...", "،")
+            .replace('«', ' ')
+            .replace('»', ' ')
+            .replace('"', ' ')
+            .replace('(', '،')
+            .replace(')', '،')
+            .replace(Regex("(\\d+)\\s*%"), "$1 درصد")
+            .replace("%", " درصد ")
+            // Merge accidental soft line-wraps within a paragraph into smooth spaces
+            .replace(Regex("(?<![.؟!\\n])\\n+(?!\\n)"), " ")
+
         // Convert mid-sentence '!' or '؟' (followed by more words on the same line) to '،'
         // so Edge-TTS takes a natural 180ms breath instead of a jarring ~950ms dead stop.
-        val smoothFlow = stripped.replace(Regex("([!؟])(?=\\s+\\S)"), "،")
-        return smoothFlow
+        smooth = smooth.replace(Regex("([!؟])(?=\\s+\\S)"), "،")
+
+        // Insert a gentle breath comma before Persian subordinating conjunctions in long comma-less stretches
+        val conjunctions = Regex("(?<=\\S{2,})\\s+(اما|ولی|چون|زیرا|بنابراین|همچنین)\\s+")
+        smooth = smooth.replace(conjunctions) { m ->
+            if (m.range.first > 24 && !smooth.substring((m.range.first - 24).coerceAtLeast(0), m.range.first).contains('،')) {
+                "، ${m.groupValues[1]} "
+            } else {
+                m.value
+            }
+        }
+
+        return smooth
+            .replace(Regex("[ ]{2,}"), " ")
+            .replace(Regex("\\s+([،.!؟])"), "$1")
             .replace(Regex("[،]{2,}"), "،")
+            .replace(Regex("،\\s*([.!؟])"), "$1")
+            .trim()
+            .trimStart('،')
             .trim()
     }
 
@@ -98,13 +152,15 @@ DIACRITIC ACCURACY RULE:
 
     /**
      * Builds explicit Iranian Tehrani speech direction prompt for Google Gemini Native Audio TTS
-     * (`responseModalities: ["AUDIO"]`), strictly preventing Dari/Tajik/Arabic accent drift.
+     * (`responseModalities: ["AUDIO"]`), stripping LLM-corrupted harakat like `کُردُن` first so
+     * pronunciation stays authentic Iranian Tehrani Persian.
      */
     fun prepareForGeminiAudio(raw: String, voiceConfig: VoiceConfig): String {
-        val cleaned = normalizePersianGlyphs(raw)
+        val cleaned = sanitizeBrokenHarakat(raw)
         val effSpeed = voiceConfig.resolvedSpeedMultiplier()
         val paceTag = when {
-            voiceConfig.speedMultiplierOverride != null && effSpeed >= 1.10f -> "brisk lively pace"
+            voiceConfig.speedMultiplierOverride != null && effSpeed >= 1.16f -> "brisk lively pace"
+            voiceConfig.speedMultiplierOverride != null && effSpeed >= 1.07f -> "upbeat fluid natural pace"
             voiceConfig.speedMultiplierOverride != null && effSpeed <= 0.92f -> "slightly slow warm pace"
             else -> voiceConfig.speed.ttsTag
         }

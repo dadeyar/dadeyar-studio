@@ -21,6 +21,39 @@ object DubTrackAssembler {
 
     const val SAMPLE_RATE = 44100
 
+    /**
+     * Calibrates initial TTS speed ratio from spoken Persian word count vs available video window.
+     * Spoken Iranian Persian naturally flows at ~2.25 words/sec.
+     */
+    fun computeCalibratedSpeechSpeed(
+        text: String,
+        targetSlotSec: Float,
+        isEdgeTts: Boolean
+    ): Float {
+        val wordCount = text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+        val safeSlot = targetSlotSec.coerceAtLeast(0.8f)
+        val expectedNaturalSec = wordCount.toFloat() / 2.25f
+        val idealRatio = expectedNaturalSec / (safeSlot * 0.94f)
+        return if (isEdgeTts) {
+            idealRatio.coerceIn(1.03f, 1.24f)
+        } else {
+            idealRatio.coerceIn(0.95f, 1.18f)
+        }
+    }
+
+    /**
+     * Closed-loop correction speed when pass-1 Edge-TTS audio exceeded the available video slot.
+     */
+    fun computeClosedLoopCorrectionSpeed(
+        currentSpeed: Float,
+        measuredAudioSec: Float,
+        targetSlotSec: Float
+    ): Float {
+        val safeSlot = (targetSlotSec * 0.95f).coerceAtLeast(0.8f)
+        val raw = currentSpeed * (measuredAudioSec / safeSlot)
+        return raw.coerceIn(1.06f, 1.32f)
+    }
+
     fun assembleDubTrack(
         totalDurationSec: Float,
         segments: List<Pair<Float, WavUtils.WavData>>,
