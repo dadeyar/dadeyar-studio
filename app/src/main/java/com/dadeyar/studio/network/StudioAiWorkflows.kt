@@ -10,6 +10,7 @@ import com.dadeyar.studio.data.VoiceGender
 import com.dadeyar.studio.engine.PersianSpeechNormalizer
 import com.dadeyar.studio.engine.VideoAnalyzer
 import com.dadeyar.studio.engine.WavUtils
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.jsonArray
@@ -43,7 +44,7 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
      * Resilient Gateway-first Speech-to-Text:
      *  1) Priority 1: `/v1/audio/transcriptions` on Dadeyar Gateway (with automatic 45s WAV chunking
      *     so long recordings and 20MB+ videos never hit size limits or timeouts).
-     *  2) Priority 2 (Fallback): Multimodal LLM audio transcription (`<= 6MB`).
+     *  2) Priority 2 (Fallback): Multimodal LLM audio transcription (`<= 12MB`).
      *  Optional Iranian Persian light diacritization applied cleanly on output.
      */
     suspend fun transcribeAudio(
@@ -108,7 +109,7 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
      * Dubbing extraction & translation:
      *  1) Priority 1: Gateway `/v1/audio/transcriptions` chunked every 45 seconds (works reliably even on 20MB+ videos)
      *     followed by LLM timed segmenting & Iranian Persian diacritized translation.
-     *  2) Priority 2 (Fallback): Multimodal direct audio extraction if compact (`<= 6MB`) and STT endpoint failed.
+     *  2) Priority 2 (Fallback): Multimodal direct audio extraction if compact (`<= 12MB`) and STT endpoint failed.
      */
     suspend fun transcribeAndTranslateForDubbing(
         settings: AppSettings,
@@ -205,6 +206,7 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         val tempChunks = mutableListOf<File>()
         try {
             for ((idx, win) in windows.withIndex()) {
+                if (idx > 0) delay(300L)
                 val chunkFile = File(workDir, "stt_chunk_${idx}_${System.currentTimeMillis()}.wav")
                 tempChunks.add(chunkFile)
                 val trimDur = (win.second - win.first).coerceAtLeast(1.0f)

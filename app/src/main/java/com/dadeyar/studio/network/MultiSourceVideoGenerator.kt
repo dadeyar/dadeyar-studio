@@ -183,24 +183,26 @@ class MultiSourceVideoGenerator {
                   "duration": ${durationSec.toInt().coerceIn(4, 10)}
                 }
             """.trimIndent()
-            val req = Request.Builder()
-                .url(endpoint)
-                .header("Authorization", "Bearer ${channel.apiKey}")
-                .post(payload.toRequestBody(jsonMediaType))
-                .build()
-
             Log.d("VideoGenDiag", "VideoAPI POST url=$endpoint model=${channel.model}")
-            val firstBody = client.newCall(req).execute().use { resp ->
-                val str = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    if (resp.code == 404) {
-                        error("گیت‌وی یا سرویس فعلی مسیر ساخت ویدئوی تجاری (/v1/videos/generations) را ارائه نمی‌دهد (404). لطفاً در تنظیمات «API مجزای ویدئو» بدهید یا از ساخت آفلاین / Google Flow استفاده کنید.")
-                    }
-                    error("خطای سرویس Video API (${resp.code}): ${AiProviderService.friendlyHttpError(resp.code, str)}")
+            val firstSnapshot = GatewayRateLimitSupport.executeWithRetry(
+                client = client,
+                buildRequest = {
+                    Request.Builder()
+                        .url(endpoint)
+                        .header("Authorization", "Bearer ${channel.apiKey}")
+                        .post(payload.toRequestBody(jsonMediaType))
+                        .build()
+                },
+                max429Retries = 3,
+                maxTransientRetries = 2
+            )
+            if (!firstSnapshot.isSuccessful) {
+                if (firstSnapshot.code == 404) {
+                    error("گیت‌وی یا سرویس فعلی مسیر ساخت ویدئوی تجاری (/v1/videos/generations) را ارائه نمی‌دهد (404). لطفاً در تنظیمات «API مجزای ویدئو» بدهید یا از ساخت آفلاین / Google Flow استفاده کنید.")
                 }
-                str
+                error("خطای سرویس Video API (${firstSnapshot.code}): ${AiProviderService.friendlyHttpError(firstSnapshot.code, firstSnapshot.bodyText)}")
             }
-            var parsed = parseVideoApiResponse(firstBody)
+            var parsed = parseVideoApiResponse(firstSnapshot.bodyText)
 
             var pollCount = 0
             while (parsed.videoUrl == null && parsed.base64Video == null && parsed.taskId != null && pollCount < 75) {
@@ -208,17 +210,22 @@ class MultiSourceVideoGenerator {
                 delay(4000L)
                 onProgress((0.30f + pollCount * 0.008f).coerceAtMost(0.90f), "ساخت ویدئو در صف ${channel.model}...")
                 val statusUrl = buildVideoStatusEndpoint(channel.baseUrl, parsed.taskId!!)
-                val sReq = Request.Builder()
-                    .url(statusUrl)
-                    .header("Authorization", "Bearer ${channel.apiKey}")
-                    .get()
-                    .build()
-                val sBody = client.newCall(sReq).execute().use { sResp ->
-                    val b = sResp.body?.string().orEmpty()
-                    if (!sResp.isSuccessful) error("خطای پیگیری وضعیت ویدئو (${sResp.code}): ${AiProviderService.friendlyHttpError(sResp.code, b)}")
-                    b
+                val statusSnapshot = GatewayRateLimitSupport.executeWithRetry(
+                    client = client,
+                    buildRequest = {
+                        Request.Builder()
+                            .url(statusUrl)
+                            .header("Authorization", "Bearer ${channel.apiKey}")
+                            .get()
+                            .build()
+                    },
+                    max429Retries = 3,
+                    maxTransientRetries = 2
+                )
+                if (!statusSnapshot.isSuccessful) {
+                    error("خطای پیگیری وضعیت ویدئو (${statusSnapshot.code}): ${AiProviderService.friendlyHttpError(statusSnapshot.code, statusSnapshot.bodyText)}")
                 }
-                parsed = parseVideoApiResponse(sBody)
+                parsed = parseVideoApiResponse(statusSnapshot.bodyText)
                 if (parsed.failedError != null) error("تولید ویدئو در سرور ناموفق بود: ${parsed.failedError}")
             }
 

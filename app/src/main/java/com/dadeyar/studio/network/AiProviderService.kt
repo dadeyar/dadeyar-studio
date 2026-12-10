@@ -240,37 +240,43 @@ class AiProviderService {
             else -> "audio/wav"
         }
 
-        val multipart = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("file", audioFile.name, audioFile.asRequestBody(mime.toMediaType()))
-            .addFormDataPart("model", sttModel)
-            .apply {
-                if (language.isNotBlank()) addFormDataPart("language", language.trim())
-                if (promptHint.isNotBlank()) addFormDataPart("prompt", promptHint.trim())
-            }
-            .build()
-
-        val req = Request.Builder()
-            .url(endpoint)
-            .header("Authorization", "Bearer $cleanKey")
-            .post(multipart)
-            .build()
+        val reqBuilder = {
+            val multipart = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("file", audioFile.name, audioFile.asRequestBody(mime.toMediaType()))
+                .addFormDataPart("model", sttModel)
+                .apply {
+                    if (language.isNotBlank()) addFormDataPart("language", language.trim())
+                    if (promptHint.isNotBlank()) addFormDataPart("prompt", promptHint.trim())
+                }
+                .build()
+            Request.Builder()
+                .url(endpoint)
+                .header("Authorization", "Bearer $cleanKey")
+                .post(multipart)
+                .build()
+        }
 
         try {
-            client.newCall(req).execute().use { resp ->
-                val bodyStr = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    return@withContext Result.failure(RuntimeException(friendlyHttpError(resp.code, bodyStr)))
-                }
-                val parsed = runCatching {
-                    json.parseToJsonElement(bodyStr).jsonObject["text"]?.jsonPrimitive?.contentOrNull
-                }.getOrNull()
-                val finalTxt = (parsed ?: bodyStr).trim()
-                if (finalTxt.isBlank()) {
-                    Result.failure(IllegalStateException("متنی از فایل صوتی استخراج نشد."))
-                } else {
-                    Result.success(finalTxt)
-                }
+            val snapshot = GatewayRateLimitSupport.executeWithRetry(
+                client = client,
+                buildRequest = reqBuilder,
+                max429Retries = 3,
+                maxTransientRetries = 2
+            )
+            if (!snapshot.isSuccessful) {
+                return@withContext Result.failure(
+                    RuntimeException(friendlyHttpError(snapshot.code, snapshot.bodyText))
+                )
+            }
+            val parsed = runCatching {
+                json.parseToJsonElement(snapshot.bodyText).jsonObject["text"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+            val finalTxt = (parsed ?: snapshot.bodyText).trim()
+            if (finalTxt.isBlank()) {
+                Result.failure(IllegalStateException("متنی از فایل صوتی استخراج نشد."))
+            } else {
+                Result.success(finalTxt)
             }
         } catch (e: Exception) {
             if (e !is kotlinx.coroutines.CancellationException) {
@@ -285,163 +291,101 @@ class AiProviderService {
         }
     }
 
-    private fun callGeminiRest(
+    private suspend fun callGeminiRest(
         apiKey: String,
         model: String,
         customBaseUrl: String,
         payload: String,
-        fallbackPayloadWithoutEffort: String? = null,
-        retryAfter429: Boolean = true,
-        retryTransient: Boolean = true
-    ): Result<String> {
-        val url = buildGeminiEndpoint(model, apiKey, customBaseUrl)
-        val req = Request.Builder()
-            .url(url)
-            .header("x-goog-api-key", apiKey.trim())
-            .post(payload.toRequestBody(jsonMediaType))
-            .build()
-        return try {
-            client.newCall(req).execute().use { resp ->
-                val bodyStr = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) {
-                    Result.success(extractGeminiCandidateText(bodyStr))
-                } else if (resp.code == 429 && retryAfter429) {
-                    Thread.sleep(2500L)
-                    callGeminiRest(
-                        apiKey = apiKey,
-                        model = model,
-                        customBaseUrl = customBaseUrl,
-                        payload = payload,
-                        fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
-                        retryAfter429 = false,
-                        retryTransient = retryTransient
-                    )
-                } else if (resp.code in listOf(502, 503, 504, 524) && retryTransient) {
-                    Thread.sleep(1500L)
-                    callGeminiRest(
-                        apiKey = apiKey,
-                        model = model,
-                        customBaseUrl = customBaseUrl,
-                        payload = payload,
-                        fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
-                        retryAfter429 = retryAfter429,
-                        retryTransient = false
-                    )
-                } else if (resp.code == 400 && fallbackPayloadWithoutEffort != null) {
-                    callGeminiRest(
-                        apiKey = apiKey,
-                        model = model,
-                        customBaseUrl = customBaseUrl,
-                        payload = fallbackPayloadWithoutEffort,
-                        fallbackPayloadWithoutEffort = null,
-                        retryAfter429 = retryAfter429,
-                        retryTransient = retryTransient
-                    )
-                } else {
-                    val friendly = friendlyHttpError(resp.code, bodyStr)
-                    com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
-                        category = if (resp.code in listOf(400, 401, 403)) {
-                            com.dadeyar.studio.quality.QualityReportCategory.SETTINGS_OR_API
-                        } else {
-                            com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE
-                        },
-                        component = "AiProviderService(Gemini:$model)",
-                        title = "خطای سرویس هوش مصنوعی Gemini (HTTP ${resp.code})",
-                        causeSummary = friendly
-                    )
-                    Result.failure(RuntimeException(friendly))
-                }
-            }
-        } catch (e: Exception) {
-            if (e !is kotlinx.coroutines.CancellationException) {
-                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
-                    category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
-                    component = "AiProviderService(Gemini:$model)",
-                    title = "اختلال اتصال به سرور Gemini",
-                    throwable = e
-                )
-            }
-            Result.failure(RuntimeException("خطای ارتباط با سرور Gemini: ${e.localizedMessage ?: "نامشخص"}", e))
-        }
-    }
+        fallbackPayloadWithoutEffort: String? = null
+    ): Result<String> = executeJsonChatRequest(
+        componentLabel = "AiProviderService(Gemini:$model)",
+        serverDisplayName = "Gemini",
+        endpointUrl = buildGeminiEndpoint(model, apiKey, customBaseUrl),
+        authHeaderName = "x-goog-api-key",
+        authHeaderValue = apiKey.trim(),
+        payload = payload,
+        fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
+        extractText = { body -> extractGeminiCandidateText(body) }
+    )
 
-    private fun callOpenAiCompatible(
+    private suspend fun callOpenAiCompatible(
         apiKey: String,
         model: String,
         customBaseUrl: String,
         payload: String,
-        fallbackPayloadWithoutEffort: String? = null,
-        retryAfter429: Boolean = true,
-        retryTransient: Boolean = true
+        fallbackPayloadWithoutEffort: String? = null
+    ): Result<String> = executeJsonChatRequest(
+        componentLabel = "AiProviderService(OpenAI:$model)",
+        serverDisplayName = "سرویس هوش مصنوعی",
+        endpointUrl = buildOpenAiEndpoint(customBaseUrl),
+        authHeaderName = "Authorization",
+        authHeaderValue = "Bearer ${apiKey.trim()}",
+        payload = payload,
+        fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
+        extractText = { body -> extractOpenAiMessageText(body) }
+    )
+
+    private suspend fun executeJsonChatRequest(
+        componentLabel: String,
+        serverDisplayName: String,
+        endpointUrl: String,
+        authHeaderName: String,
+        authHeaderValue: String,
+        payload: String,
+        fallbackPayloadWithoutEffort: String?,
+        extractText: (String) -> String
     ): Result<String> {
-        val url = buildOpenAiEndpoint(customBaseUrl)
-        val req = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer ${apiKey.trim()}")
-            .post(payload.toRequestBody(jsonMediaType))
-            .build()
-        return try {
-            client.newCall(req).execute().use { resp ->
-                val bodyStr = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) {
-                    Result.success(extractOpenAiMessageText(bodyStr))
-                } else if (resp.code == 429 && retryAfter429) {
-                    Thread.sleep(2500L)
-                    callOpenAiCompatible(
-                        apiKey = apiKey,
-                        model = model,
-                        customBaseUrl = customBaseUrl,
-                        payload = payload,
-                        fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
-                        retryAfter429 = false,
-                        retryTransient = retryTransient
-                    )
-                } else if (resp.code in listOf(502, 503, 504, 524) && retryTransient) {
-                    Thread.sleep(1500L)
-                    callOpenAiCompatible(
-                        apiKey = apiKey,
-                        model = model,
-                        customBaseUrl = customBaseUrl,
-                        payload = payload,
-                        fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
-                        retryAfter429 = retryAfter429,
-                        retryTransient = false
-                    )
-                } else if (resp.code == 400 && fallbackPayloadWithoutEffort != null) {
-                    callOpenAiCompatible(
-                        apiKey = apiKey,
-                        model = model,
-                        customBaseUrl = customBaseUrl,
-                        payload = fallbackPayloadWithoutEffort,
-                        fallbackPayloadWithoutEffort = null,
-                        retryAfter429 = retryAfter429,
-                        retryTransient = retryTransient
-                    )
-                } else {
-                    val friendly = friendlyHttpError(resp.code, bodyStr)
-                    com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
-                        category = if (resp.code in listOf(400, 401, 403)) {
-                            com.dadeyar.studio.quality.QualityReportCategory.SETTINGS_OR_API
-                        } else {
-                            com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE
-                        },
-                        component = "AiProviderService(OpenAI:$model)",
-                        title = "خطای سرویس هوش مصنوعی (${resp.code})",
-                        causeSummary = friendly
-                    )
-                    Result.failure(RuntimeException(friendly))
+        var activePayload = payload
+        var remainingEffortFallback = fallbackPayloadWithoutEffort
+        try {
+            while (true) {
+                val bodyToSend = activePayload
+                val snapshot = GatewayRateLimitSupport.executeWithRetry(
+                    client = client,
+                    buildRequest = {
+                        Request.Builder()
+                            .url(endpointUrl)
+                            .header(authHeaderName, authHeaderValue)
+                            .post(bodyToSend.toRequestBody(jsonMediaType))
+                            .build()
+                    },
+                    max429Retries = 3,
+                    maxTransientRetries = 2
+                )
+                if (snapshot.isSuccessful) {
+                    return Result.success(extractText(snapshot.bodyText))
                 }
+                if (snapshot.code == 400 && remainingEffortFallback != null) {
+                    activePayload = remainingEffortFallback
+                    remainingEffortFallback = null
+                    continue
+                }
+                val friendly = friendlyHttpError(snapshot.code, snapshot.bodyText)
+                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                    category = if (snapshot.code in listOf(400, 401, 403)) {
+                        com.dadeyar.studio.quality.QualityReportCategory.SETTINGS_OR_API
+                    } else {
+                        com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE
+                    },
+                    component = componentLabel,
+                    title = if (serverDisplayName == "Gemini") {
+                        "خطای سرویس هوش مصنوعی Gemini (HTTP ${snapshot.code})"
+                    } else {
+                        "خطای سرویس هوش مصنوعی (${snapshot.code})"
+                    },
+                    causeSummary = friendly
+                )
+                return Result.failure(RuntimeException(friendly))
             }
         } catch (e: Exception) {
-            if (e !is kotlinx.coroutines.CancellationException) {
-                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
-                    category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
-                    component = "AiProviderService(OpenAI:$model)",
-                    title = "اختلال اتصال به سرویس هوش مصنوعی",
-                    throwable = e
-                )
-            }
-            Result.failure(RuntimeException("خطای ارتباط با سرویس هوش مصنوعی: ${e.localizedMessage ?: "نامشخص"}", e))
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                component = componentLabel,
+                title = if (serverDisplayName == "Gemini") "اختلال اتصال به سرور Gemini" else "اختلال اتصال به سرویس هوش مصنوعی",
+                throwable = e
+            )
+            return Result.failure(RuntimeException("خطای ارتباط با $serverDisplayName: ${e.localizedMessage ?: "نامشخص"}", e))
         }
     }
 
@@ -812,10 +756,14 @@ class AiProviderService {
                 } else {
                     "نام مدل یا آدرس سرور یافت نشد (404)."
                 }
-                429 -> if (detail != null) {
-                    "سهمیه یا محدودیت موقت API (429): $detail"
-                } else {
-                    "سهمیه API پر شده؛ لطفاً چند لحظه بعد دوباره تلاش کنید."
+                429 -> {
+                    val advice = if (isHtml) null else GatewayRateLimitSupport.parseRateLimitAdvice(null, null, body)
+                    val waitHint = advice?.retryAfterSeconds?.takeIf { it > 0L }?.let { " (لطفاً $it ثانیه صبر کنید)" }.orEmpty()
+                    if (detail != null) {
+                        "سهمیه یا محدودیت موقت API (429): $detail$waitHint"
+                    } else {
+                        "سهمیه API موقتاً پر شده است$waitHint؛ چند لحظه بعد دوباره تلاش کنید."
+                    }
                 }
                 500, 502, 503, 504, 520, 522, 524 -> if (detail != null) {
                     "سرور موقتاً شلوغ یا در دسترس نیست ($code): $detail"

@@ -10,7 +10,6 @@ import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.quality.QualityReportCategory
 import com.dadeyar.studio.quality.StudioQualityMonitor
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -78,63 +77,69 @@ class GeminiAudioTtsService {
         var lastError = "خطا در تولید صدای Gemini Audio."
         for (model in modelCandidates) {
             val url = AiProviderService.buildGeminiEndpoint(model, cleanKey, channel.baseUrl)
-            val req = Request.Builder()
-                .url(url)
-                .header("x-goog-api-key", cleanKey)
-                .header("Authorization", "Bearer $cleanKey")
-                .post(payload.toRequestBody(jsonMediaType))
-                .build()
             try {
-                client.newCall(req).execute().use { resp ->
-                    val bodyStr = resp.body?.string().orEmpty()
-                    if (resp.isSuccessful) {
-                        val (mime, b64) = extractAudioInlineData(bodyStr)
-                        val rawBytes = Base64.decode(b64, Base64.DEFAULT)
-                        outWavFile.parentFile?.mkdirs()
-                        if (mime.contains("wav", ignoreCase = true) && rawBytes.size > 44 &&
-                            String(rawBytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-                            String(rawBytes, 8, 4, Charsets.US_ASCII) == "WAVE"
-                        ) {
-                            val tmpWav = File(outWavFile.parentFile, "gem_raw_${System.currentTimeMillis()}.wav")
-                            try {
-                                tmpWav.writeBytes(rawBytes)
-                                val decRes = AudioDecoder.decodeFileToMono44100Wav(tmpWav, outWavFile)
-                                if (decRes.isFailure) tmpWav.copyTo(outWavFile, overwrite = true)
-                            } finally {
-                                tmpWav.delete()
-                            }
-                        } else if (!WavUtils.isLikelyJsonOrTextError(rawBytes) && rawBytes.size >= 128) {
-                            val rate = Regex("rate=(\\d+)").find(mime)?.groupValues?.get(1)?.toIntOrNull() ?: 24000
-                            val tmpPcmWav = File(outWavFile.parentFile, "gem_pcm_${System.currentTimeMillis()}.wav")
-                            try {
-                                WavUtils.wrapPcmToWav(rawBytes, tmpPcmWav, sampleRate = rate, channels = 1)
-                                val decRes = AudioDecoder.decodeFileToMono44100Wav(tmpPcmWav, outWavFile)
-                                if (decRes.isFailure) tmpPcmWav.copyTo(outWavFile, overwrite = true)
-                            } finally {
-                                tmpPcmWav.delete()
-                            }
-                        } else {
-                            throw IllegalStateException("پاسخ صوتی دریافتی از Gemini Audio معتبر نبود.")
+                val snapshot = GatewayRateLimitSupport.executeWithRetry(
+                    client = client,
+                    buildRequest = {
+                        Request.Builder()
+                            .url(url)
+                            .header("x-goog-api-key", cleanKey)
+                            .header("Authorization", "Bearer $cleanKey")
+                            .post(payload.toRequestBody(jsonMediaType))
+                            .build()
+                    },
+                    max429Retries = 3,
+                    maxTransientRetries = 2
+                )
+                val bodyStr = snapshot.bodyText
+                if (snapshot.isSuccessful) {
+                    val (mime, b64) = extractAudioInlineData(bodyStr)
+                    val rawBytes = Base64.decode(b64, Base64.DEFAULT)
+                    outWavFile.parentFile?.mkdirs()
+                    if (mime.contains("wav", ignoreCase = true) && rawBytes.size > 44 &&
+                        String(rawBytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                        String(rawBytes, 8, 4, Charsets.US_ASCII) == "WAVE"
+                    ) {
+                        val tmpWav = File(outWavFile.parentFile, "gem_raw_${System.currentTimeMillis()}.wav")
+                        try {
+                            tmpWav.writeBytes(rawBytes)
+                            val decRes = AudioDecoder.decodeFileToMono44100Wav(tmpWav, outWavFile)
+                            if (decRes.isFailure) tmpWav.copyTo(outWavFile, overwrite = true)
+                        } finally {
+                            tmpWav.delete()
                         }
-                        val stats = WavUtils.analyzeWavAudio(outWavFile)
-                        if (stats == null || !stats.isAudible) {
-                            outWavFile.delete()
-                            throw IllegalStateException("فایل صوتی تولیدشده توسط Gemini Audio خالی یا بی‌صدا بود.")
+                    } else if (!WavUtils.isLikelyJsonOrTextError(rawBytes) && rawBytes.size >= 128) {
+                        val rate = Regex("rate=(\\d+)").find(mime)?.groupValues?.get(1)?.toIntOrNull() ?: 24000
+                        val tmpPcmWav = File(outWavFile.parentFile, "gem_pcm_${System.currentTimeMillis()}.wav")
+                        try {
+                            WavUtils.wrapPcmToWav(rawBytes, tmpPcmWav, sampleRate = rate, channels = 1)
+                            val decRes = AudioDecoder.decodeFileToMono44100Wav(tmpPcmWav, outWavFile)
+                            if (decRes.isFailure) tmpPcmWav.copyTo(outWavFile, overwrite = true)
+                        } finally {
+                            tmpPcmWav.delete()
                         }
-                        return@withContext Result.success(stats.durationSec.coerceAtLeast(1.0f))
                     } else {
-                        val detail = AiProviderService.friendlyHttpError(resp.code, bodyStr)
-                        lastError = "خطای سرویس Gemini Audio (${resp.code}): $detail"
-                        if (resp.code == 429) delay(1500L)
-                        else if (resp.code !in listOf(400, 404, 500, 502, 503)) {
-                            StudioQualityMonitor.reportError(
-                                category = QualityReportCategory.SERVICE_UNAVAILABLE,
-                                component = "GeminiAudioTtsService($model)",
-                                title = "خطای تولید صدای Gemini Audio (${resp.code})",
-                                causeSummary = lastError
-                            )
-                            return@withContext Result.failure(RuntimeException(lastError))
-                        }
+                        throw IllegalStateException("پاسخ صوتی دریافتی از Gemini Audio معتبر نبود.")
+                    }
+                    val stats = WavUtils.analyzeWavAudio(outWavFile)
+                    if (stats == null || !stats.isAudible) {
+                        outWavFile.delete()
+                        throw IllegalStateException("فایل صوتی تولیدشده توسط Gemini Audio خالی یا بی‌صدا بود.")
+                    }
+                    return@withContext Result.success(stats.durationSec.coerceAtLeast(1.0f))
+                } else {
+                    val detail = AiProviderService.friendlyHttpError(snapshot.code, bodyStr)
+                    lastError = "خطای سرویس Gemini Audio (${snapshot.code}): $detail"
+                    if (snapshot.code == 429) {
+                        break
+                    } else if (snapshot.code !in listOf(400, 404, 500, 502, 503, 504, 524)) {
+                        StudioQualityMonitor.reportError(
+                            category = QualityReportCategory.SERVICE_UNAVAILABLE,
+                            component = "GeminiAudioTtsService($model)",
+                            title = "خطای تولید صدای Gemini Audio (${snapshot.code})",
+                            causeSummary = lastError
+                        )
+                        return@withContext Result.failure(RuntimeException(lastError))
                     }
                 }
             } catch (e: Exception) {

@@ -10,7 +10,6 @@ import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.quality.QualityReportCategory
 import com.dadeyar.studio.quality.StudioQualityMonitor
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -27,7 +26,7 @@ class EdgeTtsService {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(45, TimeUnit.SECONDS)
         .build()
 
@@ -85,73 +84,58 @@ class EdgeTtsService {
                 voice = targetVoice,
                 speed = voiceConfig.speed.multiplier
             )
-            for (attempt in 0..1) {
-                val req = Request.Builder()
-                    .url(endpoint)
-                    .header("Authorization", "Bearer $cleanKey")
-                    .post(payload.toRequestBody(jsonMediaType))
-                    .build()
-
-                try {
-                    var shouldRetryTransient = false
-                    var shouldTryNextCandidate = false
-                    val res: Result<Float>? = client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) {
-                            val errBody = resp.body?.string().orEmpty()
-                            if (resp.code in listOf(429, 502, 503, 504, 524) && attempt == 0) {
-                                shouldRetryTransient = true
-                                return@use null
-                            }
-                            lastErrorCode = resp.code
-                            val friendly = AiProviderService.friendlyHttpError(resp.code, errBody)
-                            lastErrorMsg = "خطای موتور edge-tts (${resp.code}): $friendly"
-                            if (resp.code in listOf(400, 404, 422, 500, 502, 503, 504)) {
-                                shouldTryNextCandidate = true
-                                return@use null
-                            }
-                            StudioQualityMonitor.reportError(
-                                category = QualityReportCategory.SERVICE_UNAVAILABLE,
-                                component = "EdgeTtsService($ttsModel/$targetVoice)",
-                                title = "خطای تولید صوت /v1/audio/speech (${resp.code})",
-                                causeSummary = lastErrorMsg
-                            )
-                            return@use Result.failure<Float>(RuntimeException(lastErrorMsg))
-                        }
-
-                        val contentType = resp.header("Content-Type").orEmpty()
-                        val bytes = resp.body?.bytes()
-                        if (bytes == null || bytes.size < 128) {
-                            lastErrorMsg = "فایل صوتی خروجی edge-tts خالی بود."
-                            shouldTryNextCandidate = true
-                            return@use null
-                        }
-                        if (WavUtils.isLikelyJsonOrTextError(bytes)) {
-                            val errText = String(bytes, Charsets.UTF_8).take(400)
-                            lastErrorMsg = "پاسخ متنی/خطا از edge-tts: ${AiProviderService.friendlyHttpError(resp.code, errText)}"
-                            shouldTryNextCandidate = true
-                            return@use null
-                        }
-
-                        decodeAudioBytesToWav(bytes, contentType, outWavFile)
-                    }
-                    if (shouldRetryTransient) {
-                        delay(1500L)
-                        continue
-                    }
-                    if (shouldTryNextCandidate) break
-                    if (res != null) return@withContext res
-                } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
+            try {
+                val snapshot = GatewayRateLimitSupport.executeWithRetry(
+                    client = client,
+                    buildRequest = {
+                        Request.Builder()
+                            .url(endpoint)
+                            .header("Authorization", "Bearer $cleanKey")
+                            .post(payload.toRequestBody(jsonMediaType))
+                            .build()
+                    },
+                    max429Retries = 3,
+                    maxTransientRetries = 2
+                )
+                if (!snapshot.isSuccessful) {
+                    lastErrorCode = snapshot.code
+                    val friendly = AiProviderService.friendlyHttpError(snapshot.code, snapshot.bodyText)
+                    lastErrorMsg = "خطای موتور edge-tts (${snapshot.code}): $friendly"
+                    // If rate/concurrency limit remains after 3 patient retries, stop immediately rather than burning more candidates.
+                    if (snapshot.code == 429) break
+                    if (snapshot.code in listOf(400, 404, 422, 500, 502, 503, 504)) continue
                     StudioQualityMonitor.reportError(
                         category = QualityReportCategory.SERVICE_UNAVAILABLE,
-                        component = "EdgeTtsService($ttsModel)",
-                        title = "اختلال اتصال به موتور edge-tts",
-                        throwable = e
+                        component = "EdgeTtsService($ttsModel/$targetVoice)",
+                        title = "خطای تولید صوت /v1/audio/speech (${snapshot.code})",
+                        causeSummary = lastErrorMsg
                     )
-                    return@withContext Result.failure(
-                        RuntimeException("اختلال اتصال به سرویس گوینده ایرانی: ${e.localizedMessage ?: "نامشخص"}", e)
-                    )
+                    return@withContext Result.failure(RuntimeException(lastErrorMsg))
                 }
+
+                val bytes = snapshot.bodyBytes
+                if (bytes.size < 128) {
+                    lastErrorMsg = "فایل صوتی خروجی edge-tts خالی بود."
+                    continue
+                }
+                if (WavUtils.isLikelyJsonOrTextError(bytes)) {
+                    val errText = snapshot.bodyText.take(400)
+                    lastErrorMsg = "پاسخ متنی/خطا از edge-tts: ${AiProviderService.friendlyHttpError(snapshot.code, errText)}"
+                    continue
+                }
+
+                return@withContext decodeAudioBytesToWav(bytes, snapshot.contentType, outWavFile)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                StudioQualityMonitor.reportError(
+                    category = QualityReportCategory.SERVICE_UNAVAILABLE,
+                    component = "EdgeTtsService($ttsModel)",
+                    title = "اختلال اتصال به موتور edge-tts",
+                    throwable = e
+                )
+                return@withContext Result.failure(
+                    RuntimeException("اختلال اتصال به سرویس گوینده ایرانی: ${e.localizedMessage ?: "نامشخص"}", e)
+                )
             }
         }
 

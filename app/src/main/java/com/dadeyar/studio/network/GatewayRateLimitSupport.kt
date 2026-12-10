@@ -1,0 +1,184 @@
+package com.dadeyar.studio.network
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import kotlin.math.ceil
+
+data class GatewayResponseSnapshot(
+    val code: Int,
+    val bodyBytes: ByteArray,
+    val contentType: String,
+    val retryAfterHeader: String?,
+    val rateLimitReasonHeader: String?
+) {
+    val isSuccessful: Boolean get() = code in 200..299
+    val bodyText: String by lazy { String(bodyBytes, Charsets.UTF_8) }
+}
+
+data class RateLimitAdvice(
+    val reason: String?,
+    val retryAfterSeconds: Long?,
+    val queueTimeoutSeconds: Double?
+)
+
+/**
+ * Coordinates patient client-side retries and concurrency pacing against
+ * Dadeyar API Gateway (`commit 3a44b8e` — 20s fair async queue, `Retry-After`, `X-RateLimit-Reason`).
+ */
+object GatewayRateLimitSupport {
+
+    private const val MAX_CLIENT_CONCURRENT_REQUESTS = 3
+    private val TRANSIENT_GATEWAY_CODES = setOf(502, 503, 504, 524)
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    /**
+     * Soft device-level cap so bursty UI/background actions never flood the gateway,
+     * while releasing the permit cleanly BEFORE waiting on `Retry-After` delays.
+     */
+    private val concurrencySemaphore = Semaphore(permits = MAX_CLIENT_CONCURRENT_REQUESTS)
+
+    fun parseRateLimitAdvice(
+        retryAfterHeader: String?,
+        rateLimitReasonHeader: String?,
+        bodyStr: String
+    ): RateLimitAdvice {
+        val headerSeconds = retryAfterHeader?.trim()?.toDoubleOrNull()?.let { secs ->
+            ceil(secs).toLong().takeIf { it > 0L }
+        }
+        val headerReason = rateLimitReasonHeader?.trim()?.takeIf { it.isNotBlank() }
+
+        val obj = runCatching {
+            val trimmed = bodyStr.trim()
+            if (trimmed.startsWith("{")) json.parseToJsonElement(trimmed) as? JsonObject else null
+        }.getOrNull()
+
+        val bodySeconds = (obj?.get("retry_after") as? JsonPrimitive)?.let { prim ->
+            prim.longOrNull ?: prim.doubleOrNull?.let { ceil(it).toLong() }
+        }?.takeIf { it > 0L }
+
+        val bodyReason = (obj?.get("reason") as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+        val queueTimeout = (obj?.get("queue_timeout_seconds") as? JsonPrimitive)?.doubleOrNull
+
+        return RateLimitAdvice(
+            reason = headerReason ?: bodyReason,
+            retryAfterSeconds = headerSeconds ?: bodySeconds,
+            queueTimeoutSeconds = queueTimeout
+        )
+    }
+
+    fun isRetryableStatus(code: Int): Boolean = code == 429 || code in TRANSIENT_GATEWAY_CODES
+
+    /**
+     * Computes patient wait duration in milliseconds:
+     * - For `rpm_limit` (429): respects server `Retry-After` + 600ms cushion up to 65s so window resets cleanly.
+     * - For `concurrency_limit` / generic 429: respects `Retry-After` (or progressive 5s/8s/11s fallback) + jitter backoff.
+     * - For 502/503/504/524: progressive 2s/4s backoff (or `Retry-After` if present).
+     */
+    fun computeRetryDelayMs(
+        code: Int,
+        retryAfterHeader: String?,
+        rateLimitReasonHeader: String?,
+        bodyStr: String,
+        attemptIndex: Int
+    ): Long {
+        val advice = parseRateLimitAdvice(retryAfterHeader, rateLimitReasonHeader, bodyStr)
+        val idx = attemptIndex.coerceAtLeast(0)
+        if (code == 429) {
+            return if (advice.reason.equals("rpm_limit", ignoreCase = true)) {
+                val baseSec = advice.retryAfterSeconds ?: (10L * (idx + 1))
+                ((baseSec * 1000L) + 600L).coerceIn(1_500L, 65_000L)
+            } else {
+                val baseSec = advice.retryAfterSeconds ?: (5L + idx * 3L)
+                ((baseSec * 1000L) + (idx * 2_000L)).coerceIn(2_000L, 22_000L)
+            }
+        }
+        if (code in TRANSIENT_GATEWAY_CODES) {
+            val fromHeader = advice.retryAfterSeconds?.let { (it * 1000L).coerceIn(1_500L, 20_000L) }
+            return fromHeader ?: (2_000L * (idx + 1)).coerceIn(1_500L, 10_000L)
+        }
+        return 1_500L
+    }
+
+    /**
+     * Executes an OkHttp request with optional client concurrency gating and automatic patient retry
+     * on `429` (`Retry-After` + `X-RateLimit-Reason`) and transient gateway errors (`502/503/504/524`).
+     * `buildRequest` is invoked fresh per attempt so streaming/multipart bodies remain valid on retries.
+     */
+    suspend fun executeWithRetry(
+        client: OkHttpClient,
+        buildRequest: () -> Request,
+        max429Retries: Int = 3,
+        maxTransientRetries: Int = 2,
+        useConcurrencyGuard: Boolean = true
+    ): GatewayResponseSnapshot {
+        var retries429 = 0
+        var retriesTransient = 0
+        while (true) {
+            val snapshot = if (useConcurrencyGuard) {
+                concurrencySemaphore.withPermit { executeOnce(client, buildRequest) }
+            } else {
+                executeOnce(client, buildRequest)
+            }
+
+            if (snapshot.code == 429 && retries429 < max429Retries) {
+                val waitMs = computeRetryDelayMs(
+                    code = snapshot.code,
+                    retryAfterHeader = snapshot.retryAfterHeader,
+                    rateLimitReasonHeader = snapshot.rateLimitReasonHeader,
+                    bodyStr = snapshot.bodyText,
+                    attemptIndex = retries429
+                )
+                retries429++
+                delay(waitMs)
+                continue
+            }
+
+            if (snapshot.code in TRANSIENT_GATEWAY_CODES && retriesTransient < maxTransientRetries) {
+                val waitMs = computeRetryDelayMs(
+                    code = snapshot.code,
+                    retryAfterHeader = snapshot.retryAfterHeader,
+                    rateLimitReasonHeader = snapshot.rateLimitReasonHeader,
+                    bodyStr = snapshot.bodyText,
+                    attemptIndex = retriesTransient
+                )
+                retriesTransient++
+                delay(waitMs)
+                continue
+            }
+
+            return snapshot
+        }
+    }
+
+    private suspend fun executeOnce(
+        client: OkHttpClient,
+        buildRequest: () -> Request
+    ): GatewayResponseSnapshot = withContext(Dispatchers.IO) {
+        try {
+            val req = buildRequest()
+            client.newCall(req).execute().use { resp ->
+                GatewayResponseSnapshot(
+                    code = resp.code,
+                    bodyBytes = resp.body?.bytes() ?: ByteArray(0),
+                    contentType = resp.header("Content-Type").orEmpty(),
+                    retryAfterHeader = resp.header("Retry-After"),
+                    rateLimitReasonHeader = resp.header("X-RateLimit-Reason")
+                )
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        }
+    }
+}

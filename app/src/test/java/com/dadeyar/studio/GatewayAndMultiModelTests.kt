@@ -346,4 +346,60 @@ class GatewayAndMultiModelTests {
         assertTrue(AiProviderService.validateMultimodalParts(listOf("audio/wav" to nineMbB64)).isSuccess)
         assertEquals(12_000_000L, com.dadeyar.studio.network.StudioAiWorkflows.MAX_MULTIMODAL_AUDIO_BYTES)
     }
+
+    @Test
+    fun gatewayRateLimitRetryAfterAndBackoffMath() {
+        val gateway429Json = """
+            {
+              "detail": "تعداد درخواست هم‌زمان مجاز (5) تکمیل شده است. زمان انتظار صف (20 ثانیه) به پایان رسید.",
+              "reason": "concurrency_limit",
+              "retry_after": 5,
+              "queue_timeout_seconds": 20.0
+            }
+        """.trimIndent()
+        val advice = com.dadeyar.studio.network.GatewayRateLimitSupport.parseRateLimitAdvice(
+            retryAfterHeader = "5",
+            rateLimitReasonHeader = "concurrency_limit",
+            bodyStr = gateway429Json
+        )
+        assertEquals("concurrency_limit", advice.reason)
+        assertEquals(5L, advice.retryAfterSeconds)
+        assertEquals(20.0, advice.queueTimeoutSeconds ?: 0.0, 0.01)
+
+        // Concurrency limit backs off progressively: 5s, 7s, 9s
+        assertEquals(
+            5_000L,
+            com.dadeyar.studio.network.GatewayRateLimitSupport.computeRetryDelayMs(429, "5", "concurrency_limit", gateway429Json, 0)
+        )
+        assertEquals(
+            7_000L,
+            com.dadeyar.studio.network.GatewayRateLimitSupport.computeRetryDelayMs(429, "5", "concurrency_limit", gateway429Json, 1)
+        )
+
+        // RPM limit honors exact Retry-After header + 600ms cushion up to 65s
+        assertEquals(
+            24_600L,
+            com.dadeyar.studio.network.GatewayRateLimitSupport.computeRetryDelayMs(429, "24", "rpm_limit", "{}", 0)
+        )
+
+        // Body fallback works when headers absent
+        assertEquals(
+            8_000L,
+            com.dadeyar.studio.network.GatewayRateLimitSupport.computeRetryDelayMs(429, null, null, """{"retry_after": 8}""", 0)
+        )
+
+        // Transient 504 backoff scales cleanly (2s, 4s)
+        assertEquals(
+            2_000L,
+            com.dadeyar.studio.network.GatewayRateLimitSupport.computeRetryDelayMs(504, null, null, "<!DOCTYPE html>", 0)
+        )
+        assertEquals(
+            4_000L,
+            com.dadeyar.studio.network.GatewayRateLimitSupport.computeRetryDelayMs(504, null, null, "", 1)
+        )
+
+        val friendly429 = AiProviderService.friendlyHttpError(429, gateway429Json)
+        assertTrue(friendly429.contains("تعداد درخواست هم‌زمان مجاز (5)"))
+        assertTrue(friendly429.contains("5 ثانیه"))
+    }
 }

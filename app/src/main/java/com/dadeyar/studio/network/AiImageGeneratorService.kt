@@ -83,35 +83,39 @@ class AiImageGeneratorService {
               "response_format": "b64_json"
             }
         """.trimIndent()
-        val req = Request.Builder()
-            .url(endpoint)
-            .header("Authorization", "Bearer ${channel.apiKey}")
-            .post(payload.toRequestBody(jsonMediaType))
-            .build()
-
         return@withContext try {
-            client.newCall(req).execute().use { resp ->
-                val bodyStr = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    if (resp.code == 404) {
-                        error("سرویس فعلی فاقد مسیر تصویرسازی (/v1/images/generations) است (404). لطفاً در تنظیمات بخش ۱-ج یک سرویس یا کلید مجزای تصویر بدهید.")
-                    }
-                    error("خطای سرویس تصویرسازی (${resp.code}): ${AiProviderService.friendlyHttpError(resp.code, bodyStr)}")
+            val snapshot = GatewayRateLimitSupport.executeWithRetry(
+                client = client,
+                buildRequest = {
+                    Request.Builder()
+                        .url(endpoint)
+                        .header("Authorization", "Bearer ${channel.apiKey}")
+                        .post(payload.toRequestBody(jsonMediaType))
+                        .build()
+                },
+                max429Retries = 3,
+                maxTransientRetries = 2
+            )
+            val bodyStr = snapshot.bodyText
+            if (!snapshot.isSuccessful) {
+                if (snapshot.code == 404) {
+                    error("سرویس فعلی فاقد مسیر تصویرسازی (/v1/images/generations) است (404). لطفاً در تنظیمات بخش ۱-ج یک سرویس یا کلید مجزای تصویر بدهید.")
                 }
-                val (b64, url) = extractImageResultFromJson(bodyStr)
-                outImageFile.parentFile?.mkdirs()
-                if (!b64.isNullOrBlank()) {
-                    outImageFile.writeBytes(android.util.Base64.decode(b64, android.util.Base64.DEFAULT))
-                } else if (!url.isNullOrBlank()) {
-                    val resolvedUrl = MultiSourceVideoGenerator.resolveMediaDownloadUrl(url, channel.baseUrl)
-                    val dl = Request.Builder().url(resolvedUrl).get().build()
-                    client.newCall(dl).execute().use { dResp ->
-                        if (!dResp.isSuccessful) error("دانلود تصویر خروجی ناموفق (${dResp.code})")
-                        outImageFile.writeBytes(dResp.body?.bytes() ?: error("تصویر خالی بود"))
-                    }
-                } else {
-                    error("تصویر یا لینک معتبری در پاسخ یافت نشد.")
+                error("خطای سرویس تصویرسازی (${snapshot.code}): ${AiProviderService.friendlyHttpError(snapshot.code, bodyStr)}")
+            }
+            val (b64, url) = extractImageResultFromJson(bodyStr)
+            outImageFile.parentFile?.mkdirs()
+            if (!b64.isNullOrBlank()) {
+                outImageFile.writeBytes(android.util.Base64.decode(b64, android.util.Base64.DEFAULT))
+            } else if (!url.isNullOrBlank()) {
+                val resolvedUrl = MultiSourceVideoGenerator.resolveMediaDownloadUrl(url, channel.baseUrl)
+                val dl = Request.Builder().url(resolvedUrl).get().build()
+                client.newCall(dl).execute().use { dResp ->
+                    if (!dResp.isSuccessful) error("دانلود تصویر خروجی ناموفق (${dResp.code})")
+                    outImageFile.writeBytes(dResp.body?.bytes() ?: error("تصویر خالی بود"))
                 }
+            } else {
+                error("تصویر یا لینک معتبری در پاسخ یافت نشد.")
             }
             Result.success(outImageFile)
         } catch (e: Exception) {
