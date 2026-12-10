@@ -125,3 +125,193 @@ object ParametricMusicEngine {
         return outWavFile
     }
 }
+
+/**
+ * 18 distinct built-in instrumental music styles stored cleanly in the app's Creative Library repository
+ * so every module (Motion Studio, Commercial Studio, Agent Studio) has rich musical variety out of the box.
+ */
+object BuiltInMusicCatalog {
+
+    val CURATED_TRACKS: List<CustomMusicRecipe> = listOf(
+        CustomMusicRecipe(
+            id = "curated_bgm_01_pop_reels",
+            titleFa = "ریلز پرانرژی مدرن",
+            moodTagFa = "پاپ و وایرال",
+            scaleName = "C Major",
+            bpm = 118.0,
+            chordFrequencies = listOf(listOf(261.63, 329.63, 392.00, 493.88), listOf(220.00, 261.63, 329.63, 392.00), listOf(174.61, 220.00, 261.63, 329.63), listOf(196.00, 246.94, 293.66, 392.00)),
+            arpFrequencies = listOf(listOf(523.25, 659.25, 783.99, 659.25), listOf(440.00, 523.25, 659.25, 523.25), listOf(349.23, 440.00, 523.25, 440.00), listOf(392.00, 493.88, 587.33, 493.88)),
+            drumEnergy = 0.28f, hatEnergy = 0.06f, padWarmth = 0.24f, bassPresence = 0.26f, arpDecaySpeed = 8.5
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_02_cyber_ai",
+            titleFa = "تکنو هوش مصنوعی و آینده",
+            moodTagFa = "الکترونیک AI",
+            scaleName = "A Minor",
+            bpm = 124.0,
+            chordFrequencies = listOf(listOf(220.00, 261.63, 329.63, 440.00), listOf(196.00, 246.94, 293.66, 392.00), listOf(164.81, 196.00, 246.94, 329.63), listOf(174.61, 220.00, 261.63, 349.23)),
+            arpFrequencies = listOf(listOf(440.00, 523.25, 659.25, 880.00), listOf(392.00, 587.33, 783.99, 587.33), listOf(329.63, 493.88, 659.25, 493.88), listOf(349.23, 523.25, 698.46, 523.25)),
+            drumEnergy = 0.30f, hatEnergy = 0.08f, padWarmth = 0.20f, bassPresence = 0.30f, arpDecaySpeed = 10.5
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_03_luxury_gold",
+            titleFa = "مینیمال لوکس و جواهرات",
+            moodTagFa = "شیک و اشرافی",
+            scaleName = "F Major",
+            bpm = 82.0,
+            chordFrequencies = listOf(listOf(174.61, 220.00, 261.63, 329.63), listOf(196.00, 246.94, 293.66, 392.00), listOf(164.81, 196.00, 246.94, 293.66), listOf(220.00, 261.63, 329.63, 440.00)),
+            arpFrequencies = listOf(listOf(349.23, 440.00, 523.25, 659.25), listOf(392.00, 493.88, 587.33, 493.88), listOf(329.63, 392.00, 493.88, 392.00), listOf(440.00, 523.25, 659.25, 523.25)),
+            drumEnergy = 0.09f, hatEnergy = 0.02f, padWarmth = 0.36f, bassPresence = 0.18f, arpDecaySpeed = 4.5
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_04_persian_trad",
+            titleFa = "سنتی ایرانی و سنتور مدرن",
+            moodTagFa = "اصیل ایرانی",
+            scaleName = "Persian Esfahan",
+            bpm = 96.0,
+            chordFrequencies = listOf(listOf(220.00, 233.08, 277.18, 329.63), listOf(196.00, 233.08, 293.66, 392.00), listOf(174.61, 220.00, 261.63, 349.23), listOf(164.81, 207.65, 246.94, 329.63)),
+            arpFrequencies = listOf(listOf(440.00, 466.16, 554.37, 659.25), listOf(392.00, 466.16, 587.33, 466.16), listOf(349.23, 440.00, 523.25, 440.00), listOf(329.63, 415.30, 493.88, 440.00)),
+            drumEnergy = 0.22f, hatEnergy = 0.04f, padWarmth = 0.28f, bassPresence = 0.20f, arpDecaySpeed = 9.0
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_05_corporate_trust",
+            titleFa = "شرکتی، بانکی و اعتمادساز",
+            moodTagFa = "حرفه‌ای و رسمی",
+            scaleName = "G Major",
+            bpm = 104.0,
+            chordFrequencies = listOf(listOf(196.00, 246.94, 293.66, 369.99), listOf(164.81, 196.00, 246.94, 329.63), listOf(220.00, 261.63, 329.63, 392.00), listOf(146.83, 220.00, 293.66, 369.99)),
+            arpFrequencies = listOf(listOf(392.00, 493.88, 587.33, 739.99), listOf(329.63, 392.00, 493.88, 659.25), listOf(440.00, 523.25, 659.25, 523.25), listOf(293.66, 440.00, 587.33, 440.00)),
+            drumEnergy = 0.18f, hatEnergy = 0.05f, padWarmth = 0.30f, bassPresence = 0.22f, arpDecaySpeed = 7.2
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_06_study_lofi",
+            titleFa = "آموزشی آرام و لوفای (Lo-Fi)",
+            moodTagFa = "تمرکز و آموزش",
+            scaleName = "D Minor 9",
+            bpm = 78.0,
+            chordFrequencies = listOf(listOf(146.83, 174.61, 220.00, 261.63), listOf(130.81, 164.81, 196.00, 246.94), listOf(116.54, 146.83, 174.61, 220.00), listOf(130.81, 164.81, 220.00, 261.63)),
+            arpFrequencies = listOf(listOf(293.66, 349.23, 440.00, 523.25), listOf(261.63, 329.63, 392.00, 329.63), listOf(233.08, 293.66, 349.23, 293.66), listOf(261.63, 329.63, 440.00, 392.00)),
+            drumEnergy = 0.13f, hatEnergy = 0.03f, padWarmth = 0.38f, bassPresence = 0.19f, arpDecaySpeed = 5.0
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_07_epic_cinematic",
+            titleFa = "حماسی و سینمایی انگیزشی",
+            moodTagFa = "پرقدرت و تریلر",
+            scaleName = "D Minor",
+            bpm = 110.0,
+            chordFrequencies = listOf(listOf(146.83, 220.00, 293.66, 349.23), listOf(116.54, 174.61, 233.08, 293.66), listOf(130.81, 196.00, 261.63, 329.63), listOf(146.83, 220.00, 277.18, 349.23)),
+            arpFrequencies = listOf(listOf(293.66, 440.00, 587.33, 698.46), listOf(233.08, 349.23, 466.16, 587.33), listOf(261.63, 392.00, 523.25, 659.25), listOf(293.66, 440.00, 554.37, 698.46)),
+            drumEnergy = 0.34f, hatEnergy = 0.04f, padWarmth = 0.32f, bassPresence = 0.34f, arpDecaySpeed = 6.5
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_08_flash_sale",
+            titleFa = "فروش ویژه و تخفیف سریع",
+            moodTagFa = "هیجانی و فروشگاهی",
+            scaleName = "E Minor",
+            bpm = 128.0,
+            chordFrequencies = listOf(listOf(164.81, 196.00, 246.94, 329.63), listOf(130.81, 164.81, 196.00, 261.63), listOf(146.83, 185.00, 220.00, 293.66), listOf(123.47, 164.81, 196.00, 246.94)),
+            arpFrequencies = listOf(listOf(659.25, 783.99, 987.77, 783.99), listOf(523.25, 659.25, 783.99, 659.25), listOf(587.33, 739.99, 880.00, 739.99), listOf(493.88, 659.25, 783.99, 659.25)),
+            drumEnergy = 0.36f, hatEnergy = 0.11f, padWarmth = 0.18f, bassPresence = 0.32f, arpDecaySpeed = 11.5
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_09_cafe_acoustic",
+            titleFa = "کافه، رستوران و آشپزی",
+            moodTagFa = "صمیمی و آکوستیک",
+            scaleName = "Bb Major",
+            bpm = 92.0,
+            chordFrequencies = listOf(listOf(233.08, 293.66, 349.23, 440.00), listOf(196.00, 233.08, 293.66, 349.23), listOf(155.56, 196.00, 233.08, 293.66), listOf(174.61, 220.00, 261.63, 349.23)),
+            arpFrequencies = listOf(listOf(466.16, 587.33, 698.46, 587.33), listOf(392.00, 466.16, 587.33, 466.16), listOf(311.13, 392.00, 466.16, 392.00), listOf(349.23, 440.00, 523.25, 440.00)),
+            drumEnergy = 0.14f, hatEnergy = 0.05f, padWarmth = 0.34f, bassPresence = 0.18f, arpDecaySpeed = 6.2
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_10_wellness_clinic",
+            titleFa = "پزشکی، کلینیک و آرامش",
+            moodTagFa = "سبک و سلامت",
+            scaleName = "C Lydian",
+            bpm = 72.0,
+            chordFrequencies = listOf(listOf(261.63, 329.63, 392.00, 493.88), listOf(293.66, 369.99, 440.00, 523.25), listOf(220.00, 261.63, 329.63, 392.00), listOf(174.61, 220.00, 261.63, 369.99)),
+            arpFrequencies = listOf(listOf(523.25, 659.25, 783.99, 987.77), listOf(587.33, 739.99, 880.00, 739.99), listOf(440.00, 523.25, 659.25, 523.25), listOf(349.23, 440.00, 523.25, 739.99)),
+            drumEnergy = 0.05f, hatEnergy = 0.01f, padWarmth = 0.42f, bassPresence = 0.14f, arpDecaySpeed = 3.8
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_11_auto_power",
+            titleFa = "خودرو و قدرت صنعتی",
+            moodTagFa = "ضربی و کوبنده",
+            scaleName = "C Minor",
+            bpm = 114.0,
+            chordFrequencies = listOf(listOf(130.81, 155.56, 196.00, 261.63), listOf(103.83, 130.81, 155.56, 207.65), listOf(116.54, 146.83, 174.61, 233.08), listOf(98.00, 123.47, 146.83, 196.00)),
+            arpFrequencies = listOf(listOf(261.63, 311.13, 392.00, 523.25), listOf(207.65, 261.63, 311.13, 415.30), listOf(233.08, 293.66, 349.23, 466.16), listOf(196.00, 246.94, 293.66, 392.00)),
+            drumEnergy = 0.38f, hatEnergy = 0.09f, padWarmth = 0.16f, bassPresence = 0.38f, arpDecaySpeed = 11.0
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_12_podcast_jazz",
+            titleFa = "پادکست، مصاحبه و گفتگو",
+            moodTagFa = "جز ملایم",
+            scaleName = "Eb Major 7",
+            bpm = 88.0,
+            chordFrequencies = listOf(listOf(155.56, 196.00, 233.08, 293.66), listOf(174.61, 207.65, 261.63, 311.13), listOf(116.54, 146.83, 174.61, 207.65), listOf(155.56, 196.00, 233.08, 261.63)),
+            arpFrequencies = listOf(listOf(311.13, 392.00, 466.16, 587.33), listOf(349.23, 415.30, 523.25, 415.30), listOf(233.08, 293.66, 349.23, 415.30), listOf(311.13, 392.00, 466.16, 392.00)),
+            drumEnergy = 0.12f, hatEnergy = 0.06f, padWarmth = 0.32f, bassPresence = 0.24f, arpDecaySpeed = 6.0
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_13_fashion_house",
+            titleFa = "مد، پوشاک و زیبایی",
+            moodTagFa = "دیپ هاوس شیک",
+            scaleName = "B Minor",
+            bpm = 120.0,
+            chordFrequencies = listOf(listOf(246.94, 293.66, 369.99, 440.00), listOf(220.00, 261.63, 329.63, 392.00), listOf(196.00, 246.94, 293.66, 369.99), listOf(185.00, 220.00, 277.18, 369.99)),
+            arpFrequencies = listOf(listOf(493.88, 587.33, 739.99, 587.33), listOf(440.00, 523.25, 659.25, 523.25), listOf(392.00, 493.88, 587.33, 493.88), listOf(369.99, 440.00, 554.37, 440.00)),
+            drumEnergy = 0.32f, hatEnergy = 0.10f, padWarmth = 0.26f, bassPresence = 0.34f, arpDecaySpeed = 9.5
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_14_real_estate",
+            titleFa = "مسکن، دکوراسیون و معماری",
+            moodTagFa = "مدرن و باوقار",
+            scaleName = "A Major",
+            bpm = 86.0,
+            chordFrequencies = listOf(listOf(220.00, 277.18, 329.63, 415.30), listOf(185.00, 220.00, 277.18, 329.63), listOf(146.83, 185.00, 220.00, 277.18), listOf(164.81, 207.65, 246.94, 329.63)),
+            arpFrequencies = listOf(listOf(440.00, 554.37, 659.25, 830.61), listOf(369.99, 440.00, 554.37, 440.00), listOf(293.66, 369.99, 440.00, 369.99), listOf(329.63, 415.30, 493.88, 415.30)),
+            drumEnergy = 0.15f, hatEnergy = 0.04f, padWarmth = 0.35f, bassPresence = 0.20f, arpDecaySpeed = 5.5
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_15_synthwave",
+            titleFa = "سخت‌افزار، گیم و رترو",
+            moodTagFa = "سینث‌ویو ۸۰s",
+            scaleName = "F# Minor",
+            bpm = 122.0,
+            chordFrequencies = listOf(listOf(185.00, 220.00, 277.18, 369.99), listOf(146.83, 185.00, 220.00, 293.66), listOf(164.81, 207.65, 246.94, 329.63), listOf(138.59, 164.81, 207.65, 277.18)),
+            arpFrequencies = listOf(listOf(369.99, 440.00, 554.37, 739.99), listOf(293.66, 369.99, 440.00, 587.33), listOf(329.63, 415.30, 493.88, 659.25), listOf(277.18, 329.63, 415.30, 554.37)),
+            drumEnergy = 0.31f, hatEnergy = 0.08f, padWarmth = 0.24f, bassPresence = 0.33f, arpDecaySpeed = 10.0
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_16_workout_trap",
+            titleFa = "ورزش، فیتنس و انرژی بالا",
+            moodTagFa = "تند و ورزشی",
+            scaleName = "G Minor",
+            bpm = 130.0,
+            chordFrequencies = listOf(listOf(196.00, 233.08, 293.66, 392.00), listOf(155.56, 196.00, 233.08, 311.13), listOf(174.61, 220.00, 261.63, 349.23), listOf(146.83, 185.00, 220.00, 293.66)),
+            arpFrequencies = listOf(listOf(392.00, 466.16, 587.33, 783.99), listOf(311.13, 392.00, 466.16, 622.25), listOf(349.23, 440.00, 523.25, 698.46), listOf(293.66, 369.99, 440.00, 587.33)),
+            drumEnergy = 0.39f, hatEnergy = 0.12f, padWarmth = 0.15f, bassPresence = 0.36f, arpDecaySpeed = 12.0
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_17_accounting_focus",
+            titleFa = "حسابداری، برنامه‌نویسی و تمرکز",
+            moodTagFa = "تک مینیمال",
+            scaleName = "E Dorian",
+            bpm = 100.0,
+            chordFrequencies = listOf(listOf(164.81, 196.00, 246.94, 293.66), listOf(185.00, 220.00, 277.18, 329.63), listOf(146.83, 196.00, 246.94, 293.66), listOf(164.81, 220.00, 246.94, 329.63)),
+            arpFrequencies = listOf(listOf(329.63, 392.00, 493.88, 587.33), listOf(369.99, 440.00, 554.37, 440.00), listOf(293.66, 392.00, 493.88, 392.00), listOf(329.63, 440.00, 493.88, 440.00)),
+            drumEnergy = 0.16f, hatEnergy = 0.05f, padWarmth = 0.28f, bassPresence = 0.22f, arpDecaySpeed = 8.0
+        ),
+        CustomMusicRecipe(
+            id = "curated_bgm_18_travel_adventure",
+            titleFa = "سفر، گردشگری و رویداد",
+            moodTagFa = "روشن و الهام‌بخش",
+            scaleName = "D Major",
+            bpm = 108.0,
+            chordFrequencies = listOf(listOf(146.83, 185.00, 220.00, 293.66), listOf(220.00, 277.18, 329.63, 440.00), listOf(246.94, 293.66, 369.99, 493.88), listOf(196.00, 246.94, 293.66, 392.00)),
+            arpFrequencies = listOf(listOf(587.33, 739.99, 880.00, 739.99), listOf(440.00, 554.37, 659.25, 554.37), listOf(493.88, 587.33, 739.99, 587.33), listOf(392.00, 493.88, 587.33, 493.88)),
+            drumEnergy = 0.24f, hatEnergy = 0.06f, padWarmth = 0.30f, bassPresence = 0.25f, arpDecaySpeed = 7.8
+        )
+    )
+}

@@ -170,7 +170,7 @@ ORTHOGRAPHY & NATURAL PRONUNCIATION RULE:
             else -> voiceConfig.speed.ttsTag
         }
         return if (WavUtils.containsPersianOrArabic(cleaned)) {
-            "TTS Audio Generation ONLY (read the exact transcript aloud verbatim; do NOT reply, answer, or output text). Voice style: contemporary Iranian Tehrani Persian (Iran fa-IR accent ONLY — NEVER Afghan Dari, NEVER Tajik, NEVER Arabic accent), expressive natural human flow, ${voiceConfig.mood.ttsTag}, $paceTag.\nTranscript:\n$cleaned"
+            "TTS Audio Generation ONLY (read the exact transcript aloud verbatim; do NOT reply, answer, or output text). Voice style: contemporary Iranian Tehrani Persian (Iran fa-IR accent ONLY — NEVER Afghan Dari, NEVER Tajik, NEVER Arabic accent), crisp accurate Persian phonetics and natural word stress, smooth conversational phrasing without choppy breaks, ${voiceConfig.mood.ttsTag}, $paceTag.\nTranscript:\n$cleaned"
         } else {
             "TTS Audio Generation ONLY (read the exact transcript aloud verbatim; do NOT reply, answer, or output text). Voice style: expressive natural fluent pronunciation, ${voiceConfig.mood.ttsTag}, $paceTag.\nTranscript:\n$cleaned"
         }

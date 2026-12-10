@@ -133,7 +133,7 @@ object ApiChannelResolver {
         val explicitKey = resolveExplicitGeminiKeyPool(settings).firstOrNull().orEmpty()
         val explicitModel = settings.geminiTtsModelName.trim()
             .ifBlank { settings.aiTtsModelName.trim() }
-            .ifBlank { "gemini-2.5-flash-preview-tts" }
+            .ifBlank { "gemini-3.8-flash-tts" }
         val base = explicitBase.ifBlank { settings.aiCustomBaseUrl.trim() }
         val key = explicitKey.ifBlank { settings.aiApiKey.trim() }
         return ResolvedApiChannel(
@@ -157,7 +157,7 @@ object ApiChannelResolver {
         explicitKeyOverride: String? = null
     ): ResolvedGeminiAudioRequest {
         val channel = resolveGeminiAudioChannel(settings)
-        val cleanModel = model.trim().removePrefix("models/").ifBlank { "gemini-2.5-flash-preview-tts" }
+        val cleanModel = model.trim().removePrefix("models/").ifBlank { "gemini-3.8-flash-tts" }
         val explicitBase = settings.geminiTtsBaseUrl.trim()
         val explicitKey = explicitKeyOverride?.trim()
             ?: resolveExplicitGeminiKeyPool(settings).firstOrNull().orEmpty()

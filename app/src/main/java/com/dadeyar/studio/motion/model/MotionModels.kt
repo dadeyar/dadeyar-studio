@@ -23,7 +23,25 @@ enum class TemplateCategory(val titleFa: String, val icon: String) {
     TYPOGRAPHY_HOOKS("تایپوگرافی و قلاب", "🔥"),
     COMPARE_VERSUS("مقایسه و قبل/بعد", "⚡"),
     SOCIAL_PRODUCT("اینستاگرام و محصول", "📱"),
-    CTA_OUTRO("کال‌تو‌اکشن و پایان", "🎯")
+    CTA_OUTRO("کال‌تو‌اکشن و پایان", "🎯"),
+    ACCOUNTING_FINANCE("حسابداری و مالی", "🧾"),
+    PROGRAMMING_DEV("برنامه‌نویسی و کد", "💻"),
+    BANKING_FINTECH("بانک و فین‌تک", "🏦"),
+    AUTOMOTIVE("خودرو و اتومبیل", "🚗"),
+    REAL_ESTATE("مسکن و املاک", "🏠"),
+    FOOD_RESTAURANT("غذا و رستوران", "🍽️"),
+    HOME_APPLIANCES("لوازم خانگی", "🧺"),
+    HARDWARE_GADGETS("سخت‌افزار و گجت", "🖥️"),
+    INDUSTRIAL_MACHINERY("ماشین‌آلات صنعتی", "⚙️"),
+    SERVICES_B2B("خدمات و کسب‌وکار", "🛠️"),
+    MEDICAL_CLINIC("پزشکی و کلینیک", "🏥"),
+    BEAUTY_COSMETICS("زیبایی و آرایشی", "💄"),
+    FASHION_APPAREL("مد و پوشاک", "👗"),
+    TRAVEL_TOURISM("گردشگری و سفر", "✈️"),
+    FITNESS_SPORTS("ورزش و فیتنس", "🏋️"),
+    PODCAST_MEDIA("پادکست و رسانه", "🎙️"),
+    EVENTS_CONFERENCES("رویداد و همایش", "🎤"),
+    JEWELRY_LUXURY("طلا، جواهر و لوکس", "💎")
 }
 
 @Serializable
@@ -102,7 +120,89 @@ enum class SceneTemplate(
     FOLLOW_PROFILE_CARD("کارت فالو پیج", "شبیه‌سازی پروفایل اینستاگرام با دکمه فالو", TemplateCategory.CTA_OUTRO),
     LINK_IN_BIO_ARROW("فلش لینک در بیو", "اشاره متحرک به بالای صفحه / لینک بیو", TemplateCategory.CTA_OUTRO),
     PART_TWO_TEASER("پیش‌نمایش قسمت دوم", "کادر جذاب «در پارت بعدی می‌بینید...»", TemplateCategory.CTA_OUTRO),
-    OUTRO_BRAND_SIGN_OFF("امضای پایانی برند", "خداحافظی حرفه‌ای با لوگو و آیدی پیج", TemplateCategory.CTA_OUTRO)
+    OUTRO_BRAND_SIGN_OFF("امضای پایانی برند", "خداحافظی حرفه‌ای با لوگو و آیدی پیج", TemplateCategory.CTA_OUTRO),
+
+    // 9. ACCOUNTING_FINANCE (3)
+    ACCT_LEDGER_SUMMARY("ترازنامه و سود خالص", "نمایش شفاف درآمد، هزینه و سود حسابداری", TemplateCategory.ACCOUNTING_FINANCE),
+    ACCT_INVOICE_AUTOMATION("فاکتور رسمی و مودیان", "صدور اتوماتیک فاکتور و تطبیق حساب‌ها", TemplateCategory.ACCOUNTING_FINANCE),
+    ACCT_TAX_CHECKLIST("چک‌لیست اظهارنامه مالیاتی", "۳ گام طلایی تنظیم مالیات بدون جریمه", TemplateCategory.ACCOUNTING_FINANCE),
+
+    // 10. PROGRAMMING_DEV (3)
+    DEV_CODE_DEPLOY_PIPELINE("پایپ‌لاین ساخت و استقرار", "مراحل کدنویسی تا دیپلوی خودکار سرور", TemplateCategory.PROGRAMMING_DEV),
+    DEV_TECH_STACK_GRID("معماری فنی و ابزارها", "معرفی استک بک‌اند، موبایل و امنیت", TemplateCategory.PROGRAMMING_DEV),
+    DEV_ARCHITECTURE_BENCH("بنچمارک سرعت و بهینه‌سازی", "مقایسه راندمان کد و سرور با درصد", TemplateCategory.PROGRAMMING_DEV),
+
+    // 11. BANKING_FINTECH (3)
+    FIN_SMART_CARD_BENEFITS("کارت هوشمند و کیف پول", "امکانات بانکی نوین و کش‌بک فوری", TemplateCategory.BANKING_FINTECH),
+    FIN_LOAN_SCORE_METER("اعتبارسنجی و تسهیلات فوری", "شاخص تایید آنلاین وام و اقساط", TemplateCategory.BANKING_FINTECH),
+    FIN_SECURITY_SHIELD("سپر امنیتی تراکنش بانکی", "رمز پویا، بیومتریک و پایش شبانه‌روزی", TemplateCategory.BANKING_FINTECH),
+
+    // 12. AUTOMOTIVE (3)
+    AUTO_SPEC_GRID("جدول مشخصات فنی خودرو", "معرفی موتور، گیربکس، رادار و گارانتی", TemplateCategory.AUTOMOTIVE),
+    AUTO_PERFORMANCE_GAUGE("شاخص تست جاده و ایمنی", "نمودار شتاب، مصرف سوخت و تست تصادف", TemplateCategory.AUTOMOTIVE),
+    AUTO_SERVICE_CHECKLIST("سرویس دوره‌ای تخصصی خودرو", "گام‌های نگهداری فنی و دیاگ", TemplateCategory.AUTOMOTIVE),
+
+    // 13. REAL_ESTATE (3)
+    PROP_LISTING_SPECS("مشخصات ملک و پنت‌هاوس", "متراژ، پارکینگ، مشاعات و شرایط پرداخت", TemplateCategory.REAL_ESTATE),
+    PROP_LOCATION_HIGHLIGHT("ارزش منطقه‌ای و دسترسی", "رشد سرمایه و دسترسی مترو و بزرگراه", TemplateCategory.REAL_ESTATE),
+    PROP_PURCHASE_STEPS("مراحل خرید مطمئن ملک", "کارشناسی، استعلام سند و انتقال کلید", TemplateCategory.REAL_ESTATE),
+
+    // 14. FOOD_RESTAURANT (3)
+    FOOD_MENU_HIGHLIGHT("منوی ویژه سرآشپز", "معرفی غذاهای محبوب رستوران و پیک داغ", TemplateCategory.FOOD_RESTAURANT),
+    FOOD_DELIVERY_DEAL("پیشنهاد تخفیف سفارش غذا", "کارت پک دونفره و ارسال ۲۰ دقیقه‌ای", TemplateCategory.FOOD_RESTAURANT),
+    FOOD_QUALITY_RATING("شاخص رضایت مهمانان", "امتیاز تازگی، سرعت ارسال و بهداشت", TemplateCategory.FOOD_RESTAURANT),
+
+    // 15. HOME_APPLIANCES (3)
+    APPL_SMART_FEATURES("امکانات لوازم خانگی هوشمند", "اینورتر کم‌مصرف، وای‌فای و گارانتی", TemplateCategory.HOME_APPLIANCES),
+    APPL_ENERGY_SAVING("رتبه انرژی و سکوت موتور", "نمودار صرفه‌جویی +++A و دوام کمپرسور", TemplateCategory.HOME_APPLIANCES),
+    APPL_WARRANTY_SERVICE("خرید اقساطی و نصب رایگان", "مراحل ثبت سفارش و اعزام تکنسین", TemplateCategory.HOME_APPLIANCES),
+
+    // 16. HARDWARE_GADGETS (3)
+    HW_BENCHMARK_BAR("بنچمارک پردازنده و گرافیک", "عملکرد واقعی در رندر، AI و گیمینگ", TemplateCategory.HARDWARE_GADGETS),
+    HW_SPECS_SHOWCASE("مشخصات سخت‌افزار پرچمدار", "نمایش CPU، رم DDR5، NVMe و پورت‌ها", TemplateCategory.HARDWARE_GADGETS),
+    HW_UNBOXING_HIGHLIGHTS("تست اسمبل و گارانتی ۳۶ ماهه", "سیستم تدوین و برنامه‌نویسی آماده", TemplateCategory.HARDWARE_GADGETS),
+
+    // 17. INDUSTRIAL_MACHINERY (3)
+    IND_PRODUCTION_CAPACITY("ظرفیت تولید و دقت صنعتی", "شاخص دقت میکرونی و کارکرد ۳ شیفت", TemplateCategory.INDUSTRIAL_MACHINERY),
+    IND_SAFETY_SPECS("مشخصات PLC و ایمنی کارخانه", "تجهیزات مهندسی سنگین با موتور اروپایی", TemplateCategory.INDUSTRIAL_MACHINERY),
+    IND_FACTORY_WORKFLOW("مکانیزه‌سازی خط تولید", "از طراحی مهندسی تا نصب در سوله", TemplateCategory.INDUSTRIAL_MACHINERY),
+
+    // 18. SERVICES_B2B (3)
+    SRV_THREE_STEP_BOOKING("ثبت سفارش خدمات در ۳ قدم", "رزرو آنلاین، اعزام کارشناس و پرداخت", TemplateCategory.SERVICES_B2B),
+    SRV_CLIENT_GUARANTEE("تعهد کیفیت و قرارداد رسمی", "مزایای همکاری شرکتی با پشتیبانی SLA", TemplateCategory.SERVICES_B2B),
+    SRV_SLA_METRICS("آمار سرعت و وفاداری مشتری", "نمودار تحویل به‌موقع پروژه‌ها", TemplateCategory.SERVICES_B2B),
+
+    // 19. MEDICAL_CLINIC (2)
+    MED_CLINIC_CARE("تجهیزات مدرن و محیط استریل", "معرفی خدمات تخصصی کلینیک و پزشکان", TemplateCategory.MEDICAL_CLINIC),
+    MED_APPOINTMENT_FLOW("نوبت‌دهی آنلاین کلینیک", "مسیر ۳ گامه رزرو و معاینه بدون معطلی", TemplateCategory.MEDICAL_CLINIC),
+
+    // 20. BEAUTY_COSMETICS (2)
+    BEAUTY_ROUTINE_STEPS("روتین ۳ گامه مراقبت پوست", "پاکسازی، سرم ویتامینه و ضدآفتاب", TemplateCategory.BEAUTY_COSMETICS),
+    BEAUTY_GLOW_SHOWCASE("ویترین سرم و آبرسان گیاهی", "خواص روشن‌کنندگی و تاییدیه بهداشت", TemplateCategory.BEAUTY_COSMETICS),
+
+    // 21. FASHION_APPAREL (2)
+    FASH_COLLECTION_GRID("کالکشن جدید مزون و پوشاک", "پارچه، سایزبندی و امکان تعویض", TemplateCategory.FASHION_APPAREL),
+    FASH_LIMITED_DROP("فروش محدود فصل با تخفیف ست", "معرفی کالکشن اختصاصی با ارسال فوری", TemplateCategory.FASHION_APPAREL),
+
+    // 22. TRAVEL_TOURISM (2)
+    TRVL_TOUR_ITINERARY("برنامه تور و اقامت ۵ ستاره", "معرفی پرواز، هتل بوم‌گردی و گشت‌ها", TemplateCategory.TRAVEL_TOURISM),
+    TRVL_HOTEL_DEAL("رزرو آنی بلیت و تور لحظه‌آخری", "۳ قدم تا سفر با بهترین نرخ فصل", TemplateCategory.TRAVEL_TOURISM),
+
+    // 23. FITNESS_SPORTS (2)
+    FIT_WORKOUT_STATS("نتایج چربی‌سوزی ۴ هفته‌ای", "نمودار پیشرفت فرم بدن و انرژی", TemplateCategory.FITNESS_SPORTS),
+    FIT_CHALLENGE_SPLIT("برنامه تمرین علمی و تغذیه", "چالش تناسب‌اندام با گزارش مربی", TemplateCategory.FITNESS_SPORTS),
+
+    // 24. PODCAST_MEDIA (2)
+    POD_EPISODE_QUOTE("برش طلایی اپیزود پادکست", "نقل‌قول مهمان و معرفی اپیزود جدید", TemplateCategory.PODCAST_MEDIA),
+    POD_GUEST_SHOWCASE("سرفصل‌های گفتگوی تخصصی", "۳ موضوع کلیدی پادکست و رسانه", TemplateCategory.PODCAST_MEDIA),
+
+    // 25. EVENTS_CONFERENCES (2)
+    EVT_KEYNOTE_SCHEDULE("زمان‌بندی سخنرانی و کارگاه", "جدول ساعات همایش و پنل تخصصی", TemplateCategory.EVENTS_CONFERENCES),
+    EVT_TICKET_REGISTER("ثبت‌نام زودهنگام بلیت VIP", "تخفیف همایش و گواهینامه معتبر", TemplateCategory.EVENTS_CONFERENCES),
+
+    // 26. JEWELRY_LUXURY (2)
+    JWL_CRAFT_SHOWCASE("ویترین طلای ۱۸ عیار دست‌ساز", "تراش الماس‌گون و گارانتی اصالت", TemplateCategory.JEWELRY_LUXURY),
+    JWL_VIP_GUARANTEE("فاکتور رسمی و خدمات VIP گالری", "تبدیل بدون افت و آبکاری رایگان", TemplateCategory.JEWELRY_LUXURY)
 }
 
 @Serializable
@@ -332,6 +432,262 @@ enum class ColorTheme(
         textSecondary = 0xFFFDA4AF,
         isLight = false,
         pattern = MotionBackgroundPattern.CINEMA_SPOTLIGHT
+    ),
+    ACCOUNTING_EMERALD_WHITE(
+        titleFa = "حسابداری و مالی (سفید و زمردی)",
+        styleBadgeFa = "روشن مالی",
+        bgTop = 0xFFF8FAFC,
+        bgMid = 0xFFECFDF5,
+        bgBottom = 0xFFD1FAE5,
+        orb1 = 0xFF10B981,
+        orb2 = 0xFF059669,
+        accentPrimary = 0xFF047857,
+        accentSecondary = 0xFF0F766E,
+        cardBg = 0xF8FFFFFF,
+        textPrimary = 0xFF064E3B,
+        textSecondary = 0xFF065F46,
+        isLight = true,
+        pattern = MotionBackgroundPattern.MINIMAL_CLEAN
+    ),
+    CODING_MIDNIGHT_SYNTAX(
+        titleFa = "برنامه‌نویسی و کد (تیره مدرن)",
+        styleBadgeFa = "کد و نرم‌افزار",
+        bgTop = 0xFF0F172A,
+        bgMid = 0xFF1E1B4B,
+        bgBottom = 0xFF020617,
+        orb1 = 0xFF6366F1,
+        orb2 = 0xFF38BDF8,
+        accentPrimary = 0xFF38BDF8,
+        accentSecondary = 0xFFA78BFA,
+        cardBg = 0xE60B1120,
+        textPrimary = 0xFFF1F5F9,
+        textSecondary = 0xFF94A3B8,
+        isLight = false,
+        pattern = MotionBackgroundPattern.CYBER_GRID
+    ),
+    BANKING_ROYAL_NAVY(
+        titleFa = "بانکی و فین‌تک (سرمه‌ای اعتماد)",
+        styleBadgeFa = "مالی و بانک",
+        bgTop = 0xFF0C2340,
+        bgMid = 0xFF07172E,
+        bgBottom = 0xFF030B1A,
+        orb1 = 0xFF2563EB,
+        orb2 = 0xFFF59E0B,
+        accentPrimary = 0xFF60A5FA,
+        accentSecondary = 0xFFFBBF24,
+        cardBg = 0xE20A1E38,
+        textPrimary = 0xFFFFFFFF,
+        textSecondary = 0xFFBFDBFE,
+        isLight = false,
+        pattern = MotionBackgroundPattern.LUXURY_ART_DECO
+    ),
+    AUTO_CARBON_RED(
+        titleFa = "خودرو و سرعت (کربن و قرمز)",
+        styleBadgeFa = "خودرویی",
+        bgTop = 0xFF1F242D,
+        bgMid = 0xFF111318,
+        bgBottom = 0xFF07080A,
+        orb1 = 0xFFEF4444,
+        orb2 = 0xFF64748B,
+        accentPrimary = 0xFFEF4444,
+        accentSecondary = 0xFFF97316,
+        cardBg = 0xE8161920,
+        textPrimary = 0xFFF8FAFC,
+        textSecondary = 0xFFCBD5E1,
+        isLight = false,
+        pattern = MotionBackgroundPattern.BRUTALIST_DIAGONAL
+    ),
+    REAL_ESTATE_MARBLE(
+        titleFa = "مسکن و املاک (مرمر و برنز)",
+        styleBadgeFa = "روشن معماری",
+        bgTop = 0xFFFAF7F2,
+        bgMid = 0xFFF3ECE1,
+        bgBottom = 0xFFE5DAC8,
+        orb1 = 0xFFA16207,
+        orb2 = 0xFF78716C,
+        accentPrimary = 0xFF854D0E,
+        accentSecondary = 0xFF0F766E,
+        cardBg = 0xF8FFFFFF,
+        textPrimary = 0xFF1C1917,
+        textSecondary = 0xFF57534E,
+        isLight = true,
+        pattern = MotionBackgroundPattern.EDITORIAL_FRAME
+    ),
+    FOOD_SAFFRON_CORAL(
+        titleFa = "غذا و رستوران (زعفرانی و مرجانی)",
+        styleBadgeFa = "روشن اشتهابرانگیز",
+        bgTop = 0xFFFFF7ED,
+        bgMid = 0xFFFFEDD5,
+        bgBottom = 0xFFFED7AA,
+        orb1 = 0xFFEA580C,
+        orb2 = 0xFFF59E0B,
+        accentPrimary = 0xFFDC2626,
+        accentSecondary = 0xFFD97706,
+        cardBg = 0xFAFFFFFF,
+        textPrimary = 0xFF431407,
+        textSecondary = 0xFF9A3412,
+        isLight = true,
+        pattern = MotionBackgroundPattern.PASTEL_BLOBS
+    ),
+    APPLIANCE_CERAMIC_MINT(
+        titleFa = "لوازم خانگی و سلامت (سفید نعنایی)",
+        styleBadgeFa = "روشن تمیز",
+        bgTop = 0xFFF0FDFA,
+        bgMid = 0xFFCCFBF1,
+        bgBottom = 0xFFE0F2FE,
+        orb1 = 0xFF14B8A6,
+        orb2 = 0xFF38BDF8,
+        accentPrimary = 0xFF0F766E,
+        accentSecondary = 0xFF0284C7,
+        cardBg = 0xFAFFFFFF,
+        textPrimary = 0xFF134E4A,
+        textSecondary = 0xFF115E59,
+        isLight = true,
+        pattern = MotionBackgroundPattern.AQUA_DOTS
+    ),
+    HARDWARE_RGB_TITANIUM(
+        titleFa = "سخت‌افزار و گیمینگ (تیتانیوم نئون)",
+        styleBadgeFa = "سخت‌افزار",
+        bgTop = 0xFF1E1B2E,
+        bgMid = 0xFF110F1D,
+        bgBottom = 0xFF08070E,
+        orb1 = 0xFFA855F7,
+        orb2 = 0xFF22D3EE,
+        accentPrimary = 0xFF22D3EE,
+        accentSecondary = 0xFFD946EF,
+        cardBg = 0xE4171426,
+        textPrimary = 0xFFFFFFFF,
+        textSecondary = 0xFFD8B4FE,
+        isLight = false,
+        pattern = MotionBackgroundPattern.CYBER_GRID
+    ),
+    INDUSTRIAL_STEEL_AMBER(
+        titleFa = "ماشین‌آلات صنعتی (فولادی و زرد)",
+        styleBadgeFa = "صنعتی",
+        bgTop = 0xFF27272A,
+        bgMid = 0xFF18181B,
+        bgBottom = 0xFF09090B,
+        orb1 = 0xFFF59E0B,
+        orb2 = 0xFF71717A,
+        accentPrimary = 0xFFFBBF24,
+        accentSecondary = 0xFFF97316,
+        cardBg = 0xEB202024,
+        textPrimary = 0xFFFAFAFA,
+        textSecondary = 0xFFD4D4D8,
+        isLight = false,
+        pattern = MotionBackgroundPattern.BRUTALIST_DIAGONAL
+    ),
+    SERVICES_PEARL_BLUE(
+        titleFa = "خدمات و شرکتی (مرواریدی آبی)",
+        styleBadgeFa = "روشن خدماتی",
+        bgTop = 0xFFF8FAFF,
+        bgMid = 0xFFDBEAFE,
+        bgBottom = 0xFFEFF6FF,
+        orb1 = 0xFF3B82F6,
+        orb2 = 0xFF0EA5E9,
+        accentPrimary = 0xFF1D4ED8,
+        accentSecondary = 0xFF0284C7,
+        cardBg = 0xFCFFFFFF,
+        textPrimary = 0xFF1E3A8A,
+        textSecondary = 0xFF1E40AF,
+        isLight = true,
+        pattern = MotionBackgroundPattern.MINIMAL_CLEAN
+    ),
+    MEDICAL_HYGIENE_BLUE(
+        titleFa = "پزشکی و کلینیک (آسمانی کلینیکال)",
+        styleBadgeFa = "روشن پزشکی",
+        bgTop = 0xFFF0F9FF,
+        bgMid = 0xFFE0F2FE,
+        bgBottom = 0xFFBAE6FD,
+        orb1 = 0xFF0EA5E9,
+        orb2 = 0xFF10B981,
+        accentPrimary = 0xFF0369A1,
+        accentSecondary = 0xFF059669,
+        cardBg = 0xFCFFFFFF,
+        textPrimary = 0xFF0C4A6E,
+        textSecondary = 0xFF0369A1,
+        isLight = true,
+        pattern = MotionBackgroundPattern.AQUA_DOTS
+    ),
+    FASHION_LILAC_BLOSSOM(
+        titleFa = "مد و بوتیک (یاسی و طلایی)",
+        styleBadgeFa = "روشن مد و استایل",
+        bgTop = 0xFFFAF5FF,
+        bgMid = 0xFFF3E8FF,
+        bgBottom = 0xFFE9D5FF,
+        orb1 = 0xFFC084FC,
+        orb2 = 0xFFF472B6,
+        accentPrimary = 0xFF7E22CE,
+        accentSecondary = 0xFFDB2777,
+        cardBg = 0xF7FFFFFF,
+        textPrimary = 0xFF3B0764,
+        textSecondary = 0xFF6B21A8,
+        isLight = true,
+        pattern = MotionBackgroundPattern.PASTEL_BLOBS
+    ),
+    TRAVEL_OCEAN_SUN(
+        titleFa = "سفر و گردشگری (اقیانوسی خورشیدی)",
+        styleBadgeFa = "گردشگری",
+        bgTop = 0xFF0C4A6E,
+        bgMid = 0xFF0369A1,
+        bgBottom = 0xFF075985,
+        orb1 = 0xFFFBBF24,
+        orb2 = 0xFF38BDF8,
+        accentPrimary = 0xFFFDE047,
+        accentSecondary = 0xFF38BDF8,
+        cardBg = 0xDC082F49,
+        textPrimary = 0xFFFFFFFF,
+        textSecondary = 0xFFBAE6FD,
+        isLight = false,
+        pattern = MotionBackgroundPattern.ORGANIC_WAVES
+    ),
+    FITNESS_VOLT_DARK(
+        titleFa = "ورزش و تناسب (نارنجی ولتاژ)",
+        styleBadgeFa = "ورزشی",
+        bgTop = 0xFF18181B,
+        bgMid = 0xFF271710,
+        bgBottom = 0xFF09090B,
+        orb1 = 0xFFF97316,
+        orb2 = 0xFFEA580C,
+        accentPrimary = 0xFFFB923C,
+        accentSecondary = 0xFFFACC15,
+        cardBg = 0xE61F1815,
+        textPrimary = 0xFFFFFFFF,
+        textSecondary = 0xFFFED7AA,
+        isLight = false,
+        pattern = MotionBackgroundPattern.SUNSET_HORIZON
+    ),
+    PODCAST_BURGUNDY_VELVET(
+        titleFa = "پادکست و همایش (مخملی زرشکی)",
+        styleBadgeFa = "استودیویی",
+        bgTop = 0xFF3B0764,
+        bgMid = 0xFF4C0519,
+        bgBottom = 0xFF1A0510,
+        orb1 = 0xFFF43F5E,
+        orb2 = 0xFFA855F7,
+        accentPrimary = 0xFFFDA4AF,
+        accentSecondary = 0xFFC084FC,
+        cardBg = 0xE22A0822,
+        textPrimary = 0xFFFFF1F2,
+        textSecondary = 0xFFFECDD3,
+        isLight = false,
+        pattern = MotionBackgroundPattern.CINEMA_SPOTLIGHT
+    ),
+    JEWELRY_ROYAL_PEARL(
+        titleFa = "طلا و جواهر (شامپاین مرواریدی)",
+        styleBadgeFa = "روشن جواهر",
+        bgTop = 0xFFFFFBF0,
+        bgMid = 0xFFFEF3C7,
+        bgBottom = 0xFFFDE68A,
+        orb1 = 0xFFD97706,
+        orb2 = 0xFFF59E0B,
+        accentPrimary = 0xFF92400E,
+        accentSecondary = 0xFFB45309,
+        cardBg = 0xFAFFFFFF,
+        textPrimary = 0xFF451A03,
+        textSecondary = 0xFF78350F,
+        isLight = true,
+        pattern = MotionBackgroundPattern.LUXURY_ART_DECO
     )
 }
 
@@ -443,7 +799,8 @@ data class MotionSceneItem(
     val audioFileName: String? = null,
     val rawVideoFileName: String? = null,
     val mediaOverlay: SceneMediaOverlay? = null,
-    val durationSec: Float = 6.0f
+    val durationSec: Float = 6.0f,
+    val voiceStartOffsetSec: Float = 0.0f
 )
 
 @Serializable
@@ -557,21 +914,25 @@ data class MotionTimeline(
     }
 
     companion object {
-        const val INTRO_DELAY_SEC = 0.25f
-        const val PAUSE_AFTER_SCENE_SEC = 0.35f
-        const val OUTRO_HOLD_SEC = 1.00f
+        const val INTRO_DELAY_SEC = 0.0f
+        const val PAUSE_AFTER_SCENE_SEC = 0.25f
+        const val OUTRO_HOLD_SEC = 0.80f
 
         fun build(
             scenes: List<MotionSceneItem>,
-            audioDurationBySceneIdSec: Map<String, Float> = emptyMap()
+            audioDurationBySceneIdSec: Map<String, Float> = emptyMap(),
+            postAudioPadSec: Float = 0.30f
         ): MotionTimeline {
             if (scenes.isEmpty()) {
                 return MotionTimeline(emptyList(), 2.0f)
             }
+            val safePostPad = postAudioPadSec.coerceIn(0.05f, 1.0f)
             var cursor = INTRO_DELAY_SEC
             val entries = scenes.mapIndexed { index, sc ->
                 val actualAudioDur = audioDurationBySceneIdSec[sc.id]?.takeIf { it > 0.25f } ?: 0f
-                val requiredFromAudio = if (actualAudioDur > 0f) actualAudioDur + 0.35f else 0f
+                val requiredFromAudio = if (actualAudioDur > 0f) {
+                    actualAudioDur + sc.voiceStartOffsetSec.coerceAtLeast(0f) + safePostPad
+                } else 0f
                 val voiceDur = maxOf(sc.durationSec.coerceAtLeast(2.0f), requiredFromAudio)
                 val pause = if (index == scenes.lastIndex) OUTRO_HOLD_SEC else PAUSE_AFTER_SCENE_SEC
                 val start = cursor
@@ -640,14 +1001,14 @@ object SampleMotionProjects {
                     template = SceneTemplate.FEATURE_GRID,
                     headline = "۴ مزیت کلیدی استودیو",
                     subheadline = "کاملاً امن و سریع روی تبلت شیائومی پد ۷",
-                    narrationText = "با ۵۶ قالب متنوع، کلون صدای فارسی و زمان‌بندی انتشار اینستاگرام همه کارها روی خود تبلت انجام می‌شه.",
+                    narrationText = "با بیش از ۱۰۰ قالب متنوع، کلون صدای فارسی و زمان‌بندی انتشار اینستاگرام همه کارها روی خود تبلت انجام می‌شه.",
                     captions = listOf(
-                        "۵۶ قالب موشن + ۱۲ تم متنوع!",
+                        "۱۰۲ قالب موشن + ۲۸ تم متنوع!",
                         "کلون صدای فارسی و زمان‌بندی انتشار."
                     ),
                     cards = listOf(
-                        MotionSceneCardItem(title = "۵۶ قالب", subtitle = "تنوع کامل", iconText = "✨"),
-                        MotionSceneCardItem(title = "۱۲ تم رنگ", subtitle = "روشن و لوکس", iconText = "🎨"),
+                        MotionSceneCardItem(title = "۱۰۲ قالب", subtitle = "۲۶ دسته‌بندی", iconText = "✨"),
+                        MotionSceneCardItem(title = "۲۸ تم رنگ", subtitle = "روشن و لوکس", iconText = "🎨"),
                         MotionSceneCardItem(title = "ترنزیشن", subtitle = "سینمایی", iconText = "🎬"),
                         MotionSceneCardItem(title = "انتشار", subtitle = "تقویم شمسی", iconText = "🗓️")
                     ),

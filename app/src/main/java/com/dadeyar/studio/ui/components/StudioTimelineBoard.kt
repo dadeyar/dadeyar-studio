@@ -3,10 +3,12 @@ package com.dadeyar.studio.ui.components
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -72,10 +74,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,7 +98,7 @@ import kotlin.math.roundToInt
 private const val TRANSITION_PILL_WIDTH_DP = 30f
 private const val MIN_BLOCK_WIDTH_DP = 96f
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun StudioTimelineBoard(
     snapshot: TimelineSnapshot,
@@ -119,8 +123,14 @@ fun StudioTimelineBoard(
     onDeleteSelected: () -> Unit,
     onTransitionChanged: (SceneTransitionStyle) -> Unit,
     onClickBgmTrack: () -> Unit,
+    onLongPressBlock: (TimelineClipBlock, com.dadeyar.studio.timeline.TimelineTrackType) -> Unit = { _, _ -> },
+    onLongPressBgm: () -> Unit = onClickBgmTrack,
+    onResizeBlockDuration: (TimelineClipBlock, Float) -> Unit = { _, _ -> },
+    onReorderScene: (fromSceneIdx: Int, toSceneIdx: Int) -> Unit = { _, _ -> },
+    onShiftVoiceOffset: (TimelineClipBlock, Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
     var zoomDpPerSec by remember(timelineKey) { mutableFloatStateOf(24f) }
     var multiTrackMode by remember(timelineKey) { mutableStateOf(true) }
     var showTransitionDialog by remember { mutableStateOf(false) }
@@ -393,11 +403,30 @@ fun StudioTimelineBoard(
                                         TimelineMainClipCard(
                                             block = block,
                                             widthDp = wDp,
+                                            zoomDpPerSec = zoomDpPerSec,
+                                            sceneCount = sceneCount,
                                             isSelected = isSelected,
                                             thumbnail = imageBitmapCache[block.id],
                                             onClick = {
                                                 onSelectBlock(block)
                                                 onSeek(block.startSec + 0.05f)
+                                            },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onSelectBlock(block)
+                                                onLongPressBlock(block, com.dadeyar.studio.timeline.TimelineTrackType.VIDEO_MAIN)
+                                            },
+                                            onResizeDurationDelta = { deltaSec ->
+                                                onResizeBlockDuration(block, deltaSec)
+                                            },
+                                            onDragMoveStep = { dir ->
+                                                if (block.sceneIndex >= 0) {
+                                                    val target = (block.sceneIndex + dir).coerceIn(0, (sceneCount - 1).coerceAtLeast(0))
+                                                    if (target != block.sceneIndex) {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onReorderScene(block.sceneIndex, target)
+                                                    }
+                                                }
                                             }
                                         )
                                         if (idx < snapshot.blocks.lastIndex) {
@@ -470,8 +499,17 @@ fun StudioTimelineBoard(
                                             VoiceTrackCell(
                                                 block = block,
                                                 widthDp = wDp,
+                                                zoomDpPerSec = zoomDpPerSec,
                                                 isSelected = block.id == selectedBlock?.id,
-                                                onClick = { onSelectBlock(block) }
+                                                onClick = { onSelectBlock(block) },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onSelectBlock(block)
+                                                    onLongPressBlock(block, com.dadeyar.studio.timeline.TimelineTrackType.VOICE_AUDIO)
+                                                },
+                                                onShiftOffsetDelta = { deltaSec ->
+                                                    onShiftVoiceOffset(block, deltaSec)
+                                                }
                                             )
                                             if (idx < snapshot.blocks.lastIndex) {
                                                 Spacer(Modifier.width(TRANSITION_PILL_WIDTH_DP.dp))
@@ -494,7 +532,12 @@ fun StudioTimelineBoard(
                                                 block = block,
                                                 widthDp = wDp,
                                                 isSelected = block.id == selectedBlock?.id,
-                                                onClick = { onSelectBlock(block) }
+                                                onClick = { onSelectBlock(block) },
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onSelectBlock(block)
+                                                    onLongPressBlock(block, com.dadeyar.studio.timeline.TimelineTrackType.SUBTITLE_OVERLAY)
+                                                }
                                             )
                                             if (idx < snapshot.blocks.lastIndex) {
                                                 Spacer(Modifier.width(TRANSITION_PILL_WIDTH_DP.dp))
@@ -507,7 +550,13 @@ fun StudioTimelineBoard(
                                         modifier = Modifier
                                             .width(totalTrackWidthDp.dp)
                                             .height(32.dp)
-                                            .clickable(onClick = onClickBgmTrack),
+                                            .combinedClickable(
+                                                onClick = onClickBgmTrack,
+                                                onLongClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onLongPressBgm()
+                                                }
+                                            ),
                                         shape = RoundedCornerShape(10.dp),
                                         color = if (snapshot.hasBgm) Color(0xFF3B1228) else Color(0xFF151C2C),
                                         border = BorderStroke(
@@ -706,6 +755,11 @@ fun StudioTimelineBoard(
                     }
                 }
             }
+            Text(
+                "💡 نگه داشتن انگشت (تپ طولانی) روی هر قطعه ویدئو، صدا، زیرنویس یا موزیک = ورود مستقیم به ویزارد تنظیمات همان بخش • کشیدن دستگیره‌های کناری قطعه انتخابی = جابه‌جایی (Move) و تغییر مدت (Resize)",
+                fontSize = 10.sp,
+                color = Color(0xFF94A3B8)
+            )
         }
     }
 
@@ -752,20 +806,29 @@ private fun TrackHeaderPill(emoji: String, label: String, heightDp: Int, color: 
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TimelineMainClipCard(
     block: TimelineClipBlock,
     widthDp: Float,
+    zoomDpPerSec: Float,
+    sceneCount: Int,
     isSelected: Boolean,
     thumbnail: ImageBitmap?,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onResizeDurationDelta: (Float) -> Unit,
+    onDragMoveStep: (Int) -> Unit
 ) {
     val accent = Color(block.accentColorHex)
+    val density = LocalDensity.current
+    val pxPerSec = with(density) { zoomDpPerSec.dp.toPx() }.coerceAtLeast(10f)
+    val moveThresholdPx = with(density) { 44.dp.toPx() }
     Surface(
         modifier = Modifier
             .width(widthDp.dp)
             .height(74.dp)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(12.dp),
         color = if (isSelected) Color(0xFF152945) else Color(0xFF10192A),
         border = BorderStroke(
@@ -793,7 +856,12 @@ private fun TimelineMainClipCard(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = 8.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(
+                            start = if (isSelected && block.sceneIndex >= 0) 20.dp else 8.dp,
+                            end = if (isSelected && block.sceneIndex >= 0 && sceneCount > 1) 20.dp else 10.dp,
+                            top = 6.dp,
+                            bottom = 6.dp
+                        ),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
@@ -828,18 +896,83 @@ private fun TimelineMainClipCard(
                     }
                 }
             }
+            if (isSelected && block.sceneIndex >= 0 && sceneCount > 1) {
+                // Left drag grip: horizontal Move / Reorder scene
+                var moveAccumPx by remember(block.id) { mutableFloatStateOf(0f) }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .width(18.dp)
+                        .fillMaxHeight()
+                        .background(Color(0xFF0E7490).copy(alpha = 0.85f))
+                        .pointerInput(block.id, block.sceneIndex) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = { moveAccumPx = 0f },
+                                onDragCancel = { moveAccumPx = 0f }
+                            ) { change, dragAmount ->
+                                change.consume()
+                                moveAccumPx += dragAmount
+                                if (moveAccumPx >= moveThresholdPx) {
+                                    onDragMoveStep(1)
+                                    moveAccumPx = 0f
+                                } else if (moveAccumPx <= -moveThresholdPx) {
+                                    onDragMoveStep(-1)
+                                    moveAccumPx = 0f
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("✥", fontSize = 11.sp, color = Color.White)
+                }
+            }
+            if (isSelected && block.sceneIndex >= 0) {
+                // Right drag grip: live duration / trim Resize handle
+                var resizeAccumPx by remember(block.id) { mutableFloatStateOf(0f) }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(18.dp)
+                        .fillMaxHeight()
+                        .background(Color(0xFF22D3EE).copy(alpha = 0.88f))
+                        .pointerInput(block.id, pxPerSec) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = { resizeAccumPx = 0f },
+                                onDragCancel = { resizeAccumPx = 0f }
+                            ) { change, dragAmount ->
+                                change.consume()
+                                resizeAccumPx += dragAmount
+                                val deltaSec = resizeAccumPx / pxPerSec
+                                if (kotlin.math.abs(deltaSec) >= 0.1f) {
+                                    onResizeDurationDelta(deltaSec)
+                                    resizeAccumPx = 0f
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("↔", fontSize = 11.sp, color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VoiceTrackCell(
     block: TimelineClipBlock,
     widthDp: Float,
+    zoomDpPerSec: Float,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onShiftOffsetDelta: (Float) -> Unit
 ) {
     val active = block.hasVoice
+    val density = LocalDensity.current
+    val pxPerSec = with(density) { zoomDpPerSec.dp.toPx() }.coerceAtLeast(10f)
+    var voiceDragPx by remember(block.id) { mutableFloatStateOf(0f) }
     val borderCol = when {
         isSelected -> Color(0xFF22D3EE)
         active -> Color(0xFF10B981).copy(alpha = 0.7f)
@@ -849,7 +982,25 @@ private fun VoiceTrackCell(
         modifier = Modifier
             .width(widthDp.dp)
             .height(34.dp)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .then(
+                if (isSelected && block.sceneIndex >= 0) {
+                    Modifier.pointerInput(block.id, pxPerSec) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = { voiceDragPx = 0f },
+                            onDragCancel = { voiceDragPx = 0f }
+                        ) { change, dragAmount ->
+                            change.consume()
+                            voiceDragPx += dragAmount
+                            val deltaSec = voiceDragPx / pxPerSec
+                            if (kotlin.math.abs(deltaSec) >= 0.05f) {
+                                onShiftOffsetDelta(deltaSec)
+                                voiceDragPx = 0f
+                            }
+                        }
+                    }
+                } else Modifier
+            ),
         shape = RoundedCornerShape(8.dp),
         color = if (active) Color(0xFF0A2E25) else Color(0xFF0F172A),
         border = BorderStroke(1.dp, borderCol)
@@ -873,36 +1024,48 @@ private fun VoiceTrackCell(
                 }
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Box(
+                Row(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.CenterStart
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
                         text = block.voiceBadge.ifBlank { "بی‌صدا" },
                         fontSize = 10.sp,
                         color = if (active) Color(0xFF6EE7B7) else Color(0xFF64748B),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    if (kotlin.math.abs(block.voiceStartOffsetSec) >= 0.03f) {
+                        val sign = if (block.voiceStartOffsetSec > 0f) "+" else ""
+                        Text(
+                            text = "${sign}${"%.2f".format(block.voiceStartOffsetSec)}s",
+                            fontSize = 9.sp,
+                            color = Color(0xFF38BDF8)
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SubtitleOverlayTrackCell(
     block: TimelineClipBlock,
     widthDp: Float,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
     val active = block.hasSubtitle || block.hasOverlay
     Surface(
         modifier = Modifier
             .width(widthDp.dp)
             .height(32.dp)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(8.dp),
         color = when {
             block.hasOverlay -> Color(0xFF281742)

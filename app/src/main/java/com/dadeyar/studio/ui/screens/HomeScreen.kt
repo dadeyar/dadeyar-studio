@@ -115,6 +115,14 @@ fun HomeScreen(
         }
         (commItems + motItems).sortedByDescending { it.updatedEpochMillis }
     }
+    var projectSearchQuery by remember { mutableStateOf("") }
+    val filteredRecent = remember(unifiedRecent, projectSearchQuery) {
+        val q = projectSearchQuery.trim().lowercase()
+        if (q.isBlank()) unifiedRecent
+        else unifiedRecent.filter {
+            it.title.lowercase().contains(q) || it.subtitle.lowercase().contains(q)
+        }
+    }
 
     val licenseBadgeText = when (licenseStatus) {
         is LicenseStatus.Active -> if (licenseStatus.duration == LicenseDuration.LIFETIME) {
@@ -211,7 +219,7 @@ fun HomeScreen(
                 StudioTooltip("ساخت پروژه جدید و ورود مستقیم به تایم‌لاین یکپارچه استودیو تبلیغات") {
                     QuickStartCard(
                         title = "پروژه ویدئوی تبلیغاتی (استودیو)",
-                        subtitle = "تایم‌لاین یکپارچه + ۲۰ قالب آماده + Google Flow، آفلاین و Video API + گوینده ایرانی",
+                        subtitle = "تایم‌لاین یکپارچه + ۳۲ قالب آماده + Google Flow، آفلاین و Video API + گوینده ایرانی",
                         icon = Icons.Rounded.MovieCreation,
                         accent = Color(0xFF22D3EE),
                         onClick = { showCreateDialog = ProjectType.COMMERCIAL_AD },
@@ -221,7 +229,7 @@ fun HomeScreen(
                 StudioTooltip("ساخت پروژه موشن‌گرافیک فارسی جدید با تایم‌لاین زنده ۶۰ فریم") {
                     QuickStartCard(
                         title = "پروژه موشن‌گرافیک (استودیو)",
-                        subtitle = "۵۶ قالب انیمیشن فارسی + ۱۲ تم رنگی + مدیای هر سکانس + خروجی ۶۰ فریم",
+                        subtitle = "۱۰۲ قالب انیمیشن فارسی + ۲۸ تم رنگی + مدیای هر سکانس + خروجی ۶۰ فریم",
                         icon = Icons.Rounded.AutoAwesome,
                         accent = Color(0xFF818CF8),
                         onClick = { showCreateDialog = ProjectType.MOTION_GRAPHICS },
@@ -242,10 +250,28 @@ fun HomeScreen(
         }
 
         item {
-            Text("شروع سریع با قالب‌های آماده تبلیغاتی", style = MaterialTheme.typography.titleLarge)
+            var templateSearchQuery by remember { mutableStateOf("") }
+            val filteredTemplates = remember(templateSearchQuery) {
+                val q = templateSearchQuery.trim().lowercase()
+                if (q.isBlank()) CommercialAdTemplates.ALL
+                else CommercialAdTemplates.ALL.filter {
+                    it.titleFa.lowercase().contains(q) ||
+                        it.categoryFa.lowercase().contains(q) ||
+                        it.summaryFa.lowercase().contains(q)
+                }
+            }
+            Text("شروع سریع با قالب‌های آماده تبلیغاتی (${filteredTemplates.size})", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = templateSearchQuery,
+                onValueChange = { templateSearchQuery = it },
+                placeholder = { Text("جستجوی زنده قالب تبلیغاتی یا صنف (مثلاً حسابداری، خودرو، مسکن، هوش مصنوعی)...") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(CommercialAdTemplates.ALL, key = { it.id }) { tpl ->
+                items(filteredTemplates, key = { it.id }) { tpl ->
                     Card(
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -279,9 +305,19 @@ fun HomeScreen(
                     }
                 }
             }
+            if (unifiedRecent.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = projectSearchQuery,
+                    onValueChange = { projectSearchQuery = it },
+                    placeholder = { Text("جستجوی زنده در پروژه‌های تبلیغاتی و موشن...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
-        if (unifiedRecent.isEmpty()) {
+        if (filteredRecent.isEmpty()) {
             item {
                 Card(
                     shape = RoundedCornerShape(18.dp),
@@ -292,7 +328,8 @@ fun HomeScreen(
                 ) {
                     Box(modifier = Modifier.padding(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text(
-                            "هنوز پروژه‌ای نساخته‌اید. از کارت‌های بالا اولین سفارش تبلیغاتی یا موشن‌گرافیک را بسازید.",
+                            if (unifiedRecent.isEmpty()) "هنوز پروژه‌ای نساخته‌اید. از کارت‌های بالا اولین سفارش تبلیغاتی یا موشن‌گرافیک را بسازید."
+                            else "پروژه‌ای با عبارت «$projectSearchQuery» پیدا نشد.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -300,7 +337,7 @@ fun HomeScreen(
                 }
             }
         } else {
-            items(unifiedRecent, key = { it.key }) { item ->
+            items(filteredRecent, key = { it.key }) { item ->
                 UnifiedProjectRowCard(item = item)
             }
         }

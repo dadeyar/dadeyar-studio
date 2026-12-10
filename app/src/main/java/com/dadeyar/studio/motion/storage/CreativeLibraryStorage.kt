@@ -1,6 +1,7 @@
 package com.dadeyar.studio.motion.storage
 
 import android.content.Context
+import com.dadeyar.studio.engine.BuiltInMusicCatalog
 import com.dadeyar.studio.engine.ParametricMusicEngine
 import com.dadeyar.studio.motion.model.CustomMusicRecipe
 import com.dadeyar.studio.motion.model.CustomThemeSpec
@@ -51,7 +52,16 @@ class CreativeLibraryStorage(private val context: Context) {
     }
 
     @Synchronized
+    fun skillVideosDir(): File = File(baseDir, "skill_videos").apply { mkdirs() }
+
+    fun createSkillVideoFile(ext: String = "mp4"): File =
+        File(skillVideosDir(), "skill_src_${System.currentTimeMillis()}.${ext.ifBlank { "mp4" }}")
+
     fun deleteSkill(id: String): List<LearnedVideoSkill> {
+        val target = loadSkills().firstOrNull { it.id == id }
+        target?.sourceVideoLocalPath?.takeIf { it.isNotBlank() }?.let { path ->
+            runCatching { File(path).delete() }
+        }
         val next = loadSkills().filterNot { it.id == id }
         saveSkills(next)
         return next
@@ -116,10 +126,19 @@ class CreativeLibraryStorage(private val context: Context) {
 
     @Synchronized
     fun loadCustomMusicLibrary(): List<CustomMusicRecipe> {
-        if (!customMusicFile.exists()) return emptyList()
-        return runCatching {
-            json.decodeFromString<List<CustomMusicRecipe>>(customMusicFile.readText(Charsets.UTF_8))
-        }.getOrDefault(emptyList())
+        val stored = if (customMusicFile.exists()) {
+            runCatching {
+                json.decodeFromString<List<CustomMusicRecipe>>(customMusicFile.readText(Charsets.UTF_8))
+            }.getOrDefault(emptyList())
+        } else emptyList()
+        val storedIds = stored.map { it.id }.toSet()
+        val missingCurated = BuiltInMusicCatalog.CURATED_TRACKS.filter { it.id !in storedIds }
+        if (missingCurated.isEmpty()) return stored
+
+        val merged = stored + missingCurated
+        baseDir.mkdirs()
+        customMusicFile.writeText(json.encodeToString(merged), Charsets.UTF_8)
+        return merged
     }
 
     @Synchronized

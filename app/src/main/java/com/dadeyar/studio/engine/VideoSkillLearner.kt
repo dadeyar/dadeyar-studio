@@ -79,6 +79,7 @@ class VideoSkillLearner(
         customSkillName: String,
         settings: AppSettings,
         workDir: File,
+        persistSourceVideoTo: File? = null,
         onProgress: (Float, String) -> Unit
     ): Result<LearnedVideoSkill> = withContext(Dispatchers.IO) {
         workDir.mkdirs()
@@ -88,6 +89,12 @@ class VideoSkillLearner(
             onProgress(0.08f, "کپی و بررسی مشخصات ویدئوی نمونه...")
             ProductImageEnhancer.copyUriToFile(context, videoUri, tempVid).getOrElse {
                 return@withContext Result.failure(IllegalArgumentException("خواندن فایل ویدئوی نمونه ناموفق بود."))
+            }
+            if (persistSourceVideoTo != null && tempVid.exists() && tempVid.length() > 0L) {
+                runCatching {
+                    persistSourceVideoTo.parentFile?.mkdirs()
+                    tempVid.copyTo(persistSourceVideoTo, overwrite = true)
+                }
             }
 
             onProgress(0.22f, "استخراج فریم‌های کلیدی و تحلیل رنگ‌ها، تایپوگرافی و ترنزیشن...")
@@ -180,8 +187,17 @@ class VideoSkillLearner(
                     )
                 }
             )
+            val savedVideoPath = persistSourceVideoTo
+                ?.takeIf { it.exists() && it.length() > 0L }
+                ?.absolutePath
+                .orEmpty()
+            val skillWithVideo = if (savedVideoPath.isNotBlank()) {
+                skill.copy(sourceVideoLocalPath = savedVideoPath)
+            } else {
+                skill
+            }
             onProgress(1.0f, "مهارت جدید با موفقیت آموزش دیده و تفکیک شد ✅")
-            Result.success(skill)
+            Result.success(skillWithVideo)
         } finally {
             tempVid.delete()
             tempWav.delete()

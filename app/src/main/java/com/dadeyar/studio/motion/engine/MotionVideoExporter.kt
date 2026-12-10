@@ -51,6 +51,8 @@ class MotionVideoExporter(private val context: Context) {
         brandLogoBitmap: Bitmap? = null,
         alsoSaveLocalCopy: File? = null,
         saveToGallery: Boolean = true,
+        audioSceneLeadOffsetSec: Float = 0.0f,
+        postAudioPadSec: Float = 0.30f,
         onProgress: (Float, String) -> Unit
     ): Result<ExportResult> = withContext(Dispatchers.Default) {
         val tempFile = File(context.cacheDir, "motion_export_${System.currentTimeMillis()}.mp4")
@@ -65,7 +67,7 @@ class MotionVideoExporter(private val context: Context) {
             val audioDurations = sceneAudioFiles
                 .mapValues { (_, file) -> com.dadeyar.studio.engine.WavUtils.readDurationSec(file) }
                 .filterValues { it > 0.25f }
-            val timeline = MotionTimeline.build(renderScenes, audioDurations)
+            val timeline = MotionTimeline.build(renderScenes, audioDurations, postAudioPadSec = postAudioPadSec)
             val totalDuration = timeline.totalDurationSec.coerceAtLeast(2.0f)
             val fps = 30
             val totalFrames = (totalDuration * fps).roundToInt().coerceAtLeast(30)
@@ -85,7 +87,8 @@ class MotionVideoExporter(private val context: Context) {
                 sceneAudioFiles = sceneAudioFiles,
                 rawVideoAudioFile = decodedRawAudio,
                 rawVideoAudioVolume = project.rawVideoAudioVolume,
-                customMusicRecipe = project.customMusicRecipe
+                customMusicRecipe = project.customMusicRecipe,
+                audioSceneLeadOffsetSec = audioSceneLeadOffsetSec
             )
 
             onProgress(0.15f, "فشرده‌سازی صوت AAC...")

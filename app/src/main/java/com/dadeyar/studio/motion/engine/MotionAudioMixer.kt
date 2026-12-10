@@ -136,7 +136,8 @@ object MotionAudioMixer {
         sceneAudioFiles: Map<String, File>,
         rawVideoAudioFile: File? = null,
         rawVideoAudioVolume: Float = 0.25f,
-        customMusicRecipe: CustomMusicRecipe? = null
+        customMusicRecipe: CustomMusicRecipe? = null,
+        audioSceneLeadOffsetSec: Float = 0.0f
     ): ShortArray {
         val sampleRate = 44100
         val totalFrames = (timeline.totalDurationSec * sampleRate).roundToInt().coerceAtLeast(sampleRate)
@@ -148,7 +149,8 @@ object MotionAudioMixer {
             if (!file.exists() || file.length() < 44) continue
             val wav = runCatching { WavUtils.readWav(file) }.getOrNull() ?: continue
             val normalizedMono = WavUtils.normalizeAndSoftLimit(WavUtils.toMono44100(wav))
-            val startFrame = (entry.startSec * sampleRate).roundToInt().coerceAtLeast(0)
+            val offsetSec = entry.scene.voiceStartOffsetSec + audioSceneLeadOffsetSec
+            val startFrame = ((entry.startSec + offsetSec) * sampleRate).roundToInt().coerceIn(0, totalFrames - 1)
             val maxCopy = min(normalizedMono.size, totalFrames - startFrame)
             val edgeFadeSamples = min(528, maxCopy / 4)
             for (i in 0 until maxCopy) {

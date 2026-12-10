@@ -39,12 +39,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Palette
@@ -231,7 +233,9 @@ fun MotionStudioScreen(
     val audioDurations = remember(activeProject.id, activeProject.scenes, activeProject.commentCta.enabled, brandOutro.enabled, audioRefreshTick) {
         motionStorage.collectAudioDurationMap(activeProject)
     }
-    val timeline = remember(renderScenes, audioDurations) { MotionTimeline.build(renderScenes, audioDurations) }
+    val timeline = remember(renderScenes, audioDurations, settings.scenePostAudioPadSec) {
+        MotionTimeline.build(renderScenes, audioDurations, postAudioPadSec = settings.scenePostAudioPadSec)
+    }
 
     val overlayImageCache = remember(activeProject.id, activeProject.scenes) {
         val map = mutableMapOf<String, Bitmap>()
@@ -291,6 +295,7 @@ fun MotionStudioScreen(
         audioRefreshTick
     ) {
         val entryStart = playingEntry?.startSec ?: 0f
+        val sceneVoiceShift = (playingEntry?.scene?.voiceStartOffsetSec ?: 0f) + settings.audioSceneLeadOffsetSec
         timelineAudioController.syncPlayback(
             isPlaying = isPlaying,
             isMuted = isMuted,
@@ -298,7 +303,7 @@ fun MotionStudioScreen(
             seekNonce = seekNonce,
             voiceFilePath = playingSceneAudioPath,
             voiceBlockKey = "${playingEntry?.scene?.id.orEmpty()}|${playingSceneAudioPath.orEmpty()}|$audioRefreshTick",
-            voiceOffsetSec = (playTimeSec - entryStart).coerceAtLeast(0f),
+            voiceOffsetSec = (playTimeSec - entryStart - sceneVoiceShift).coerceAtLeast(0f),
             bgmFile = preparedBgmFile,
             bgmKey = when {
                 activeProject.customMusicRecipe != null -> "custom_${activeProject.customMusicRecipe.id}"
@@ -334,6 +339,8 @@ fun MotionStudioScreen(
                 brandOutro = brandOutro,
                 brandLogoBitmap = brandLogoBitmap,
                 alsoSaveLocalCopy = outCopy,
+                audioSceneLeadOffsetSec = settings.audioSceneLeadOffsetSec,
+                postAudioPadSec = settings.scenePostAudioPadSec,
                 onProgress = { p, msg ->
                     exportProgress = p
                     exportMsg = msg
@@ -415,7 +422,7 @@ fun MotionStudioScreen(
                                     label = { Text("نمای تایم‌لاین (Timeline Studio)") }
                                 )
                             }
-                            StudioTooltip("تنظیمات AI، ۱۲ تم رنگی، ۵۶ قالب و زمان‌بندی اینستاگرام") {
+                            StudioTooltip("تنظیمات AI، ۲۸ تم رنگی، ۱۰۲ قالب و زمان‌بندی اینستاگرام") {
                                 FilterChip(
                                     selected = !timelineMode,
                                     onClick = { timelineMode = false },
@@ -554,7 +561,7 @@ fun MotionStudioScreen(
                                 label = { Text("نمای تایم‌لاین") }
                             )
                         }
-                        StudioTooltip("تنظیمات AI، ۱۲ تم رنگی، ۵۶ قالب و زمان‌بندی اینستاگرام") {
+                        StudioTooltip("تنظیمات AI، ۲۸ تم رنگی، ۱۰۲ قالب و زمان‌بندی اینستاگرام") {
                             FilterChip(
                                 selected = !timelineMode,
                                 onClick = { timelineMode = false },
@@ -840,7 +847,7 @@ private fun MotionEditorColumn(
     onShareExported: (File) -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
-    val tabTitles = listOf("پروژه و AI", "۱۲ تم و ترنزیشن", "سکانس و ۵۶ قالب", "CTA و زمان‌بندی")
+    val tabTitles = listOf("پروژه و AI", "۲۸ تم و ترنزیشن", "سکانس و ۱۰۲ قالب", "CTA و زمان‌بندی")
 
     Column(modifier = modifier) {
         TabRow(selectedTabIndex = editorTab, containerColor = MaterialTheme.colorScheme.surface) {
@@ -928,8 +935,15 @@ private fun MotionProjectAndAiTab(
     onShowMessage: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var topicInput by remember(activeProject.id) { mutableStateOf(activeProject.topic) }
     var generatingAi by remember { mutableStateOf(false) }
+
+    var projectSearch by remember { mutableStateOf("") }
+    val filteredProjects = remember(projects, projectSearch) {
+        val q = projectSearch.trim().lowercase()
+        if (q.isBlank()) projects else projects.filter { it.title.lowercase().contains(q) || it.topic.lowercase().contains(q) }
+    }
 
     ToolSectionCard {
         Row(
@@ -937,7 +951,7 @@ private fun MotionProjectAndAiTab(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("پروژه‌های موشن‌گرافیک", style = MaterialTheme.typography.titleMedium)
+            Text("پروژه‌های موشن‌گرافیک (${projects.size})", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onCreateBlankProject) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -952,8 +966,18 @@ private fun MotionProjectAndAiTab(
             }
         }
 
+        if (projects.size > 2) {
+            OutlinedTextField(
+                value = projectSearch,
+                onValueChange = { projectSearch = it },
+                placeholder = { Text("جستجوی زنده پروژه‌های موشن...") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(projects, key = { it.id }) { p ->
+            items(filteredProjects, key = { it.id }) { p ->
                 FilterChip(
                     selected = p.id == activeProject.id,
                     onClick = { onSelectProject(p) },
@@ -1027,15 +1051,65 @@ private fun MotionProjectAndAiTab(
                 modifier = Modifier.fillMaxWidth()
             )
         }
-        Text("سبک موسیقی پس‌زمینه:", style = MaterialTheme.typography.labelLarge)
+        var showMotionBgmLibDialog by remember { mutableStateOf(false) }
+        val libTracks = remember(context) { com.dadeyar.studio.motion.storage.CreativeLibraryStorage(context).loadCustomMusicLibrary() }
+        Text("سبک موسیقی پس‌زمینه (و ${libTracks.size}+ آهنگ مخزن):", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MotionBgmStyle.entries.forEach { b ->
                 FilterChip(
-                    selected = activeProject.bgmStyle == b,
-                    onClick = { onUpdateProject(activeProject.copy(bgmStyle = b)) },
+                    selected = activeProject.customMusicRecipe == null && activeProject.bgmStyle == b,
+                    onClick = { onUpdateProject(activeProject.copy(bgmStyle = b, customMusicRecipe = null)) },
                     label = { Text(b.titleFa) }
                 )
             }
+            OutlinedButton(onClick = { showMotionBgmLibDialog = true }) {
+                Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    activeProject.customMusicRecipe?.let { "مخزن: ${it.titleFa}" }
+                        ?: "انتخاب از ${libTracks.size} آهنگ مخزن"
+                )
+            }
+        }
+        if (showMotionBgmLibDialog) {
+            com.dadeyar.studio.ui.components.MusicLibraryPickerDialog(
+                quickOptions = MotionBgmStyle.entries.toList(),
+                selectedQuickOption = activeProject.bgmStyle,
+                selectedCustomRecipeId = activeProject.customMusicRecipe?.id,
+                optionLabel = { it.titleFa },
+                isMuteOption = { it == MotionBgmStyle.NONE },
+                synthesizeQuickPreview = { bgm ->
+                    val out = File(context.cacheDir, "mbgm_prev_${bgm.name}.wav")
+                    val pcm = com.dadeyar.studio.engine.BgmSynthesizer.generateMono44100(
+                        style = when (bgm) {
+                            MotionBgmStyle.UPBEAT_REELS -> com.dadeyar.studio.data.BgmStyle.UPBEAT_COMMERCIAL
+                            MotionBgmStyle.MODERN_TECH -> com.dadeyar.studio.data.BgmStyle.MODERN_TECH
+                            MotionBgmStyle.CALM_EDU -> com.dadeyar.studio.data.BgmStyle.LOFI_CHILL
+                            MotionBgmStyle.NONE -> com.dadeyar.studio.data.BgmStyle.NONE
+                        },
+                        durationSec = 4.5f
+                    )
+                    com.dadeyar.studio.engine.WavUtils.writeWav(
+                        out,
+                        com.dadeyar.studio.engine.WavUtils.normalizeAndSoftLimit(pcm),
+                        44100,
+                        1
+                    )
+                    out
+                },
+                onSelectQuickOption = { bgm ->
+                    onUpdateProject(activeProject.copy(bgmStyle = bgm, customMusicRecipe = null))
+                },
+                onSelectCustomRecipe = { track ->
+                    onUpdateProject(
+                        activeProject.copy(
+                            bgmStyle = if (activeProject.bgmStyle == MotionBgmStyle.NONE) MotionBgmStyle.UPBEAT_REELS else activeProject.bgmStyle,
+                            customMusicRecipe = track
+                        )
+                    )
+                },
+                onDismiss = { showMotionBgmLibDialog = false }
+            )
         }
         Text("حجم صدای موسیقی (${(activeProject.bgmVolume * 100).toInt()}٪):")
         Slider(
@@ -1054,14 +1128,38 @@ private fun MotionThemesAndTransitionsTab(
 ) {
     val context = LocalContext.current
     val customThemes = remember(context) { com.dadeyar.studio.motion.storage.CreativeLibraryStorage(context).loadCustomThemes() }
-    if (customThemes.isNotEmpty()) {
+    var themeSearch by remember { mutableStateOf("") }
+    val filteredBuiltInThemes = remember(themeSearch) {
+        val q = themeSearch.trim().lowercase()
+        if (q.isBlank()) ColorTheme.entries
+        else ColorTheme.entries.filter {
+            it.titleFa.lowercase().contains(q) ||
+                it.styleBadgeFa.lowercase().contains(q) ||
+                it.pattern.titleFa.lowercase().contains(q) ||
+                it.name.lowercase().contains(q)
+        }
+    }
+    val filteredCustomThemes = remember(customThemes, themeSearch) {
+        val q = themeSearch.trim().lowercase()
+        if (q.isBlank()) customThemes
+        else customThemes.filter { it.titleFa.lowercase().contains(q) || it.styleBadgeFa.lowercase().contains(q) }
+    }
+    OutlinedTextField(
+        value = themeSearch,
+        onValueChange = { themeSearch = it },
+        placeholder = { Text("جستجوی زنده بین ${ColorTheme.entries.size} تم رنگی و تم‌های سفارشی...") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    if (filteredCustomThemes.isNotEmpty()) {
         ToolSectionCard(accent = Color(0xFF06B6D4).copy(alpha = 0.4f)) {
-            Text("تم‌های سفارشی ساخته‌شده در کارگاه مهارت و ایجنت (${customThemes.size})", style = MaterialTheme.typography.titleMedium)
+            Text("تم‌های سفارشی ساخته‌شده در کارگاه مهارت و ایجنت (${filteredCustomThemes.size})", style = MaterialTheme.typography.titleMedium)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                customThemes.forEach { ct ->
+                filteredCustomThemes.forEach { ct ->
                     val selected = project.customTheme?.id == ct.id
                     Card(
                         shape = RoundedCornerShape(16.dp),
@@ -1107,7 +1205,7 @@ private fun MotionThemesAndTransitionsTab(
     ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Text("۱۲ تم متنوع و متمایز (روشن، لوکس، ارگانیک، بروتالیست، سینمایی)", style = MaterialTheme.typography.titleMedium)
+            Text("۲۸ تم متنوع و متمایز (روشن، لوکس، ارگانیک، بروتالیست، سینمایی، صنعتی و تخصصی)", style = MaterialTheme.typography.titleMedium)
         }
         Text(
             "هر تم دارای پالت رنگی مستقل و الگوی پس‌زمینه اختصاصی است تا خروجی‌ها کاملاً متفاوت و متناسب با برند باشند.",
@@ -1119,7 +1217,7 @@ private fun MotionThemesAndTransitionsTab(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            ColorTheme.entries.forEach { t ->
+            filteredBuiltInThemes.forEach { t ->
                 val selected = project.customTheme == null && project.theme == t
                 Card(
                     shape = RoundedCornerShape(16.dp),
@@ -1231,10 +1329,13 @@ private fun MotionScenesAndTemplatesTab(
             val outWav = motionStorage.sceneAudioFile(project.id, scene.id)
             AudioDecoder.decodeUriToMono44100Wav(context, uri, outWav).onSuccess { dur ->
                 val list = project.scenes.toMutableList()
-                list[safeIdx] = scene.copy(audioFileName = outWav.name, durationSec = (dur + 0.35f).coerceIn(2.5f, 180f))
+                list[safeIdx] = scene.copy(
+                    audioFileName = outWav.name,
+                    durationSec = (dur + settings.scenePostAudioPadSec.coerceIn(0.05f, 1.0f)).coerceIn(2.5f, 180f)
+                )
                 onUpdateProject(project.copy(scenes = list))
                 onAudioUpdated()
-                onShowMessage("فایل صوتی برای سکانس تنظیم شد ✅")
+                onShowMessage("فایل صوتی برای سکانس جایگزین شد ✅ (${"%.1f".format(dur)}s)")
             }.onFailure { onShowMessage("خطا در تبدیل فایل صوتی") }
         }
     }
@@ -1328,7 +1429,7 @@ private fun MotionScenesAndTemplatesTab(
             Button(onClick = { showTemplatePicker = true }) {
                 Icon(Icons.Rounded.ViewCarousel, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("تغییر از ۵۶ قالب", color = Color.Black)
+                Text("تغییر از ۱۰۲ قالب", color = Color.Black)
             }
         }
 
@@ -1534,9 +1635,6 @@ private fun MotionScenesAndTemplatesTab(
                     Spacer(Modifier.width(4.dp))
                     Text(if (isRecordingMic) "توقف ضبط" else "ضبط با میکروفون", color = Color.Black)
                 }
-                OutlinedButton(onClick = { audioFilePicker.launch(arrayOf("audio/*")) }) {
-                    Text("انتخاب فایل صوتی")
-                }
             } else {
                 Button(
                     enabled = !synthesizingVoice && !synthesizingAll && scene.narrationText.isNotBlank(),
@@ -1560,7 +1658,7 @@ private fun MotionScenesAndTemplatesTab(
                                 val list = project.scenes.toMutableList()
                                 list[safeIdx] = scene.copy(
                                     audioFileName = sceneWav.name,
-                                    durationSec = (vRes.durationSec + 0.35f).coerceIn(2.5f, 180f)
+                                    durationSec = (vRes.durationSec + settings.scenePostAudioPadSec.coerceIn(0.05f, 1.0f)).coerceIn(2.5f, 180f)
                                 )
                                 onUpdateProject(project.copy(scenes = list))
                                 onAudioUpdated()
@@ -1596,14 +1694,9 @@ private fun MotionScenesAndTemplatesTab(
                                 val sc = list[i]
                                 if (sc.narrationText.isBlank()) continue
                                 val outF = motionStorage.sceneAudioFile(project.id, sc.id)
-                                val effProj = if (usedFallbackAny && project.voiceSource != MotionVoiceSource.EDGE_TTS_IRANIAN) {
-                                    project.copy(voiceSource = MotionVoiceSource.EDGE_TTS_IRANIAN)
-                                } else {
-                                    project
-                                }
                                 val r = MotionVoiceSynthesizer.synthesizeSceneVoice(
                                     context = context,
-                                    project = effProj,
+                                    project = project,
                                     narrationText = sc.narrationText,
                                     outWavFile = outF,
                                     settings = settings,
@@ -1614,10 +1707,9 @@ private fun MotionScenesAndTemplatesTab(
                                 )
                                 if (r.isSuccess) {
                                     val vr = r.getOrThrow()
-                                    if (vr.usedFallback) usedFallbackAny = true
                                     list[i] = sc.copy(
                                         audioFileName = outF.name,
-                                        durationSec = (vr.durationSec + 0.35f).coerceIn(2.5f, 180f)
+                                        durationSec = (vr.durationSec + settings.scenePostAudioPadSec.coerceIn(0.05f, 1.0f)).coerceIn(2.5f, 180f)
                                     )
                                     okCount++
                                 } else {
@@ -1632,8 +1724,7 @@ private fun MotionScenesAndTemplatesTab(
                             if (okCount > 0) {
                                 onUpdateProject(project.copy(scenes = list))
                                 onAudioUpdated()
-                                val fbNote = if (usedFallbackAny) " (با گوینده آنلاین پشتیبان)" else ""
-                                onShowMessage("صدای $okCount سکانس ساخته شد$fbNote ✅")
+                                onShowMessage("صدای $okCount سکانس ساخته شد ✅")
                             } else {
                                 onShowMessage(firstErr ?: "خطا در تولید صدای سکانس‌ها")
                             }
@@ -1646,6 +1737,15 @@ private fun MotionScenesAndTemplatesTab(
                     }
                     Text("ساخت صوت همه سکانس‌ها")
                 }
+            }
+
+            OutlinedButton(
+                enabled = !synthesizingVoice && !synthesizingAll,
+                onClick = { audioFilePicker.launch(arrayOf("audio/*")) }
+            ) {
+                Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("جایگزینی صدا با فایل ضبط‌شده از دستگاه")
             }
 
             if (sceneWav.exists() && sceneWav.length() > 44) {

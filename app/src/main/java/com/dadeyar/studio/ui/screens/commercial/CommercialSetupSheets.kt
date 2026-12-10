@@ -142,18 +142,33 @@ fun BriefAndTemplatesDialog(
     val durations = listOf(16, 24, 32, 48, 56)
     val categories = remember { listOf("همه") + CommercialAdTemplates.ALL.map { it.categoryFa }.distinct() }
     var selectedCategory by remember { mutableStateOf("همه") }
-    val filteredTemplates = remember(selectedCategory) {
-        if (selectedCategory == "همه") CommercialAdTemplates.ALL
-        else CommercialAdTemplates.ALL.filter { it.categoryFa == selectedCategory }
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredTemplates = remember(selectedCategory, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        CommercialAdTemplates.ALL.filter { tpl ->
+            val catOk = selectedCategory == "همه" || tpl.categoryFa == selectedCategory
+            val qOk = q.isBlank() ||
+                tpl.titleFa.lowercase().contains(q) ||
+                tpl.categoryFa.lowercase().contains(q) ||
+                tpl.summaryFa.lowercase().contains(q)
+            catOk && qOk
+        }
     }
 
     StudioSetupDialog(
-        titleFa = "بریف پروژه و ۲۰ قالب آماده تبلیغاتی",
+        titleFa = "بریف پروژه و ۳۲ قالب آماده تبلیغاتی",
         subtitleFa = "مشخصات سفارش را پر کنید یا با یک لمس یکی از قالب‌های آماده صنفی را روی تایم‌لاین اعمال کنید.",
         onDismiss = onDismiss
     ) {
         ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)) {
             Text("قالب‌های آماده ویدئوی تبلیغاتی (${CommercialAdTemplates.ALL.size} قالب صنفی)", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("جستجوی زنده در ۳۲ قالب تبلیغاتی (نام، صنف یا کاربرد)...") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
             Text(
                 "با انتخاب هر قالب، مدت‌زمان، شات‌های ۸ ثانیه‌ای اعراب‌گذاری‌شده، افکت تغییر سکانس و CTA به‌صورت آماده روی تایم‌لاین چیده می‌شود.",
                 style = MaterialTheme.typography.bodySmall,

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.ViewCarousel
@@ -64,6 +65,7 @@ import com.dadeyar.studio.motion.model.LearnedVideoSkill
 import com.dadeyar.studio.motion.storage.CreativeLibraryStorage
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.StudioAiWorkflows
+import com.dadeyar.studio.ui.components.InlineVideoPreviewCard
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -198,6 +200,7 @@ fun VideoSkillWorkshopScreen(
                         isLearning = true
                         learnProgress = 0.05f
                         learnMsg = "آغاز یادگیری مهارت از ویدئو..."
+                        val persistVideoFile = library.createSkillVideoFile()
                         val res = learner.learnSkillFromVideo(
                             context = context,
                             videoUri = uri,
@@ -205,6 +208,7 @@ fun VideoSkillWorkshopScreen(
                             customSkillName = customSkillName,
                             settings = settings,
                             workDir = storage.mediaDir("skill_workshop"),
+                            persistSourceVideoTo = persistVideoFile,
                             onProgress = { p, m ->
                                 learnProgress = p
                                 learnMsg = m
@@ -213,7 +217,7 @@ fun VideoSkillWorkshopScreen(
                         isLearning = false
                         res.onSuccess { learned ->
                             skills = library.upsertSkill(learned)
-                            statusNotice = "مهارت جدید «${learned.nameFa}» ساخته و در بخش تم و قالب ثبت شد ✅"
+                            statusNotice = "مهارت جدید «${learned.nameFa}» ساخته و همراه با پیش‌نمایش ویدئوی الگو ثبت شد ✅"
                         }.onFailure { err ->
                             statusNotice = err.localizedMessage ?: "خطا در تحلیل ویدئوی نمونه"
                         }
@@ -314,6 +318,22 @@ private fun LearnedSkillCard(
 
         if (skill.sourceSummaryFa.isNotBlank()) {
             Text(skill.sourceSummaryFa, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        val srcVidFile = skill.sourceVideoLocalPath.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+        if (srcVidFile != null) {
+            var showSourcePreview by remember(skill.id) { mutableStateOf(false) }
+            OutlinedButton(onClick = { showSourcePreview = !showSourcePreview }) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (showSourcePreview) "بستن پیش‌نمایش ویدئوی الگو" else "پیش‌نمایش ویدئوی اصلی الگو قبل از انتخاب")
+            }
+            if (showSourcePreview) {
+                InlineVideoPreviewCard(
+                    videoPath = srcVidFile.absolutePath,
+                    titleFa = "پیش‌نمایش ویدئوی نمونه: ${skill.sourceVideoName.ifBlank { skill.nameFa }}"
+                )
+            }
         }
 
         // Part 1: THEME SECTION

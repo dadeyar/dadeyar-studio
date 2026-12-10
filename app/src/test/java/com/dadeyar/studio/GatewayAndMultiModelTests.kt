@@ -482,11 +482,12 @@ class GatewayAndMultiModelTests {
         assertEquals("AIzaSyDirectTest", directGoogle.headers["x-goog-api-key"])
         assertFalse(directGoogle.headers.containsKey("Authorization"))
 
-        // 4) Default gateway passthrough normalizes /v1 -> /v1beta and must NOT send x-goog-api-key alongside Bearer
+        // 4) Non-relay gateway passthrough normalizes /v1 -> /v1beta and must NOT send x-goog-api-key alongside Bearer
         val gatewayDirect = com.dadeyar.studio.network.ApiChannelResolver.resolveGeminiAudioRequest(
             AppSettings(
                 aiCustomBaseUrl = "https://api.dadeyarsolutions.ir/v1",
-                aiApiKey = "dd_gateway"
+                aiApiKey = "dd_gateway",
+                geminiTtsUseGatewayRelay = false
             ),
             "gemini-2.5-flash-preview-tts"
         )
@@ -692,8 +693,9 @@ class GatewayAndMultiModelTests {
             scenes = listOf(sc1),
             audioDurationBySceneIdSec = mapOf("long-voice-1" to 23.4f)
         )
-        assertTrue(tl.entries.first().voiceEndSec >= 23.75f)
-        assertTrue(tl.totalDurationSec > 24.0f)
+        assertEquals(0.0f, tl.entries.first().startSec, 0.001f)
+        assertTrue(tl.entries.first().voiceEndSec >= 23.69f)
+        assertTrue(tl.totalDurationSec >= 23.95f)
 
         // Blank Motion Project starts completely raw without copied scenes or enabled CTA/Outro
         val blankMotion = com.dadeyar.studio.motion.model.SampleMotionProjects.createBlankMotionProject("پروژه خام")

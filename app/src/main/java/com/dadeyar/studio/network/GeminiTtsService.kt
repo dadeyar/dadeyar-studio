@@ -44,37 +44,12 @@ class GeminiTtsService(
             }
 
             AiTtsMode.GEMINI_AUDIO -> {
-                val gemRes = geminiAudioService.synthesizeSpeech(
+                geminiAudioService.synthesizeSpeech(
                     settings = settings,
                     text = text,
                     voiceConfig = voiceConfig,
                     outWavFile = outWavFile
-                )
-                if (gemRes.isSuccess) {
-                    return gemRes.map { dur ->
-                        TtsSynthesisOutcome(durationSec = dur, activeEngine = AiTtsMode.GEMINI_AUDIO, fellBackToEdge = false)
-                    }
-                }
-
-                if (settings.geminiTtsFallbackToEdge && EdgeTtsService.canUse(settings)) {
-                    val mappedEdge = if (voiceConfig.geminiVoice.gender == VoiceGender.FEMALE) {
-                        EdgePersianVoice.DILARA
-                    } else {
-                        EdgePersianVoice.FARID
-                    }
-                    val edgeRes = edgeTtsService.synthesizeSpeech(
-                        settings = settings,
-                        text = text,
-                        voiceConfig = voiceConfig.copy(edgeVoice = mappedEdge),
-                        outWavFile = outWavFile
-                    )
-                    if (edgeRes.isSuccess) {
-                        return edgeRes.map { dur ->
-                            TtsSynthesisOutcome(durationSec = dur, activeEngine = AiTtsMode.EDGE_TTS, fellBackToEdge = true)
-                        }
-                    }
-                }
-                gemRes.map { dur ->
+                ).map { dur ->
                     TtsSynthesisOutcome(durationSec = dur, activeEngine = AiTtsMode.GEMINI_AUDIO, fellBackToEdge = false)
                 }
             }

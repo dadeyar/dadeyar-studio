@@ -149,7 +149,7 @@ fun UnifiedStudioScreen(
                             label = { Text(StudioMode.COMMERCIAL.titleFa) }
                         )
                     }
-                    StudioTooltip("استودیوی موشن‌گرافیک فارسی ۵۶ قالبه با پیش‌نمایش زنده ۶۰ فریم و تقویم انتشار") {
+                    StudioTooltip("استودیوی موشن‌گرافیک فارسی ۱۰۲ قالبه با پیش‌نمایش زنده ۶۰ فریم و تقویم انتشار") {
                         FilterChip(
                             selected = studioMode == StudioMode.MOTION,
                             onClick = { onChangeStudioMode(StudioMode.MOTION) },

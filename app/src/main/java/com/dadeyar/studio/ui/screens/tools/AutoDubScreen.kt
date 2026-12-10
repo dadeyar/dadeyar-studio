@@ -30,9 +30,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,6 +108,24 @@ fun AutoDubScreen(
     var customRefWav by remember { mutableStateOf<File?>(null) }
     var keepAmbientBed by remember { mutableStateOf(true) }
 
+    val sourceAudioDir = remember { storage.mediaDir("autodub") }
+    var customSegmentWavs by remember(sourceVideoUri) { mutableStateOf<Map<Int, File>>(emptyMap()) }
+    var pickingSegmentIdx by remember { mutableIntStateOf(-1) }
+    val segmentAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        val idx = pickingSegmentIdx
+        pickingSegmentIdx = -1
+        if (uri == null || idx < 0) return@rememberLauncherForActivityResult
+        scope.launch {
+            val out = File(sourceAudioDir, "dub_custom_seg_${idx}_${System.currentTimeMillis()}.wav")
+            val res = AudioDecoder.decodeUriToMono44100Wav(context, uri, out)
+            res.onSuccess { dur ->
+                customSegmentWavs = customSegmentWavs + (idx to out)
+                snackbar.showSnackbar("صدای بخش ${idx + 1} از دستگاه جایگزین شد ✅ (${"%.1f".format(dur)}s)")
+            }.onFailure { err ->
+                snackbar.showSnackbar(err.localizedMessage ?: "خطا در خواندن فایل صوتی بخش")
+            }
+        }
+    }
     var segments by remember { mutableStateOf<List<DubSegment>>(emptyList()) }
     var isBusy by remember { mutableStateOf(false) }
     var progressRatio by remember { mutableFloatStateOf(0f) }
@@ -303,6 +323,25 @@ fun AutoDubScreen(
                             label = { Text("متن دوبله (${targetLang.titleFa})") },
                             modifier = Modifier.fillMaxWidth()
                         )
+                        val customWav = customSegmentWavs[idx]?.takeIf { it.exists() && it.length() > 44L }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                enabled = !isBusy,
+                                onClick = {
+                                    pickingSegmentIdx = idx
+                                    segmentAudioPicker.launch(arrayOf("audio/*"))
+                                }
+                            ) {
+                                Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (customWav != null) "تغییر فایل صوتی بخش" else "جایگزینی صدا با فایل ضبط‌شده")
+                            }
+                            if (customWav != null) {
+                                TextButton(onClick = { customSegmentWavs = customSegmentWavs - idx }) {
+                                    Text("بازگشت به تولید هوشمند")
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -342,7 +381,6 @@ fun AutoDubScreen(
                                 }
 
                                 var usedEdgeFallbackFromElevenLabs = false
-                                var usedEdgeFallbackFromGemini = false
                                 var clonedElevenLabsVoiceId: String? = null
                                 val chosenEngineMode = if (voiceMode == DubVoiceMode.GEMINI_AUDIO) {
                                     AiTtsMode.GEMINI_AUDIO
@@ -354,6 +392,12 @@ fun AutoDubScreen(
                                     progressRatio = (i + 1).toFloat() / (segments.size + 1).toFloat()
                                     progressMessage = "تولید صدای دوبله بخش ${i + 1} از ${segments.size}..."
                                     val segWav = File(workDir, "dub_seg_${i}_${System.currentTimeMillis()}.wav")
+                                    val userCustomWav = customSegmentWavs[i]?.takeIf { it.exists() && it.length() > 44L }
+                                    if (userCustomWav != null) {
+                                        withContext(Dispatchers.IO) { userCustomWav.copyTo(segWav, overwrite = true) }
+                                        synthesizedFiles.add(seg.startSec to segWav)
+                                        continue
+                                    }
                                     val nextStartBound = segments.getOrNull(i + 1)?.startSec
                                         ?: (videoDurationSec - 0.14f)
                                     val baseSlotSec = (seg.endSec - seg.startSec).coerceAtLeast(0.8f)
@@ -389,7 +433,6 @@ fun AutoDubScreen(
                                             outWavFile = segWav,
                                             preferredModeOverride = if (usedEdgeFallbackFromElevenLabs) AiTtsMode.EDGE_TTS else chosenEngineMode
                                         ).map { outcome ->
-                                            if (outcome.fellBackToEdge) usedEdgeFallbackFromGemini = true
                                             outcome.durationSec
                                         }
                                     } else {
@@ -457,7 +500,7 @@ fun AutoDubScreen(
                                     // Closed-loop timing check for Edge-TTS: if generated audio noticeably overflows
                                     // the video slot, re-synthesize natively at exact calibrated rate (no chipmunk WSOLA).
                                     val measuredSec = synthRes.getOrThrow()
-                                    if ((chosenEngineMode == AiTtsMode.EDGE_TTS || usedEdgeFallbackFromGemini || usedEdgeFallbackFromElevenLabs) &&
+                                    if ((chosenEngineMode == AiTtsMode.EDGE_TTS || usedEdgeFallbackFromElevenLabs) &&
                                         measuredSec > maxWindowSec * 1.18f
                                     ) {
                                         val correctedSpeed = DubTrackAssembler.computeClosedLoopCorrectionSpeed(
@@ -495,10 +538,10 @@ fun AutoDubScreen(
                                 val muxRes = VideoAudioMuxer.muxVideoWithDubbedWav(context, videoUri, mixedWav, outMp4)
                                 muxRes.onSuccess { file ->
                                     outputMp4File = file
-                                    val fbMsg = when {
-                                        usedEdgeFallbackFromElevenLabs -> "ویدئوی دوبله‌شده ساخته شد ✅ (کلون ElevenLabs در دسترس نبود؛ با Edge-TTS تولید شد)"
-                                        usedEdgeFallbackFromGemini -> "ویدئوی دوبله‌شده ساخته شد ✅ (Gemini Audio در دسترس نبود؛ با Edge-TTS تولید شد)"
-                                        else -> "ویدئوی دوبله‌شده همگام با زمان تصویر ساخته شد ✅"
+                                    val fbMsg = if (usedEdgeFallbackFromElevenLabs) {
+                                        "ویدئوی دوبله‌شده ساخته شد ✅ (کلون ElevenLabs در دسترس نبود؛ با Edge-TTS تولید شد)"
+                                    } else {
+                                        "ویدئوی دوبله‌شده همگام با زمان تصویر ساخته شد ✅"
                                     }
                                     snackbar.showSnackbar(fbMsg)
                                 }.onFailure { err ->

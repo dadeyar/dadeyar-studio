@@ -119,6 +119,7 @@ fun MotionTimelineStudioPanel(
     var selectedBlockId by remember(project.id) { mutableStateOf<String?>(null) }
     var showTemplatePicker by remember { mutableStateOf(false) }
     var showBgmDialog by remember { mutableStateOf(false) }
+    var wizardDialogTrack by remember(project.id) { mutableStateOf<com.dadeyar.studio.timeline.TimelineTrackType?>(null) }
     var synthesizingVoice by remember { mutableStateOf(false) }
     var synthesizingAll by remember { mutableStateOf(false) }
     var playingSceneAudio by remember(project.id, selectedSceneIdx) { mutableStateOf(false) }
@@ -143,8 +144,8 @@ fun MotionTimelineStudioPanel(
         motionStorage.collectAudioDurationMap(project)
     }
 
-    val snapshot = remember(project, brandOutro, existingAudioIds, audioDurations) {
-        TimelineLayoutEngine.fromMotionProject(project, brandOutro, existingAudioIds, audioDurations)
+    val snapshot = remember(project, brandOutro, existingAudioIds, audioDurations, settings.scenePostAudioPadSec) {
+        TimelineLayoutEngine.fromMotionProject(project, brandOutro, existingAudioIds, audioDurations, postAudioPadSec = settings.scenePostAudioPadSec)
     }
 
     val activeBlock = snapshot.blocks.firstOrNull { it.id == selectedBlockId }
@@ -170,7 +171,7 @@ fun MotionTimelineStudioPanel(
                     Text("سناریوساز هوشمند AI / پروژه‌ها")
                 }
             }
-            StudioTooltip("انتخاب از ۱۲ تم رنگی متنوع و تم‌های سفارشی کارگاه مهارت/ایجنت") {
+            StudioTooltip("انتخاب از ۲۸ تم رنگی متنوع و تم‌های سفارشی کارگاه مهارت/ایجنت") {
                 OutlinedButton(onClick = { onOpenClassicTab(1) }) {
                     Icon(Icons.Rounded.ColorLens, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -259,7 +260,45 @@ fun MotionTimelineStudioPanel(
                 onUpdateProject(project.copy(transitionStyle = tr))
                 onShowMessage("ترنزیشن روی «${tr.titleFa}» تنظیم شد")
             },
-            onClickBgmTrack = { showBgmDialog = true }
+            onClickBgmTrack = { showBgmDialog = true },
+            onLongPressBgm = { showBgmDialog = true },
+            onLongPressBlock = { block, track ->
+                selectedBlockId = block.id
+                if (block.sceneIndex >= 0) onSelectScene(block.sceneIndex)
+                if (track == com.dadeyar.studio.timeline.TimelineTrackType.BGM) {
+                    showBgmDialog = true
+                } else {
+                    wizardDialogTrack = track
+                }
+            },
+            onResizeBlockDuration = { block, deltaSec ->
+                val idx = block.sceneIndex
+                if (idx in project.scenes.indices) {
+                    val sc = project.scenes[idx]
+                    val nextDur = (sc.durationSec + deltaSec).coerceIn(2.0f, 60f)
+                    val list = project.scenes.toMutableList()
+                    list[idx] = sc.copy(durationSec = nextDur)
+                    onUpdateProject(project.copy(scenes = list))
+                }
+            },
+            onReorderScene = { fromIdx, toIdx ->
+                if (fromIdx in project.scenes.indices && toIdx in project.scenes.indices && fromIdx != toIdx) {
+                    val next = TimelineLayoutEngine.reorderList(project.scenes, fromIdx, toIdx)
+                        .mapIndexed { i, sc -> sc.copy(orderIndex = i) }
+                    onUpdateProject(project.copy(scenes = next))
+                    onSelectScene(toIdx)
+                }
+            },
+            onShiftVoiceOffset = { block, deltaSec ->
+                val idx = block.sceneIndex
+                if (idx in project.scenes.indices) {
+                    val sc = project.scenes[idx]
+                    val nextOff = (sc.voiceStartOffsetSec + deltaSec).coerceIn(-0.40f, 1.50f)
+                    val list = project.scenes.toMutableList()
+                    list[idx] = sc.copy(voiceStartOffsetSec = nextOff)
+                    onUpdateProject(project.copy(scenes = list))
+                }
+            }
         )
 
         if (project.scenes.isEmpty()) {
@@ -542,20 +581,14 @@ fun MotionTimelineStudioPanel(
                                         synthesizingAll = true
                                         val updatedList = project.scenes.toMutableList()
                                         var successCount = 0
-                                        var usedFallbackAny = false
                                         var firstError: String? = null
                                         for (i in updatedList.indices) {
                                             val sc = updatedList[i]
                                             if (sc.narrationText.isBlank()) continue
                                             val out = motionStorage.sceneAudioFile(project.id, sc.id)
-                                            val effectiveProj = if (usedFallbackAny && project.voiceSource != MotionVoiceSource.EDGE_TTS_IRANIAN) {
-                                                project.copy(voiceSource = MotionVoiceSource.EDGE_TTS_IRANIAN)
-                                            } else {
-                                                project
-                                            }
                                             val r = MotionVoiceSynthesizer.synthesizeSceneVoice(
                                                 context = context,
-                                                project = effectiveProj,
+                                                project = project,
                                                 narrationText = sc.narrationText,
                                                 outWavFile = out,
                                                 settings = settings,
@@ -565,10 +598,9 @@ fun MotionTimelineStudioPanel(
                                             )
                                             if (r.isSuccess) {
                                                 val vr = r.getOrThrow()
-                                                if (vr.usedFallback) usedFallbackAny = true
                                                 updatedList[i] = sc.copy(
                                                     audioFileName = out.name,
-                                                    durationSec = (vr.durationSec + 0.35f).coerceIn(2.5f, 180f)
+                                                    durationSec = (vr.durationSec + settings.scenePostAudioPadSec.coerceIn(0.05f, 1.0f)).coerceIn(2.5f, 180f)
                                                 )
                                                 successCount++
                                             } else {
@@ -583,8 +615,7 @@ fun MotionTimelineStudioPanel(
                                         if (successCount > 0) {
                                             onUpdateProject(project.copy(scenes = updatedList))
                                             onAudioUpdated()
-                                            val fbNote = if (usedFallbackAny) " (با گوینده آنلاین پشتیبان)" else ""
-                                            onShowMessage("صدای $successCount سکانس ساخته شد$fbNote ✅")
+                                            onShowMessage("صدای $successCount سکانس ساخته شد ✅")
                                         } else {
                                             onShowMessage(firstError ?: "تولید صدای سکانس‌ها ناموفق بود.")
                                         }
@@ -769,6 +800,137 @@ fun MotionTimelineStudioPanel(
         }
     }
 
+    if (wizardDialogTrack != null && selectedScene != null && selSceneIdx in project.scenes.indices) {
+        val wizTrack = wizardDialogTrack!!
+        val wizTitle = when (wizTrack) {
+            com.dadeyar.studio.timeline.TimelineTrackType.VIDEO_MAIN -> "ویزارد ویدئو و سکانس ${selSceneIdx + 1}"
+            com.dadeyar.studio.timeline.TimelineTrackType.VOICE_AUDIO -> "ویزارد صدای گوینده سکانس ${selSceneIdx + 1}"
+            com.dadeyar.studio.timeline.TimelineTrackType.SUBTITLE_OVERLAY -> "ویزارد متن و زیرنویس سکانس ${selSceneIdx + 1}"
+            com.dadeyar.studio.timeline.TimelineTrackType.BGM -> "تنظیمات موسیقی متن"
+        }
+        AlertDialog(
+            onDismissRequest = { wizardDialogTrack = null },
+            title = { Text(wizTitle) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    when (wizTrack) {
+                        com.dadeyar.studio.timeline.TimelineTrackType.VIDEO_MAIN -> {
+                            Text("قالب بصری: ${selectedScene.template.titleFa}")
+                            OutlinedButton(onClick = {
+                                wizardDialogTrack = null
+                                showTemplatePicker = true
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text("تغییر قالب سکانس")
+                            }
+                            Text("مدت‌زمان سکانس: ${"%.1f".format(selectedScene.durationSec)} ثانیه")
+                            Slider(
+                                value = selectedScene.durationSec.coerceIn(2.0f, 60f),
+                                onValueChange = { dur ->
+                                    val list = project.scenes.toMutableList()
+                                    list[selSceneIdx] = selectedScene.copy(durationSec = dur)
+                                    onUpdateProject(project.copy(scenes = list))
+                                },
+                                valueRange = 2.0f..60f
+                            )
+                            OutlinedTextField(
+                                value = selectedScene.headline,
+                                onValueChange = { h ->
+                                    val list = project.scenes.toMutableList()
+                                    list[selSceneIdx] = selectedScene.copy(headline = h)
+                                    onUpdateProject(project.copy(scenes = list))
+                                },
+                                label = { Text("تیتر اصلی روی تصویر") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedButton(onClick = {
+                                wizardDialogTrack = null
+                                onOpenClassicTab(2)
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text("ورود به تنظیمات تصویر/مدیای این سکانس")
+                            }
+                        }
+                        com.dadeyar.studio.timeline.TimelineTrackType.VOICE_AUDIO -> {
+                            val offSign = if (selectedScene.voiceStartOffsetSec > 0.005f) "+" else ""
+                            Text("زمان شروع صوت نسبت به ورود سکانس: ${offSign}${"%.2f".format(selectedScene.voiceStartOffsetSec)} ثانیه")
+                            Slider(
+                                value = selectedScene.voiceStartOffsetSec.coerceIn(-0.40f, 1.50f),
+                                onValueChange = { off ->
+                                    val list = project.scenes.toMutableList()
+                                    list[selSceneIdx] = selectedScene.copy(voiceStartOffsetSec = off)
+                                    onUpdateProject(project.copy(scenes = list))
+                                },
+                                valueRange = -0.40f..1.50f
+                            )
+                            OutlinedTextField(
+                                value = selectedScene.narrationText,
+                                onValueChange = { nar ->
+                                    val list = project.scenes.toMutableList()
+                                    list[selSceneIdx] = selectedScene.copy(narrationText = nar)
+                                    onUpdateProject(project.copy(scenes = list))
+                                },
+                                label = { Text("متن نریشن / گویندگی") },
+                                minLines = 2,
+                                maxLines = 4,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedButton(onClick = {
+                                wizardDialogTrack = null
+                                onOpenClassicTab(2)
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text("ضبط میکروفون / انتخاب فایل صوتی از دستگاه")
+                            }
+                        }
+                        com.dadeyar.studio.timeline.TimelineTrackType.SUBTITLE_OVERLAY -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("نمایش زیرنویس فارسی")
+                                Switch(
+                                    checked = project.showCaptions,
+                                    onCheckedChange = { onUpdateProject(project.copy(showCaptions = it)) }
+                                )
+                            }
+                            OutlinedTextField(
+                                value = selectedScene.captions.joinToString("\n"),
+                                onValueChange = { raw ->
+                                    val caps = raw.lines().map { it.trim() }.filter { it.isNotBlank() }
+                                    val list = project.scenes.toMutableList()
+                                    list[selSceneIdx] = selectedScene.copy(captions = caps)
+                                    onUpdateProject(project.copy(scenes = list))
+                                },
+                                label = { Text("خطوط زیرنویس سکانس (هر خط یک زمان‌بندی)") },
+                                minLines = 3,
+                                maxLines = 5,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = selectedScene.subheadline,
+                                onValueChange = { sub ->
+                                    val list = project.scenes.toMutableList()
+                                    list[selSceneIdx] = selectedScene.copy(subheadline = sub)
+                                    onUpdateProject(project.copy(scenes = list))
+                                },
+                                label = { Text("زیرتیتر تصویری") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        else -> Unit
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { wizardDialogTrack = null }) { Text("تایید و بستن") }
+            }
+        )
+    }
+
     if (showTemplatePicker && selectedScene != null) {
         MotionTemplatePickerDialog(
             currentTemplate = selectedScene.template,
@@ -784,39 +946,44 @@ fun MotionTimelineStudioPanel(
     }
 
     if (showBgmDialog) {
-        AlertDialog(
-            onDismissRequest = { showBgmDialog = false },
-            title = { Text("انتخاب موسیقی پس‌زمینه (لایه موزیک)") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MotionBgmStyle.entries.forEach { bgm ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    onUpdateProject(project.copy(bgmStyle = bgm))
-                                    showBgmDialog = false
-                                }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            RadioButton(
-                                selected = project.bgmStyle == bgm,
-                                onClick = {
-                                    onUpdateProject(project.copy(bgmStyle = bgm))
-                                    showBgmDialog = false
-                                }
-                            )
-                            Text(bgm.titleFa)
-                        }
-                    }
-                }
+        val dlgCtx = androidx.compose.ui.platform.LocalContext.current
+        com.dadeyar.studio.ui.components.MusicLibraryPickerDialog(
+            quickOptions = MotionBgmStyle.entries.toList(),
+            selectedQuickOption = project.bgmStyle,
+            selectedCustomRecipeId = project.customMusicRecipe?.id,
+            optionLabel = { it.titleFa },
+            isMuteOption = { it == MotionBgmStyle.NONE },
+            synthesizeQuickPreview = { bgm ->
+                val out = java.io.File(dlgCtx.cacheDir, "mbgm_prev_${bgm.name}.wav")
+                val pcm = com.dadeyar.studio.engine.BgmSynthesizer.generateMono44100(
+                    style = when (bgm) {
+                        MotionBgmStyle.UPBEAT_REELS -> com.dadeyar.studio.data.BgmStyle.UPBEAT_COMMERCIAL
+                        MotionBgmStyle.MODERN_TECH -> com.dadeyar.studio.data.BgmStyle.MODERN_TECH
+                        MotionBgmStyle.CALM_EDU -> com.dadeyar.studio.data.BgmStyle.LOFI_CHILL
+                        MotionBgmStyle.NONE -> com.dadeyar.studio.data.BgmStyle.NONE
+                    },
+                    durationSec = 4.5f
+                )
+                com.dadeyar.studio.engine.WavUtils.writeWav(
+                    out,
+                    com.dadeyar.studio.engine.WavUtils.normalizeAndSoftLimit(pcm),
+                    44100,
+                    1
+                )
+                out
             },
-            confirmButton = {
-                TextButton(onClick = { showBgmDialog = false }) { Text("بستن") }
-            }
+            onSelectQuickOption = { bgm ->
+                onUpdateProject(project.copy(bgmStyle = bgm, customMusicRecipe = null))
+            },
+            onSelectCustomRecipe = { track ->
+                onUpdateProject(
+                    project.copy(
+                        bgmStyle = if (project.bgmStyle == MotionBgmStyle.NONE) MotionBgmStyle.UPBEAT_REELS else project.bgmStyle,
+                        customMusicRecipe = track
+                    )
+                )
+            },
+            onDismiss = { showBgmDialog = false }
         )
     }
 }

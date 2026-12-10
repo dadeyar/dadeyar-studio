@@ -268,7 +268,6 @@ fun EnvironmentStudioScreen(
                                 sourceTag = "کسب‌وکار"
                             )
                             onEnvironmentsChanged(storage.upsertEnvironment(preset))
-                            bizPromptEn = ""
                             scope.launch { snackbar.showSnackbar("محیط به کتابخانه اضافه شد ✅") }
                         }
                     ) {

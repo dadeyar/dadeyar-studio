@@ -148,6 +148,8 @@ fun CommercialTimelineStudio(
     var showTransitionDialog by remember { mutableStateOf(false) }
     var shotGenTarget by remember { mutableStateOf<Pair<Int, VideoGenSource>?>(null) }
     var previewModalVideoPath by remember { mutableStateOf<String?>(null) }
+    var requestedTabOverride by remember(project.id) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var inspectorJumpNonce by remember { mutableIntStateOf(0) }
 
     val bgmPreviewPlayer = remember { PreviewAudioPlayer() }
     val audioController = remember(context) { TimelinePreviewAudioController(context) }
@@ -286,6 +288,7 @@ fun CommercialTimelineStudio(
     ) {
         val blockStart = playingBlock?.startSec ?: 0f
         val trimStart = playingScene?.trimStartSec ?: 0f
+        val sceneVoiceShift = (playingScene?.voiceStartOffsetSec ?: 0f) + settings.audioSceneLeadOffsetSec
         audioController.syncPlayback(
             isPlaying = isPlaying,
             isMuted = isMuted,
@@ -293,7 +296,7 @@ fun CommercialTimelineStudio(
             seekNonce = seekNonce,
             voiceFilePath = resolvedVoicePath,
             voiceBlockKey = "${playingBlock?.id.orEmpty()}|${resolvedVoicePath.orEmpty()}|$audioVersion",
-            voiceOffsetSec = (playTimeSec - blockStart + trimStart).coerceAtLeast(0f),
+            voiceOffsetSec = (playTimeSec - blockStart + trimStart - sceneVoiceShift).coerceAtLeast(0f),
             bgmFile = preparedBgmFile,
             bgmKey = when {
                 project.customBgmRecipe != null -> "custom_${project.customBgmRecipe.id}"
@@ -344,11 +347,11 @@ fun CommercialTimelineStudio(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StudioTooltip("انتخاب از ۲۰ قالب آماده صنفی با شات‌ها و دیالوگ‌های از پیش تنظیم‌شده") {
+                    StudioTooltip("انتخاب از ۳۲ قالب آماده صنفی با شات‌ها و دیالوگ‌های از پیش تنظیم‌شده") {
                         Button(onClick = onOpenBriefTemplates) {
                             Icon(Icons.Rounded.ViewCarousel, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("انتخاب از ۲۰ قالب آماده", color = Color.Black)
+                            Text("انتخاب از ۳۲ قالب آماده", color = Color.Black)
                         }
                     }
                     StudioTooltip("تولید خودکار شات‌ها و دیالوگ‌های استاندارد بر اساس بریف، کاراکتر و محصول") {
@@ -578,7 +581,64 @@ fun CommercialTimelineStudio(
                 onUpdate(project.copy(transitionStyle = tr))
                 onShowMessage("ترنزیشن روی «${tr.titleFa}» تنظیم شد")
             },
-            onClickBgmTrack = { showBgmDialog = true }
+            onClickBgmTrack = { showBgmDialog = true },
+            onLongPressBgm = { showBgmDialog = true },
+            onLongPressBlock = { block, track ->
+                selectedBlockId = block.id
+                when (track) {
+                    com.dadeyar.studio.timeline.TimelineTrackType.VIDEO_MAIN -> {
+                        requestedTabOverride = 0 to ++inspectorJumpNonce
+                        onShowMessage("ویزارد تنظیم ویدئو/برش شات «${block.title}» باز شد ✅")
+                    }
+                    com.dadeyar.studio.timeline.TimelineTrackType.SUBTITLE_OVERLAY -> {
+                        requestedTabOverride = 1 to ++inspectorJumpNonce
+                        onShowMessage("ویزارد متن و زیرنویس شات «${block.title}» باز شد ✅")
+                    }
+                    com.dadeyar.studio.timeline.TimelineTrackType.VOICE_AUDIO -> {
+                        requestedTabOverride = 2 to ++inspectorJumpNonce
+                        onShowMessage("ویزارد صدای شات «${block.title}» باز شد ✅")
+                    }
+                    com.dadeyar.studio.timeline.TimelineTrackType.BGM -> {
+                        showBgmDialog = true
+                    }
+                }
+            },
+            onResizeBlockDuration = { block, deltaSec ->
+                val idx = block.sceneIndex
+                if (idx in project.scenes.indices) {
+                    val sc = project.scenes[idx]
+                    val measured = clipDurations[sc.id]
+                    val maxDur = measured ?: 60f
+                    val curDur = TimelineLayoutEngine.effectiveClipDurationSec(sc, measured)
+                    val newDur = (curDur + deltaSec).coerceIn(1.2f, maxDur)
+                    val list = project.scenes.toMutableList()
+                    if (measured != null && sc.renderedClipPath.isNotBlank()) {
+                        val s = sc.trimStartSec.coerceIn(0f, (measured - 0.8f).coerceAtLeast(0f))
+                        val nextEnd = (s + newDur).coerceIn(s + 0.8f, measured)
+                        list[idx] = sc.copy(trimEndSec = nextEnd)
+                    } else {
+                        list[idx] = sc.copy(durationSec = newDur.toInt().coerceIn(2, 60))
+                    }
+                    onUpdate(project.copy(scenes = list))
+                }
+            },
+            onReorderScene = { fromIdx, toIdx ->
+                if (fromIdx in project.scenes.indices && toIdx in project.scenes.indices && fromIdx != toIdx) {
+                    val next = TimelineLayoutEngine.reorderList(project.scenes, fromIdx, toIdx)
+                        .mapIndexed { i, sc -> sc.copy(orderIndex = i) }
+                    onUpdate(project.copy(scenes = next))
+                }
+            },
+            onShiftVoiceOffset = { block, deltaSec ->
+                val idx = block.sceneIndex
+                if (idx in project.scenes.indices) {
+                    val sc = project.scenes[idx]
+                    val nextOff = (sc.voiceStartOffsetSec + deltaSec).coerceIn(-0.40f, 1.50f)
+                    val list = project.scenes.toMutableList()
+                    list[idx] = sc.copy(voiceStartOffsetSec = nextOff)
+                    onUpdate(project.copy(scenes = list))
+                }
+            }
         )
 
         // 3. Contextual 3-Tab Inspector
@@ -615,7 +675,8 @@ fun CommercialTimelineStudio(
                         onPickVideoClip = { clipPicker.launch(arrayOf("video/*")) },
                         onOpenShotGenerator = { source -> shotGenTarget = selSceneIdx to source },
                         onVoiceUpdated = { audioVersion++ },
-                        onShowMessage = onShowMessage
+                        onShowMessage = onShowMessage,
+                        requestedTabOverride = requestedTabOverride
                     )
                 }
 
@@ -787,6 +848,7 @@ fun CommercialTimelineStudio(
                                 project = project,
                                 product = product,
                                 workDir = storage.mediaDir("commercial_merge"),
+                                audioSceneLeadOffsetSec = settings.audioSceneLeadOffsetSec,
                                 onProgress = { p, msg ->
                                     mergeProgress = p
                                     mergeMessage = msg
@@ -857,78 +919,31 @@ fun CommercialTimelineStudio(
     }
 
     if (showBgmDialog) {
-        var previewingBgm by remember { mutableStateOf<BgmStyle?>(null) }
-        AlertDialog(
-            onDismissRequest = {
-                bgmPreviewPlayer.stop()
-                previewingBgm = null
-                showBgmDialog = false
+        bgmPreviewPlayer.stop()
+        com.dadeyar.studio.ui.components.MusicLibraryPickerDialog(
+            quickOptions = BgmStyle.entries.toList(),
+            selectedQuickOption = project.bgmStyle,
+            selectedCustomRecipeId = project.customBgmRecipe?.id,
+            optionLabel = { it.titleFa },
+            isMuteOption = { it == BgmStyle.NONE },
+            synthesizeQuickPreview = { bgm ->
+                val sampleWav = File(context.cacheDir, "bgm_prev_${bgm.name}.wav")
+                val pcm = BgmSynthesizer.generateMono44100(bgm, 4.5f)
+                WavUtils.writeWav(sampleWav, WavUtils.normalizeAndSoftLimit(pcm), 44100, 1)
+                sampleWav
             },
-            title = { Text("انتخاب موسیقی پس‌زمینه تبلیغات (${BgmStyle.entries.size} سبک)") },
-            text = {
-                Column(
-                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    BgmStyle.entries.forEach { bgm ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    bgmPreviewPlayer.stop()
-                                    onUpdate(project.copy(bgmStyle = bgm))
-                                    showBgmDialog = false
-                                }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            RadioButton(
-                                selected = project.bgmStyle == bgm,
-                                onClick = {
-                                    bgmPreviewPlayer.stop()
-                                    onUpdate(project.copy(bgmStyle = bgm))
-                                    showBgmDialog = false
-                                }
-                            )
-                            Text(bgm.titleFa, modifier = Modifier.weight(1f))
-                            if (bgm != BgmStyle.NONE) {
-                                StudioTooltipIconButton(
-                                    tooltipFa = if (previewingBgm == bgm) "توقف پیش‌نمایش موزیک" else "شنیدن نمونه صدای این سبک",
-                                    onClick = {
-                                        if (previewingBgm == bgm) {
-                                            bgmPreviewPlayer.stop()
-                                            previewingBgm = null
-                                        } else {
-                                            previewingBgm = bgm
-                                            scope.launch {
-                                                val sampleWav = File(context.cacheDir, "bgm_prev_${bgm.name}.wav")
-                                                withContext(Dispatchers.IO) {
-                                                    val pcm = BgmSynthesizer.generateMono44100(bgm, 4.5f)
-                                                    WavUtils.writeWav(sampleWav, WavUtils.normalizeAndSoftLimit(pcm), 44100, 1)
-                                                }
-                                                bgmPreviewPlayer.play(sampleWav) { previewingBgm = null }
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Icon(
-                                        if (previewingBgm == bgm) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                        contentDescription = "پیش‌نمایش موزیک"
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+            onSelectQuickOption = { bgm ->
+                onUpdate(project.copy(bgmStyle = bgm, customBgmRecipe = null))
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    bgmPreviewPlayer.stop()
-                    showBgmDialog = false
-                }) { Text("بستن") }
-            }
+            onSelectCustomRecipe = { track ->
+                onUpdate(
+                    project.copy(
+                        bgmStyle = if (project.bgmStyle == BgmStyle.NONE) BgmStyle.UPBEAT_COMMERCIAL else project.bgmStyle,
+                        customBgmRecipe = track
+                    )
+                )
+            },
+            onDismiss = { showBgmDialog = false }
         )
     }
 

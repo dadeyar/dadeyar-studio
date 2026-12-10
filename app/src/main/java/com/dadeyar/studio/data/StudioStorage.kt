@@ -51,6 +51,12 @@ class StudioStorage(private val context: Context) {
         if (loaded.defaultBrandHandle.equals("@dadeyar.solutions", ignoreCase = true)) {
             loaded = loaded.copy(defaultBrandHandle = "www.dadeyarsolutions.ir")
         }
+        if (loaded.geminiTtsModelName == "gemini-2.5-flash-preview-tts") {
+            loaded = loaded.copy(geminiTtsModelName = "gemini-3.8-flash-tts")
+        }
+        if (loaded.geminiTtsFallbackToEdge) {
+            loaded = loaded.copy(geminiTtsFallbackToEdge = false)
+        }
         return loaded
     }
 

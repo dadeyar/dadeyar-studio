@@ -1,6 +1,9 @@
 package com.dadeyar.studio.ui.screens
 
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,10 +29,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInNew
@@ -58,6 +63,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -79,8 +85,11 @@ import com.dadeyar.studio.data.AiTtsMode
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.SceneTransitionStyle
+import com.dadeyar.studio.engine.AudioDecoder
+import com.dadeyar.studio.engine.BgmSynthesizer
 import com.dadeyar.studio.engine.ParametricMusicEngine
 import com.dadeyar.studio.engine.PreviewAudioPlayer
+import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.motion.engine.MotionBgmSynthesizer
 import com.dadeyar.studio.motion.model.AgentMusicMode
 import com.dadeyar.studio.motion.model.AgentOutputKind
@@ -96,7 +105,9 @@ import com.dadeyar.studio.motion.storage.MotionStorage
 import com.dadeyar.studio.network.AgentOrchestrator
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.GeminiTtsService
+import com.dadeyar.studio.ui.components.AgentLivePreBuildPreviewCard
 import com.dadeyar.studio.ui.components.InlineVideoPreviewCard
+import com.dadeyar.studio.ui.components.MusicLibraryPickerDialog
 import com.dadeyar.studio.ui.components.TtsEngineAndVoiceSelector
 import com.dadeyar.studio.ui.screens.motion.MotionTemplatePickerDialog
 import com.dadeyar.studio.ui.screens.tools.ToolSectionCard
@@ -151,6 +162,8 @@ fun AgentScreen(
     var renderMessage by remember { mutableStateOf<String?>(null) }
     var playingMusicPreview by remember { mutableStateOf(false) }
     var pickingTemplateForIdx by remember { mutableIntStateOf(-1) }
+    var pickingAudioForIdx by remember { mutableIntStateOf(-1) }
+    var showAgentMusicDialog by remember { mutableStateOf(false) }
 
     val showMsg: (String) -> Unit = { msg ->
         scope.launch { snackbar.showSnackbar(msg) }
@@ -158,6 +171,28 @@ fun AgentScreen(
 
     val persistSession: (AgentSession) -> Unit = { updated ->
         onSessionsChanged(agentStorage.upsertSession(updated))
+    }
+
+    val sceneAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        val idx = pickingAudioForIdx
+        pickingAudioForIdx = -1
+        val targetScene = activeSession.scenes.getOrNull(idx)
+        if (uri == null || targetScene == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val outWav = agentStorage.sessionAudioFile(activeSession.id, targetScene.id)
+            AudioDecoder.decodeUriToMono44100Wav(context, uri, outWav).onSuccess { dur ->
+                val list = activeSession.scenes.toMutableList()
+                list[idx] = targetScene.copy(
+                    audioFileName = outWav.name,
+                    useCustomAudio = true,
+                    durationSec = (dur + settings.scenePostAudioPadSec).coerceIn(2.5f, 180f)
+                )
+                persistSession(activeSession.copy(scenes = list))
+                showMsg("فایل صوتی سکانس ${idx + 1} از دستگاه جایگزین شد ✅ (${"%.1f".format(dur)}s)")
+            }.onFailure { err ->
+                showMsg(err.localizedMessage ?: "خطا در خواندن فایل صوتی")
+            }
+        }
     }
 
     val selectedSkill: LearnedVideoSkill? = skills.firstOrNull { it.id == selectedSkillId }
@@ -278,6 +313,24 @@ fun AgentScreen(
                             )
                         }
                     }
+                    val previewSkillVid = selectedSkill?.sourceVideoLocalPath
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let(::File)
+                        ?.takeIf { it.exists() && it.length() > 0L }
+                    if (selectedSkill != null && previewSkillVid != null) {
+                        var showSkillVideoPreview by remember(selectedSkill.id) { mutableStateOf(false) }
+                        OutlinedButton(onClick = { showSkillVideoPreview = !showSkillVideoPreview }) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (showSkillVideoPreview) "بستن پیش‌نمایش ویدئوی مهارت" else "پیش‌نمایش ویدئوی مهارت «${selectedSkill.nameFa}»")
+                        }
+                        if (showSkillVideoPreview) {
+                            InlineVideoPreviewCard(
+                                videoPath = previewSkillVid.absolutePath,
+                                titleFa = "ویدئوی اصلی مهارت: ${selectedSkill.sourceVideoName.ifBlank { selectedSkill.nameFa }}"
+                            )
+                        }
+                    }
                 }
 
                 Button(
@@ -386,7 +439,6 @@ fun AgentScreen(
                                     )
                                     designing = false
                                     res.onSuccess { updated ->
-                                        refineInput = ""
                                         persistSession(updated)
                                         showMsg("سناریو با دستور جدید بازنویسی شد ✅")
                                     }
@@ -465,6 +517,29 @@ fun AgentScreen(
                                     },
                                     valueRange = 2.5f..30f
                                 )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedButton(
+                                        enabled = !renderingVideo && !designing,
+                                        onClick = {
+                                            pickingAudioForIdx = idx
+                                            sceneAudioPicker.launch(arrayOf("audio/*"))
+                                        }
+                                    ) {
+                                        Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (sc.useCustomAudio) "تغییر فایل صوتی سکانس ✅" else "جایگزینی صدا با فایل ضبط‌شده از دستگاه")
+                                    }
+                                    if (sc.useCustomAudio) {
+                                        TextButton(onClick = {
+                                            val list = activeSession.scenes.toMutableList().apply {
+                                                this[idx] = sc.copy(useCustomAudio = false)
+                                            }
+                                            persistSession(activeSession.copy(scenes = list))
+                                        }) {
+                                            Text("بازگشت به TTS")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -496,14 +571,34 @@ fun AgentScreen(
                                     composingTheme = false
                                     customThemes = creativeLibrary.loadCustomThemes()
                                     persistSession(activeSession.copy(useCustomTheme = true, customTheme = newTheme))
-                                    themeComposePrompt = ""
                                     showMsg("تم جدید «${newTheme.titleFa}» ساخته و اعمال شد ✅")
                                 }
                             }
                         ) { Text(if (composingTheme) "..." else "ساخت تم") }
                     }
+                    var agentThemeSearch by remember { mutableStateOf("") }
+                    val themeQuery = agentThemeSearch.trim().lowercase()
+                    val filteredCustomThemes = remember(customThemes, themeQuery) {
+                        if (themeQuery.isBlank()) customThemes
+                        else customThemes.filter { it.titleFa.lowercase().contains(themeQuery) || it.styleBadgeFa.lowercase().contains(themeQuery) }
+                    }
+                    val filteredBuiltInThemes = remember(themeQuery) {
+                        if (themeQuery.isBlank()) ColorTheme.entries
+                        else ColorTheme.entries.filter {
+                            it.titleFa.lowercase().contains(themeQuery) ||
+                                it.styleBadgeFa.lowercase().contains(themeQuery) ||
+                                it.name.lowercase().contains(themeQuery)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = agentThemeSearch,
+                        onValueChange = { agentThemeSearch = it },
+                        placeholder = { Text("جستجوی زنده بین ${ColorTheme.entries.size} تم رنگی و تم‌های سفارشی...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(customThemes, key = { it.id }) { ct ->
+                        items(filteredCustomThemes, key = { it.id }) { ct ->
                             val sel = activeSession.useCustomTheme && activeSession.customTheme?.id == ct.id
                             FilterChip(
                                 selected = sel,
@@ -514,7 +609,7 @@ fun AgentScreen(
                                 label = { Text("✨ ${ct.titleFa}") }
                             )
                         }
-                        items(ColorTheme.entries, key = { it.name }) { preset ->
+                        items(filteredBuiltInThemes, key = { it.name }) { preset ->
                             val sel = !activeSession.useCustomTheme && activeSession.builtInTheme == preset
                             FilterChip(
                                 selected = sel,
@@ -573,7 +668,6 @@ fun AgentScreen(
                                         composingMusic = false
                                         customMusicLib = creativeLibrary.loadCustomMusicLibrary()
                                         persistSession(activeSession.copy(musicMode = AgentMusicMode.CUSTOM_COMPOSED, customMusicRecipe = track))
-                                        musicComposePrompt = ""
                                         showMsg("آهنگ جدید «${track.titleFa}» ساخته و به کتابخانه اضافه شد ✅")
                                     }
                                 }
@@ -594,12 +688,31 @@ fun AgentScreen(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             MotionBgmStyle.entries.filter { it != MotionBgmStyle.NONE }.forEach { preset ->
                                 FilterChip(
-                                    selected = activeSession.builtInBgmStyle == preset,
-                                    onClick = { persistSession(activeSession.copy(builtInBgmStyle = preset)) },
+                                    selected = activeSession.customMusicRecipe == null && activeSession.builtInBgmStyle == preset,
+                                    onClick = { persistSession(activeSession.copy(builtInBgmStyle = preset, customMusicRecipe = null)) },
                                     label = { Text(preset.titleFa) }
                                 )
                             }
                         }
+                        if (customMusicLib.isNotEmpty()) {
+                            Text("کتابخانه جامع (${customMusicLib.size} آهنگ متنوع):", style = MaterialTheme.typography.labelMedium)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(customMusicLib, key = { "lib_${it.id}" }) { track ->
+                                    FilterChip(
+                                        selected = activeSession.customMusicRecipe?.id == track.id,
+                                        onClick = {
+                                            persistSession(activeSession.copy(musicMode = AgentMusicMode.CUSTOM_COMPOSED, customMusicRecipe = track))
+                                        },
+                                        label = { Text("🎵 ${track.titleFa} (${track.bpm.toInt()} BPM)") }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(onClick = { showAgentMusicDialog = true }) {
+                        Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("جستجو و انتخاب از کتابخانه ${customMusicLib.size}+ موسیقی")
                     }
                     if (activeSession.musicMode != AgentMusicMode.NONE) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -733,7 +846,16 @@ fun AgentScreen(
 
                 // 4. Final Build, Re-Render After Edits, & Bidirectional Studio Handoff
                 ToolSectionCard(accent = Color(0xFF10B981).copy(alpha = 0.35f)) {
-                    Text("۴) ساخت ویدئو در ایجنت یا ادامه در استودیوی پروژه", style = MaterialTheme.typography.titleMedium)
+                    Text("۴) پیش‌نمایش زنده، ساخت ویدئو در ایجنت یا ادامه در استودیوی پروژه", style = MaterialTheme.typography.titleMedium)
+                    AgentLivePreBuildPreviewCard(
+                        session = activeSession,
+                        settings = settings,
+                        orchestrator = orchestrator,
+                        agentStorage = agentStorage,
+                        motionStorage = motionStorage,
+                        onSessionUpdated = persistSession,
+                        onShowMessage = showMsg
+                    )
                     if (renderingVideo) {
                         LinearProgressIndicator(progress = { renderProgress }, modifier = Modifier.fillMaxWidth())
                         Text(renderMessage ?: "در حال ساخت خروجی...", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -824,6 +946,48 @@ fun AgentScreen(
                 }
             }
         }
+    }
+
+    if (showAgentMusicDialog) {
+        MusicLibraryPickerDialog(
+            quickOptions = MotionBgmStyle.entries.toList(),
+            selectedQuickOption = activeSession.builtInBgmStyle,
+            selectedCustomRecipeId = activeSession.customMusicRecipe?.id,
+            optionLabel = { it.titleFa },
+            isMuteOption = { it == MotionBgmStyle.NONE },
+            synthesizeQuickPreview = { bgm ->
+                val out = File(context.cacheDir, "agent_quick_${bgm.name}.wav")
+                val pcm = BgmSynthesizer.generateMono44100(
+                    style = when (bgm) {
+                        MotionBgmStyle.UPBEAT_REELS -> com.dadeyar.studio.data.BgmStyle.UPBEAT_COMMERCIAL
+                        MotionBgmStyle.MODERN_TECH -> com.dadeyar.studio.data.BgmStyle.MODERN_TECH
+                        MotionBgmStyle.CALM_EDU -> com.dadeyar.studio.data.BgmStyle.LOFI_CHILL
+                        MotionBgmStyle.NONE -> com.dadeyar.studio.data.BgmStyle.NONE
+                    },
+                    durationSec = 4.5f
+                )
+                WavUtils.writeWav(out, WavUtils.normalizeAndSoftLimit(pcm), 44100, 1)
+                out
+            },
+            onSelectQuickOption = { bgm ->
+                persistSession(
+                    activeSession.copy(
+                        musicMode = if (bgm == MotionBgmStyle.NONE) AgentMusicMode.NONE else AgentMusicMode.LIBRARY_PRESET,
+                        builtInBgmStyle = bgm,
+                        customMusicRecipe = null
+                    )
+                )
+            },
+            onSelectCustomRecipe = { track ->
+                persistSession(
+                    activeSession.copy(
+                        musicMode = AgentMusicMode.CUSTOM_COMPOSED,
+                        customMusicRecipe = track
+                    )
+                )
+            },
+            onDismiss = { showAgentMusicDialog = false }
+        )
     }
 
     if (pickingTemplateForIdx in activeSession.scenes.indices) {

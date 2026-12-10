@@ -35,7 +35,9 @@ class LipSyncVoiceReplacer(
         targetElevenLabsVoiceId: String = "",
         workDir: File,
         outWavFile: File,
-        useSeparateVoiceover: Boolean = false
+        useSeparateVoiceover: Boolean = false,
+        preferredEngineOverride: com.dadeyar.studio.data.AiTtsMode? = null,
+        voiceConfigOverride: VoiceConfig? = null
     ): Result<VoiceReplacementResult> = withContext(Dispatchers.IO) {
         if (!flowClipFile.exists()) {
             return@withContext Result.failure(IllegalArgumentException("ابتدا کلیپ ویدئوی شات را برای این سکانس انتخاب یا تولید کنید."))
@@ -126,15 +128,17 @@ class LipSyncVoiceReplacer(
         }
 
         val rawSpeechWav = File(workDir, "tts_raw_${System.currentTimeMillis()}.wav")
+        val chosenVoiceCfg = voiceConfigOverride ?: VoiceConfig(
+            edgeVoice = settings.defaultEdgeVoice,
+            geminiVoice = settings.defaultGeminiVoice,
+            mood = settings.defaultGeminiMood
+        )
         val ttsRes = geminiTtsService.synthesizeSpeechDetailed(
             settings = settings,
             text = dialogueTextDiacritized,
-            voiceConfig = VoiceConfig(
-                edgeVoice = settings.defaultEdgeVoice,
-                geminiVoice = settings.defaultGeminiVoice,
-                mood = settings.defaultGeminiMood
-            ),
-            outWavFile = rawSpeechWav
+            voiceConfig = chosenVoiceCfg,
+            outWavFile = rawSpeechWav,
+            preferredModeOverride = preferredEngineOverride
         )
         if (ttsRes.isFailure) {
             extractedFlowWav.delete()
@@ -156,9 +160,9 @@ class LipSyncVoiceReplacer(
         rawSpeechWav.delete()
 
         val engineTitle = if (ttsOutcome.activeEngine == com.dadeyar.studio.data.AiTtsMode.GEMINI_AUDIO) {
-            "Gemini Audio (${settings.defaultGeminiVoice.titleFa})"
+            "Gemini Audio (${chosenVoiceCfg.geminiVoice.titleFa})"
         } else {
-            "Edge-TTS (${settings.defaultEdgeVoice.titleFa})"
+            "Edge-TTS (${chosenVoiceCfg.edgeVoice.titleFa})"
         }
         Result.success(
             VoiceReplacementResult(

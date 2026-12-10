@@ -30,20 +30,23 @@ class Phase2EnginesTests {
         val settings = AppSettings()
         assertEquals(AiTtsMode.EDGE_TTS, settings.aiTtsMode)
         assertEquals("edge-tts", settings.edgeTtsModelName)
-        assertEquals("gemini-2.5-flash-preview-tts", settings.geminiTtsModelName)
-        assertTrue(settings.geminiTtsFallbackToEdge)
+        assertEquals("gemini-3.8-flash-tts", settings.geminiTtsModelName)
+        assertFalse(settings.geminiTtsFallbackToEdge)
 
         val edgeCandidates = EdgeTtsService.buildEdgeTtsCandidates(settings.edgeTtsModelName, "سلام دنیا", GeminiVoice.DESPINA)
         assertEquals("edge-tts" to "fa-IR-DilaraNeural", edgeCandidates.first())
 
         val audioModels = GeminiAudioTtsService.buildModelCandidates(settings.geminiTtsModelName)
+        assertTrue(audioModels.contains("gemini-3.8-flash-tts"))
+        assertTrue(audioModels.contains("gemini-3.8-flash-lite-tts"))
+        assertTrue(audioModels.contains("gemini-3.1-flash-tts-preview"))
         assertTrue(audioModels.contains("gemini-2.5-flash-preview-tts"))
         assertTrue(audioModels.contains("gemini-2.5-pro-preview-tts"))
-        assertFalse(audioModels.contains("gemini-3.8-flash-tts"))
-        // Legacy saved gemini-3.8-flash-tts is cleanly skipped in favor of real preview TTS models
+        assertEquals("gemini-3.8-flash-tts", audioModels.first())
+        // Legacy saved 2.5 default promotes live 3.8/3.1 Gemini TTS models first
         assertEquals(
-            listOf("gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"),
-            GeminiAudioTtsService.buildModelCandidates("gemini-3.8-flash-tts")
+            "gemini-3.8-flash-tts",
+            GeminiAudioTtsService.buildModelCandidates("gemini-2.5-flash-preview-tts").first()
         )
 
         // Normalize Arabic forms + strip robotic harakat & semicolons for fluid Edge-TTS prosody

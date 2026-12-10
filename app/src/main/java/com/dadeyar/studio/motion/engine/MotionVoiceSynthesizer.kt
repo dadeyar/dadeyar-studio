@@ -76,7 +76,7 @@ object MotionVoiceSynthesizer {
                         )
                     )
                 }
-                fallbackOfflineOrFail(context, cleanText, outWavFile, apiRes.exceptionOrNull())
+                Result.failure(apiRes.exceptionOrNull() ?: IllegalStateException("تولید صدا با مایکروسافت Edge-TTS ناموفق بود."))
             }
 
             MotionVoiceSource.GEMINI_AUDIO_TTS -> {
@@ -89,20 +89,15 @@ object MotionVoiceSynthesizer {
                 )
                 if (apiRes.isSuccess) {
                     val outcome = apiRes.getOrThrow()
-                    val msg = if (outcome.fellBackToEdge) {
-                        "سرویس Gemini Audio در دسترس نبود؛ با Edge-TTS ساخته شد ✅ (${"%.1f".format(outcome.durationSec)}s)"
-                    } else {
-                        "صدای حرفه‌ای Gemini «${project.narratorVoice.titleFa} • ${project.narratorMood.titleFa}» آماده شد ✅ (${"%.1f".format(outcome.durationSec)}s)"
-                    }
                     return Result.success(
                         MotionVoiceResult(
                             durationSec = outcome.durationSec,
-                            usedFallback = outcome.fellBackToEdge,
-                            statusMessageFa = msg
+                            usedFallback = false,
+                            statusMessageFa = "صدای حرفه‌ای Gemini «${project.narratorVoice.titleFa} • ${project.narratorMood.titleFa}» آماده شد ✅ (${"%.1f".format(outcome.durationSec)}s)"
                         )
                     )
                 }
-                fallbackOfflineOrFail(context, cleanText, outWavFile, apiRes.exceptionOrNull())
+                Result.failure(apiRes.exceptionOrNull() ?: IllegalStateException("تولید صدا با گوگل Gemini Audio ناموفق بود."))
             }
 
             MotionVoiceSource.ELEVENLABS_CLONE -> {

@@ -35,6 +35,7 @@ data class AgentSceneDraft(
     val durationSec: Float = 5.5f,
     val visualPromptEn: String = "",
     val audioFileName: String? = null,
+    val useCustomAudio: Boolean = false,
     val mediaPath: String? = null
 )
 

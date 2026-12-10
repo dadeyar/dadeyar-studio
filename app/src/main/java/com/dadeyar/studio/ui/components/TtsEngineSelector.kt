@@ -98,7 +98,7 @@ fun TtsEngineAndVoiceSelector(
                 FilterChip(
                     selected = selectedEngine == AiTtsMode.GEMINI_AUDIO,
                     onClick = { onEngineSelected(AiTtsMode.GEMINI_AUDIO) },
-                    label = { Text("گوگل Gemini Audio (۶ گوینده با لحن)") }
+                    label = { Text("گوگل Gemini Audio (${GeminiVoice.entries.size} گوینده با لحن)") }
                 )
             }
         }
@@ -115,7 +115,7 @@ fun TtsEngineAndVoiceSelector(
                 }
             }
             Text(
-                "گویندگان رسمی مایکروسافت فقط شامل «دلارا» و «فرید» هستند و لحن چندگانه ندارند (برای تغییر لحن و انتخاب شخصیت زن/مرد گوگل، موتور گوگل Gemini Audio را انتخاب کنید).",
+                "گویندگان رسمی مایکروسافت فقط شامل «دلارا» و «فرید» هستند و لحن چندگانه ندارند (موتور انتخاب‌شده مستقل اجرا می‌شود و هرگز خودکار سوییچ نمی‌شود).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -135,13 +135,11 @@ fun TtsEngineAndVoiceSelector(
                     )
                 }
             }
-            if (geminiFallbackToEdgeEnabled) {
-                Text(
-                    "در صورت در دسترس نبودن مدل صوتی جمنای روی گیت‌وی، سیستم به‌صورت خودکار از Edge-TTS (دلارا/فرید) استفاده و نتیجه را به شما اطلاع می‌دهد.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-            }
+            Text(
+                "موتور انتخابی بدون سوییچ خودکار: صدای تولیدی منحصراً با گوگل Gemini Audio (${selectedGeminiVoice.titleFa}) ساخته می‌شود.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
         }
     }
 }

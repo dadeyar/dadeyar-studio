@@ -428,6 +428,7 @@ object TemplatePreviewCatalog {
                 headline = "راهکار های داده یار",
                 subheadline = "www.dadeyarsolutions.ir"
             )
+            else -> DomainSampleCatalog.sampleSceneFor(template)
         }
     }
 

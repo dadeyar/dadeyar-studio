@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 import java.util.UUID
 
 /**
- * Shared color palette & visual atmosphere contract implemented by both built-in 12 [ColorTheme]
+ * Shared color palette & visual atmosphere contract implemented by built-in [ColorTheme]
  * presets and dynamic [CustomThemeSpec] themes learned from videos or created by the Agent.
  */
 interface MotionThemeColors {
@@ -126,6 +126,7 @@ data class LearnedVideoSkill(
     val themeSpec: CustomThemeSpec,
     val templateBlueprint: SkillTemplateBlueprint,
     val musicRecipe: CustomMusicRecipe? = null,
+    val sourceVideoLocalPath: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 

@@ -382,9 +382,18 @@ class AgentOrchestrator(
 
         for (i in updatedScenes.indices) {
             val sc = updatedScenes[i]
+            val wavFile = agentStorage.sessionAudioFile(session.id, sc.id)
+            if (sc.useCustomAudio && wavFile.exists() && wavFile.length() > 44L) {
+                val customDur = com.dadeyar.studio.engine.WavUtils.readDurationSec(wavFile)
+                updatedScenes[i] = sc.copy(
+                    audioFileName = wavFile.name,
+                    durationSec = (customDur + settings.scenePostAudioPadSec).coerceIn(2.5f, 180f)
+                )
+                synthesized++
+                continue
+            }
             if (sc.narrationText.isBlank()) continue
             onStatus("تولید صدای سکانس ${i + 1} از ${updatedScenes.size}...")
-            val wavFile = agentStorage.sessionAudioFile(session.id, sc.id)
             val res = geminiTtsService.synthesizeSpeechDetailed(
                 settings = settings,
                 text = PersianSpeechNormalizer.sanitizeBrokenHarakat(sc.narrationText),
@@ -396,7 +405,7 @@ class AgentOrchestrator(
                 val out = res.getOrThrow()
                 updatedScenes[i] = sc.copy(
                     audioFileName = wavFile.name,
-                    durationSec = (out.durationSec + 0.35f).coerceIn(2.5f, 180f)
+                    durationSec = (out.durationSec + settings.scenePostAudioPadSec).coerceIn(2.5f, 180f)
                 )
                 synthesized++
             } else if (firstErr == null) {
@@ -450,6 +459,8 @@ class AgentOrchestrator(
                 brandLogoBitmap = brandLogo,
                 alsoSaveLocalCopy = outMp4,
                 saveToGallery = true,
+                audioSceneLeadOffsetSec = settings.audioSceneLeadOffsetSec,
+                postAudioPadSec = settings.scenePostAudioPadSec,
                 onProgress = { p, msg ->
                     onProgress(0.25f + p * 0.75f, msg)
                 }
@@ -471,6 +482,7 @@ class AgentOrchestrator(
                 project = commProj,
                 product = null,
                 workDir = workDir,
+                audioSceneLeadOffsetSec = settings.audioSceneLeadOffsetSec,
                 onProgress = { p, msg ->
                     onProgress(0.50f + p * 0.48f, msg)
                 }
@@ -646,7 +658,7 @@ class AgentOrchestrator(
             val audioFile = agentStorage.sessionAudioFile(session.id, sceneItem.id)
             val hasWav = audioFile.exists() && audioFile.length() > 44
             val voiceDur = if (hasWav) WavUtils.readDurationSec(audioFile) else 0f
-            val targetClipDur = maxOf(srcDraft?.durationSec ?: 5.0f, voiceDur).coerceIn(3f, 12f)
+            val targetClipDur = maxOf(srcDraft?.durationSec ?: 5.0f, voiceDur + 0.30f).coerceIn(3f, 180f)
             val clipOut = File(workDir, "agent_clip_${sceneItem.id.take(8)}_${System.currentTimeMillis()}.mp4")
             onProgress(0.24f + 0.22f * idx / total, "رندر کلیپ سکانس ${idx + 1} از $total...")
             val existingMedia = srcDraft?.mediaPath?.takeIf { it.isNotBlank() && File(it).exists() }

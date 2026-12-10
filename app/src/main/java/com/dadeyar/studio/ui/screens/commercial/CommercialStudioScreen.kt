@@ -166,7 +166,7 @@ fun CommercialStudioScreen(
             ) {
                 item {
                     val briefReady = project.templateId.isNotBlank() || project.briefGoalFa.isNotBlank()
-                    StudioTooltip("تنظیم قالب آماده (۲۰ قالب)، مشخصات سفارش، ابعاد و مدت هدف") {
+                    StudioTooltip("تنظیم قالب آماده (۳۲ قالب)، مشخصات سفارش، ابعاد و مدت هدف") {
                         FilterChip(
                             selected = briefReady,
                             onClick = { activeSetupSheet = CommercialSetupSheet.BRIEF_AND_TEMPLATES },
@@ -177,7 +177,7 @@ fun CommercialStudioScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                             },
-                            label = { Text("بریف و ۲۰ قالب") }
+                            label = { Text("بریف و ۳۲ قالب") }
                         )
                     }
                 }

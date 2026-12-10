@@ -30,13 +30,13 @@ import kotlin.math.roundToInt
 class Phase4MotionAndTemplatesTests {
 
     @Test
-    fun all56TemplatesHaveCategoryAndSamplePreview() {
-        assertEquals(8, TemplateCategory.entries.size)
-        assertEquals(56, SceneTemplate.entries.size)
+    fun all102TemplatesAnd26CategoriesHaveSamplePreview() {
+        assertEquals(26, TemplateCategory.entries.size)
+        assertEquals(102, SceneTemplate.entries.size)
 
         TemplateCategory.entries.forEach { cat ->
             val count = SceneTemplate.entries.count { it.category == cat }
-            assertEquals("Category ${cat.name} should have 7 templates", 7, count)
+            assertTrue("Category ${cat.name} should have at least 2 templates, got $count", count >= 2)
         }
 
         SceneTemplate.entries.forEach { tpl ->
@@ -47,12 +47,12 @@ class Phase4MotionAndTemplatesTests {
     }
 
     @Test
-    fun twelveThemesAreTrulyDiverseAndContrastSafe() {
-        assertEquals(12, ColorTheme.entries.size)
+    fun twentyEightThemesAreTrulyDiverseAndContrastSafe() {
+        assertEquals(28, ColorTheme.entries.size)
         val lightCount = ColorTheme.entries.count { it.isLight }
         val darkCount = ColorTheme.entries.count { !it.isLight }
-        assertTrue("Expected at least 4 light themes", lightCount >= 4)
-        assertTrue("Expected at least 8 dark/rich themes", darkCount >= 8)
+        assertTrue("Expected at least 6 light themes", lightCount >= 6)
+        assertTrue("Expected at least 16 dark/rich themes", darkCount >= 16)
 
         val distinctPatterns = ColorTheme.entries.map { it.pattern }.toSet()
         assertTrue("Expected >= 8 distinct background patterns, got ${distinctPatterns.size}", distinctPatterns.size >= 8)
@@ -67,8 +67,8 @@ class Phase4MotionAndTemplatesTests {
     }
 
     @Test
-    fun all8CommercialTemplatesFollowFlowRules() {
-        assertTrue("Expected >= 20 ad templates, got ${CommercialAdTemplates.ALL.size}", CommercialAdTemplates.ALL.size >= 20)
+    fun allCommercialTemplatesFollowFlowRules() {
+        assertTrue("Expected >= 32 ad templates, got ${CommercialAdTemplates.ALL.size}", CommercialAdTemplates.ALL.size >= 32)
         CommercialAdTemplates.ALL.forEach { tpl ->
             assertTrue("Template ${tpl.id} must have >= 2 scenes", tpl.starterScenes.size >= 2)
             tpl.starterScenes.forEach { sc ->

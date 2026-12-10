@@ -50,6 +50,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -1173,7 +1174,7 @@ fun SettingsScreen(
                                     value = draft.geminiTtsModelName,
                                     onValueChange = { draft = draft.copy(geminiTtsModelName = it); savedToast = false },
                                     label = { Text("مدل صوتی جمنای (Gemini Audio Model)") },
-                                    placeholder = { Text("gemini-2.5-flash-preview-tts") },
+                                    placeholder = { Text("gemini-3.8-flash-tts") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -1371,17 +1372,11 @@ fun SettingsScreen(
                                     onCheckedChange = { draft = draft.copy(geminiTtsUseGatewayRelay = it); savedToast = false }
                                 )
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("فالبک خودکار به edge-tts هنگام خطای Gemini Audio", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                Switch(
-                                    checked = draft.geminiTtsFallbackToEdge,
-                                    onCheckedChange = { draft = draft.copy(geminiTtsFallbackToEdge = it); savedToast = false }
-                                )
-                            }
+                            Text(
+                                "موتور ۲ (Gemini Audio) و موتور ۱ (مایکروسافت Edge-TTS) کاملاً مستقل هستند و سوییچ خودکار بین آن‌ها غیرفعال است تا صدای خروجی همیشه دقیقاً مطابق انتخاب شما تولید شود.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                             Text("صدای پیش‌فرض مایکروسافت (دلارا / فرید):", style = MaterialTheme.typography.labelLarge)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 EdgePersianVoice.entries.forEach { ev ->
@@ -1559,7 +1554,33 @@ fun SettingsScreen(
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("۳. پیش‌فرض‌های پروژه، زیرنویس و برند", style = MaterialTheme.typography.titleLarge)
+                    Text("۳. پیش‌فرض‌های پروژه، زمان‌بندی صدا/سکانس، زیرنویس و برند", style = MaterialTheme.typography.titleLarge)
+
+                    // Manual Voice-to-Scene Start Sync Controls (Requirement #6)
+                    val offsetSign = if (draft.audioSceneLeadOffsetSec > 0.005f) "+" else ""
+                    Text(
+                        "تنظیم دستی تاخیر/تقدم شروع صوت گوینده نسبت به شروع سکانس: ${offsetSign}${"%.2f".format(draft.audioSceneLeadOffsetSec)} ثانیه",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        "مقدار ۰ = همزمانی کامل در لحظه ورود سکانس (منفی = شروع صوت کمی زودتر، مثبت = کمی بعد از ورود سکانس).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Slider(
+                        value = draft.audioSceneLeadOffsetSec.coerceIn(-0.40f, 0.50f),
+                        onValueChange = { draft = draft.copy(audioSceneLeadOffsetSec = it); savedToast = false },
+                        valueRange = -0.40f..0.50f
+                    )
+                    Text(
+                        "زمان مکث و اطمینان بعد از اتمام صحبت گوینده در هر سکانس: ${"%.2f".format(draft.scenePostAudioPadSec)} ثانیه",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Slider(
+                        value = draft.scenePostAudioPadSec.coerceIn(0.05f, 1.00f),
+                        onValueChange = { draft = draft.copy(scenePostAudioPadSec = it); savedToast = false },
+                        valueRange = 0.05f..1.00f
+                    )
 
                     Text("نسبت تصویر پیش‌فرض:", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

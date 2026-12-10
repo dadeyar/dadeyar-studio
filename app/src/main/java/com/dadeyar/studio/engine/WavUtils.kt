@@ -520,4 +520,51 @@ object WavUtils {
             rawTmp.delete()
         }
     }
+
+    /**
+     * Trims excess leading and trailing digital silence from a PCM16 WAV file while preserving
+     * crisp breathing room ([keepLeadSec] before first speech, [keepTailSec] after final syllable)
+     * plus 10ms linear micro-fades so scene transitions start tightly aligned with spoken speech.
+     */
+    fun trimExcessSilence(
+        wavFile: File,
+        keepLeadSec: Float = 0.045f,
+        keepTailSec: Float = 0.06f,
+        silenceThresholdAbs: Int = 260
+    ): Float {
+        if (!wavFile.exists() || wavFile.length() < 44L) return 0f
+        val wav = runCatching { readWav(wavFile) }.getOrNull() ?: return getWavDurationSec(wavFile)
+        val mono = toMono44100(wav)
+        if (mono.size < 4410) return mono.size / 44100f
+
+        val threshold = max(silenceThresholdAbs, 180)
+        var firstVoiceIdx = -1
+        var lastVoiceIdx = -1
+        for (i in mono.indices) {
+            if (kotlin.math.abs(mono[i].toInt()) >= threshold) {
+                if (firstVoiceIdx < 0) firstVoiceIdx = i
+                lastVoiceIdx = i
+            }
+        }
+        if (firstVoiceIdx < 0 || lastVoiceIdx <= firstVoiceIdx) {
+            return mono.size / 44100f
+        }
+
+        val leadSamples = (keepLeadSec.coerceIn(0f, 0.25f) * 44100f).roundToInt()
+        val tailSamples = (keepTailSec.coerceIn(0f, 0.35f) * 44100f).roundToInt()
+        val start = max(0, firstVoiceIdx - leadSamples)
+        val end = min(mono.size, lastVoiceIdx + 1 + tailSamples)
+        if (end - start < 2205) return mono.size / 44100f
+
+        val trimmed = mono.copyOfRange(start, end)
+        val fadeLen = min(441, trimmed.size / 8)
+        for (i in 0 until fadeLen) {
+            val gIn = i.toFloat() / fadeLen.toFloat()
+            trimmed[i] = (trimmed[i].toFloat() * gIn).roundToInt().toShort()
+            val tIdx = trimmed.size - 1 - i
+            trimmed[tIdx] = (trimmed[tIdx].toFloat() * gIn).roundToInt().toShort()
+        }
+        writeWav(wavFile, normalizeAndSoftLimit(trimmed), sampleRate = 44100, channels = 1)
+        return trimmed.size / 44100f
+    }
 }

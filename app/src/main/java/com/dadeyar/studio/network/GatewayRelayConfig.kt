@@ -56,7 +56,7 @@ data class GatewayRelayConfig(
     }
 
     fun geminiRestUrl(model: String): String {
-        val cleanModel = model.trim().removePrefix("models/").ifBlank { "gemini-2.5-flash-preview-tts" }
+        val cleanModel = model.trim().removePrefix("models/").ifBlank { "gemini-3.8-flash-tts" }
         return if (isActive) {
             "$gatewayRoot/v1/relay/gemini/v1beta/models/$cleanModel:generateContent"
         } else {

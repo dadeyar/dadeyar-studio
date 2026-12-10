@@ -115,13 +115,19 @@ fun CommercialShotInspector(
     onPickVideoClip: () -> Unit,
     onOpenShotGenerator: (VideoGenSource) -> Unit,
     onVoiceUpdated: () -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    requestedTabOverride: Pair<Int, Int>? = null
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
     var activeTab by remember(project.id) { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(requestedTabOverride) {
+        requestedTabOverride?.first?.let { target ->
+            if (target in 0..2) activeTab = target
+        }
+    }
     var recentDownloadsDialogOpen by remember { mutableStateOf(false) }
     var recentVideos by remember { mutableStateOf<List<RecentDeviceVideo>>(emptyList()) }
     var checkingQuality by remember { mutableStateOf(false) }
@@ -161,6 +167,26 @@ fun CommercialShotInspector(
                 selectedProfileId = prof.id
                 onShowMessage("صدا به مخزن اضافه شد ✅")
             }.onFailure { onShowMessage(it.localizedMessage ?: "خطا در افزودن صدا") }
+        }
+    }
+
+    val directReplaceAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val outWav = File(storage.mediaDir("lip_sync_voice"), "picked_${selSceneIdx}_${System.currentTimeMillis()}.wav")
+            AudioDecoder.decodeUriToMono44100Wav(context, uri, outWav).onSuccess { dur ->
+                val list = project.scenes.toMutableList()
+                list[selSceneIdx] = selectedScene.copy(
+                    convertedVoiceWavPath = outWav.absolutePath,
+                    convertedVoiceMethodFa = "فایل صوتی دستگاه (${"%.1f".format(dur)}s)",
+                    audioChoice = SceneAudioChoice.CUSTOM_VOICEOVER
+                )
+                onUpdate(project.copy(scenes = list))
+                onVoiceUpdated()
+                onShowMessage("صدای شات ${selSceneIdx + 1} از فایل دستگاه جایگزین شد ✅ (${"%.1f".format(dur)}s)")
+            }.onFailure { err ->
+                onShowMessage(err.localizedMessage ?: "خطا در تبدیل فایل صوتی انتخاب‌شده")
+            }
         }
     }
 
@@ -211,7 +237,7 @@ fun CommercialShotInspector(
                             Text("ساخت ویدئوی شات", color = Color.Black)
                         }
                     }
-                    StudioTooltip("درج سریع یک سکانس موشن‌گرافیک فارسی ۵۶ قالبه بین شات‌های تبلیغ") {
+                    StudioTooltip("درج سریع یک سکانس موشن‌گرافیک فارسی ۱۰۲ قالبه بین شات‌های تبلیغ") {
                         OutlinedButton(onClick = { onOpenShotGenerator(VideoGenSource.OFFLINE_MOTION_TEMPLATE) }) {
                             Text("+ شات موشن‌گرافیک")
                         }
@@ -581,7 +607,13 @@ fun CommercialShotInspector(
                                             targetElevenLabsVoiceId = activeProfile.elevenLabsVoiceId,
                                             workDir = storage.mediaDir("lip_sync_work"),
                                             outWavFile = outWav,
-                                            useSeparateVoiceover = (selectedScene.audioChoice == SceneAudioChoice.CUSTOM_VOICEOVER)
+                                            useSeparateVoiceover = (selectedScene.audioChoice == SceneAudioChoice.CUSTOM_VOICEOVER),
+                                            preferredEngineOverride = directTtsEngine,
+                                            voiceConfigOverride = VoiceConfig(
+                                                edgeVoice = directEdgeVoice,
+                                                geminiVoice = directNarratorVoice,
+                                                mood = directNarratorMood
+                                            )
                                         )
                                         replacingVoice = false
                                         res.onSuccess { r ->
@@ -697,12 +729,44 @@ fun CommercialShotInspector(
                         }
                     )
                 }
+                OutlinedButton(
+                    enabled = !replacingVoice,
+                    onClick = { directReplaceAudioPicker.launch(arrayOf("audio/*")) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("جایگزینی صدا با فایل ضبط‌شده از دستگاه (WAV/MP3)")
+                }
 
                 if (hasConverted) {
                     var editSpeed by remember(selectedScene.id, selectedScene.voiceSpeed) { mutableFloatStateOf(selectedScene.voiceSpeed) }
                     var editEffect by remember(selectedScene.id, selectedScene.voiceEffect) { mutableStateOf(selectedScene.voiceEffect) }
 
+                    if (clipExists) {
+                        OutlinedButton(
+                            onClick = { directReplaceAudioPicker.launch(arrayOf("audio/*")) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("جایگزینی صدا با فایل صوتی از دستگاه")
+                        }
+                    }
+
                     Text("روش انجام‌شده: ${selectedScene.convertedVoiceMethodFa}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF34D399))
+                    val offSign = if (selectedScene.voiceStartOffsetSec > 0.005f) "+" else ""
+                    Text("تاخیر/تقدم شروع صدای این شات: ${offSign}${"%.2f".format(selectedScene.voiceStartOffsetSec)}s", style = MaterialTheme.typography.bodySmall)
+                    Slider(
+                        value = selectedScene.voiceStartOffsetSec.coerceIn(-0.40f, 1.50f),
+                        onValueChange = { off ->
+                            val list = project.scenes.toMutableList().also {
+                                it[selSceneIdx] = selectedScene.copy(voiceStartOffsetSec = off)
+                            }
+                            onUpdate(project.copy(scenes = list))
+                        },
+                        valueRange = -0.40f..1.50f
+                    )
                     Text("سرعت پخش صدا: ${"%.2f".format(editSpeed)}x", style = MaterialTheme.typography.bodySmall)
                     Slider(value = editSpeed, onValueChange = { editSpeed = it }, valueRange = 0.75f..1.50f)
 

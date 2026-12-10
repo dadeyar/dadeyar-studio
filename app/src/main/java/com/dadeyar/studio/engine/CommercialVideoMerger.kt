@@ -47,7 +47,9 @@ object CommercialAudioAssembler {
         segmentClips: List<Pair<Float, ShortArray?>>, // (durationSec, optional mono 44.1kHz speech)
         bgmStyle: BgmStyle,
         outWavFile: File,
-        customMusicRecipe: com.dadeyar.studio.motion.model.CustomMusicRecipe? = null
+        customMusicRecipe: com.dadeyar.studio.motion.model.CustomMusicRecipe? = null,
+        segmentVoiceOffsetsSec: List<Float> = emptyList(),
+        audioSceneLeadOffsetSec: Float = 0.0f
     ): Float {
         val totalSec = segmentClips.sumOf { it.first.toDouble() }.toFloat().coerceAtLeast(1f)
         val totalSamples = (totalSec * SAMPLE_RATE).roundToInt().coerceAtLeast(SAMPLE_RATE)
@@ -55,10 +57,14 @@ object CommercialAudioAssembler {
         val speechActive = BooleanArray(totalSamples)
 
         var cursor = 0
-        for ((durSec, monoOpt) in segmentClips) {
+        for ((idx, pair) in segmentClips.withIndex()) {
+            val (durSec, monoOpt) = pair
             val segLen = (durSec * SAMPLE_RATE).roundToInt().coerceAtLeast(1)
             if (monoOpt != null && monoOpt.isNotEmpty()) {
-                val copyLen = min(segLen, min(monoOpt.size, totalSamples - cursor))
+                val shiftSamples = ((segmentVoiceOffsetsSec.getOrElse(idx) { 0f } + audioSceneLeadOffsetSec) * SAMPLE_RATE).roundToInt()
+                val placeStart = (cursor + shiftSamples).coerceIn(0, totalSamples - 1)
+                val maxAvailable = min(segLen, totalSamples - placeStart)
+                val copyLen = min(maxAvailable, monoOpt.size)
                 val ramp = min(1543, copyLen / 6) // ~35ms smooth fade-in/fade-out edge ramp
                 for (i in 0 until copyLen) {
                     val env = when {
@@ -66,8 +72,8 @@ object CommercialAudioAssembler {
                         ramp > 0 && i >= copyLen - ramp -> (copyLen - 1 - i).toFloat().coerceAtLeast(0f) / ramp.toFloat()
                         else -> 1f
                     }
-                    speechMix[cursor + i] = monoOpt[i].toFloat() * env
-                    speechActive[cursor + i] = true
+                    speechMix[placeStart + i] += monoOpt[i].toFloat() * env
+                    speechActive[placeStart + i] = true
                 }
             }
             cursor += segLen
@@ -107,6 +113,7 @@ object CommercialVideoMerger {
         project: StudioProject,
         product: ProductAsset?,
         workDir: File,
+        audioSceneLeadOffsetSec: Float = 0.0f,
         onProgress: (Float, String) -> Unit
     ): Result<File> {
         val validScenes = project.scenes.filter { it.renderedClipPath.isNotBlank() && File(it.renderedClipPath).exists() }
@@ -120,6 +127,7 @@ object CommercialVideoMerger {
         val isPortrait = ratio.height >= ratio.width
         val editedItems = mutableListOf<EditedMediaItem>()
         val audioSegments = mutableListOf<Pair<Float, ShortArray?>>()
+        val segmentVoiceOffsets = mutableListOf<Float>()
 
         val hasIntro = project.introEnabled && project.introTextFa.isNotBlank()
         val prodImgPath = product?.enhancedPhotoPath?.ifBlank { product.rawPhotoPaths.firstOrNull().orEmpty() }.orEmpty()
@@ -155,6 +163,7 @@ object CommercialVideoMerger {
                         )
                     )
                     audioSegments.add(2.5f to null)
+                    segmentVoiceOffsets.add(0f)
                 }
 
                 // 2. Main Commercial Scene Clips
@@ -188,8 +197,13 @@ object CommercialVideoMerger {
                     } else {
                         0f
                     }
-                    val extraHoldSec = if (voiceDurSec > clipDur + 0.08f) {
-                        (voiceDurSec + 0.25f) - clipDur
+                    val voiceSpanSec = if (voiceDurSec > 0f) {
+                        voiceDurSec + scene.voiceStartOffsetSec.coerceAtLeast(0f)
+                    } else {
+                        0f
+                    }
+                    val extraHoldSec = if (voiceSpanSec > clipDur + 0.08f) {
+                        (voiceSpanSec + 0.25f) - clipDur
                     } else {
                         0f
                     }
@@ -272,6 +286,7 @@ object CommercialVideoMerger {
 
                     val finalSegmentDur = clipDur + extraHoldSec
                     audioSegments.add(finalSegmentDur to chosenAudioMono)
+                    segmentVoiceOffsets.add(if (scene.audioChoice == SceneAudioChoice.FLOW_ORIGINAL) 0f else scene.voiceStartOffsetSec)
                     onProgress(0.10f + 0.15f * (idx + 1) / validScenes.size, "آماده‌سازی شات ${idx + 1}...")
                 }
 
@@ -299,6 +314,7 @@ object CommercialVideoMerger {
                         )
                     )
                     audioSegments.add(3.5f to null)
+                    segmentVoiceOffsets.add(0f)
                 }
 
                 // 4. Brand Outro Card
@@ -325,6 +341,7 @@ object CommercialVideoMerger {
                         )
                     )
                     audioSegments.add(3.0f to null)
+                    segmentVoiceOffsets.add(0f)
                 }
             }
 
@@ -343,7 +360,9 @@ object CommercialVideoMerger {
                     segmentClips = audioSegments,
                     bgmStyle = project.bgmStyle,
                     outWavFile = masterWav,
-                    customMusicRecipe = project.customBgmRecipe
+                    customMusicRecipe = project.customBgmRecipe,
+                    segmentVoiceOffsetsSec = segmentVoiceOffsets,
+                    audioSceneLeadOffsetSec = audioSceneLeadOffsetSec
                 )
             }
 

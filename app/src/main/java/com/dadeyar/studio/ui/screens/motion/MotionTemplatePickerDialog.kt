@@ -26,6 +26,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,16 +61,36 @@ fun MotionTemplatePickerDialog(
 
     var selectedCategory by remember { mutableStateOf(currentTemplate.category) }
     var replaceTitles by remember { mutableStateOf(true) }
+    var searchQuery by remember { mutableStateOf("") }
 
-    val templatesInCat = remember(selectedCategory) {
-        SceneTemplate.entries.filter { it.category == selectedCategory }
+    val templatesInCat = remember(selectedCategory, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isNotBlank()) {
+            SceneTemplate.entries.filter {
+                it.titleFa.lowercase().contains(q) ||
+                    it.descFa.lowercase().contains(q) ||
+                    it.category.titleFa.lowercase().contains(q) ||
+                    it.name.lowercase().contains(q)
+            }
+        } else {
+            SceneTemplate.entries.filter { it.category == selectedCategory }
+        }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("انتخاب از ۵۶ قالب موشن‌گرافیک (۸ دسته)") },
+        title = {
+            Text("انتخاب از ${SceneTemplate.entries.size} قالب موشن‌گرافیک (${TemplateCategory.entries.size} دسته)")
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("جستجوی زنده نام قالب، صنعت یا موضوع...") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(TemplateCategory.entries) { cat ->
                         FilterChip(

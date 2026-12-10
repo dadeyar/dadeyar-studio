@@ -261,14 +261,14 @@ fun CommercialShotGeneratorDialog(
 
                     VideoGenSource.OFFLINE_MOTION_TEMPLATE -> {
                         Text(
-                            "یک سکانس موشن‌گرافیک کامل از ۵۶ قالب استودیو را به‌صورت آفلاین ساخته و وارد تایم‌لاین تبلیغ می‌کند:",
+                            "یک سکانس موشن‌گرافیک کامل از ۱۰۲ قالب استودیو را به‌صورت آفلاین ساخته و وارد تایم‌لاین تبلیغ می‌کند:",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFF6EE7B7)
                         )
                         OutlinedButton(onClick = { showMotionTplPicker = true }) {
                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("انتخاب قالب از ۵۶ قالب (${motionTemplate.titleFa})")
+                            Text("انتخاب قالب از ۱۰۲ قالب (${motionTemplate.titleFa})")
                         }
                         OutlinedTextField(
                             value = motionHeadline,

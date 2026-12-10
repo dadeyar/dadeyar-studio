@@ -1,5 +1,6 @@
 package com.dadeyar.studio.motion.engine
 
+import kotlin.math.roundToInt
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -18,6 +19,7 @@ import com.dadeyar.studio.R
 import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.engine.CinematicTransitionMath
 import com.dadeyar.studio.motion.engine.templates.BrandingTechTemplates
+import com.dadeyar.studio.motion.engine.templates.DomainShowcaseTemplates
 import com.dadeyar.studio.motion.engine.templates.EduDataTemplates
 import com.dadeyar.studio.motion.engine.templates.SocialCtaTemplates
 import com.dadeyar.studio.motion.engine.templates.TemplateDrawPrimitives
@@ -50,6 +52,7 @@ class MotionCanvasRenderer(context: Context) {
     private val eduData = EduDataTemplates(p)
     private val typoCompare = TypoCompareTemplates(p)
     private val socialCta = SocialCtaTemplates(p)
+    private val domainShowcase = DomainShowcaseTemplates(p)
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -183,7 +186,8 @@ class MotionCanvasRenderer(context: Context) {
             val handled = brandingTech.render(canvas, sc, theme, lt) ||
                 eduData.render(canvas, sc, theme, lt) ||
                 typoCompare.render(canvas, sc, theme, lt) ||
-                socialCta.render(canvas, sc, theme, lt, brandLogoBitmap)
+                socialCta.render(canvas, sc, theme, lt, brandLogoBitmap) ||
+                domainShowcase.render(canvas, sc, theme, lt)
             if (!handled) {
                 brandingTech.render(canvas, sc, theme, lt)
             }
@@ -563,52 +567,65 @@ class MotionCanvasRenderer(context: Context) {
     }
 
     private fun drawCaptionBar(canvas: Canvas, entry: MotionTimelineEntry, theme: MotionThemeColors, lt: Float) {
-        val caps = entry.scene.captions.ifEmpty { listOf(entry.scene.narrationText).filter { it.isNotBlank() } }
-        if (caps.isEmpty()) return
         val vDur = (entry.voiceEndSec - entry.startSec).coerceAtLeast(entry.scene.durationSec).coerceAtLeast(1f)
-        val idx = ((lt / vDur) * caps.size).toInt().coerceIn(0, caps.lastIndex)
-        val segLen = vDur / caps.size
-        val segT = (lt - idx * segLen).coerceAtLeast(0f)
-        val pop = p.easeOutBack((segT / 0.25f).coerceIn(0f, 1f))
-        val scale = 0.92f + 0.08f * pop
+        if (lt > vDur + 0.08f) return
 
-        val captionText = com.dadeyar.studio.engine.PersianSpeechNormalizer.normalizePersianGlyphs(caps[idx])
+        val cues = com.dadeyar.studio.timeline.SubtitleTimingEngine.buildTimedCues(
+            rawCaptions = entry.scene.captions,
+            fallbackNarration = entry.scene.narrationText,
+            sceneDurationSec = vDur,
+            startOffsetSec = entry.scene.voiceStartOffsetSec.coerceAtLeast(0f),
+            endMarginSec = 0.08f
+        )
+        if (cues.isEmpty()) return
+        val activeCue = cues.firstOrNull { lt >= it.startSec && lt < it.endSec }
+            ?: if (lt <= cues.last().endSec && lt >= cues.last().startSec) cues.last() else return
+
+        val segT = (lt - activeCue.startSec).coerceAtLeast(0f)
+        val segRemaining = (activeCue.endSec - lt).coerceAtLeast(0f)
+        val enterScale = 0.94f + 0.06f * p.easeOutBack((segT / 0.20f).coerceIn(0f, 1f))
+        val edgeAlpha = (min(1f, segT / 0.08f) * min(1f, segRemaining / 0.08f)).coerceIn(0f, 1f)
+        if (edgeAlpha <= 0.02f) return
+
+        val captionText = activeCue.text
         p.textPaint.typeface = tfBlack
-        p.textPaint.textSize = 38f
         p.textPaint.color = Color.WHITE
-        p.textPaint.setShadowLayer(4f, 0f, 2f, Color.argb(140, 0, 0, 0))
-        val maxW = 840
-        val cacheKey = "${captionText}|$maxW"
-        val layout = if (cacheKey == cachedCaptionKey && cachedCaptionLayout != null) {
-            cachedCaptionLayout!!
-        } else {
-            StaticLayout.Builder.obtain(captionText, 0, captionText.length, p.textPaint, maxW)
-                .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setLineSpacing(6f, 1.15f)
-                .build()
-                .also {
-                    cachedCaptionKey = cacheKey
-                    cachedCaptionLayout = it
-                }
-        }
+        p.textPaint.setShadowLayer(4f, 0f, 2f, Color.argb(170, 0, 0, 0))
+        val maxW = 860
 
-        val boxH = layout.height + 48f
-        val boxW = (0 until layout.lineCount).maxOfOrNull { layout.getLineWidth(it) }?.plus(84f)?.coerceIn(320f, 940f) ?: 600f
+        var layout: StaticLayout? = null
+        for (sz in listOf(36f, 32f, 28f, 25f)) {
+            p.textPaint.textSize = sz
+            val candidate = StaticLayout.Builder.obtain(captionText, 0, captionText.length, p.textPaint, maxW)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setLineSpacing(5f, 1.12f)
+                .build()
+            layout = candidate
+            if (candidate.lineCount <= 2) break
+        }
+        val finalLayout = layout ?: return
+
+        val padY = 18f
+        val boxH = (finalLayout.height + padY * 2f).coerceAtMost(156f)
+        val boxW = (0 until finalLayout.lineCount).maxOfOrNull { finalLayout.getLineWidth(it) }?.plus(78f)?.coerceIn(300f, 956f) ?: 560f
         val cx = LOGICAL_W / 2f
-        val bottomY = 1655f
+        val bottomY = 1790f
         val boxRect = RectF(cx - boxW / 2f, bottomY - boxH, cx + boxW / 2f, bottomY)
 
         canvas.save()
-        canvas.scale(scale, scale, cx, boxRect.centerY())
+        canvas.scale(enterScale, enterScale, cx, boxRect.centerY())
         p.cardPaint.shader = null
-        p.cardPaint.color = if (theme.isLight) Color.argb(232, 15, 23, 42) else Color.argb(218, 6, 10, 24)
-        canvas.drawRoundRect(boxRect, 28f, 28f, p.cardPaint)
-        p.strokePaint.color = p.withAlpha(theme.accentPrimary.toInt(), 180)
+        val bgAlpha = (232 * edgeAlpha).roundToInt().coerceIn(0, 235)
+        p.cardPaint.color = if (theme.isLight) Color.argb(bgAlpha, 12, 18, 36) else Color.argb(bgAlpha, 5, 8, 20)
+        canvas.drawRoundRect(boxRect, 26f, 26f, p.cardPaint)
+        p.strokePaint.color = p.withAlpha(theme.accentPrimary.toInt(), (190 * edgeAlpha).roundToInt())
         p.strokePaint.strokeWidth = 2.5f
-        canvas.drawRoundRect(boxRect, 28f, 28f, p.strokePaint)
+        canvas.drawRoundRect(boxRect, 26f, 26f, p.strokePaint)
 
-        canvas.translate(cx - maxW / 2f, boxRect.top + 24f)
-        layout.draw(canvas)
+        p.textPaint.alpha = (255 * edgeAlpha).roundToInt().coerceIn(0, 255)
+        canvas.translate(cx - maxW / 2f, boxRect.top + padY)
+        finalLayout.draw(canvas)
+        p.textPaint.alpha = 255
         p.textPaint.clearShadowLayer()
         canvas.restore()
     }

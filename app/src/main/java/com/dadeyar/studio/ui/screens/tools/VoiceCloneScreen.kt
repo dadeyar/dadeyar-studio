@@ -463,7 +463,6 @@ fun VoiceCloneScreen(
                         val updated = storage.upsertVoiceProfile(savedProfile)
                         onVoiceProfilesChanged(updated)
                         selectedVaultProfileId = savedProfile.id
-                        profileSaveName = ""
                         scope.launch { snackbar.showSnackbar("صدا در مخزن ذخیره شد ✅") }
                     }) {
                         Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))

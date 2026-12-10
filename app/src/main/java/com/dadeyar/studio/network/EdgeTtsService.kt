@@ -173,10 +173,10 @@ class EdgeTtsService {
 
         fun mapToOpenAiFallbackVoice(geminiVoice: GeminiVoice): String = when (geminiVoice) {
             GeminiVoice.DESPINA -> "nova"
-            GeminiVoice.AOEDE -> "shimmer"
+            GeminiVoice.AOEDE, GeminiVoice.ZEPHYR, GeminiVoice.LEDA -> "shimmer"
             GeminiVoice.KORE -> "alloy"
-            GeminiVoice.PUCK -> "echo"
-            GeminiVoice.CHARON -> "onyx"
+            GeminiVoice.PUCK, GeminiVoice.ORUS -> "echo"
+            GeminiVoice.CHARON, GeminiVoice.FENRIR -> "onyx"
             GeminiVoice.ORION -> "fable"
         }
 
@@ -269,7 +269,8 @@ class EdgeTtsService {
                     outWavFile.delete()
                     return Result.failure(IllegalStateException("فایل صوتی تولیدشده معتبر یا قابل‌شنیدن نبود."))
                 }
-                Result.success(stats.durationSec.coerceAtLeast(1.0f))
+                val trimmedDur = WavUtils.trimExcessSilence(outWavFile, keepLeadSec = 0.045f, keepTailSec = 0.06f)
+                Result.success(trimmedDur.coerceAtLeast(stats.durationSec.coerceAtMost(0.8f)).coerceAtLeast(0.8f))
             } finally {
                 tempFile.delete()
             }

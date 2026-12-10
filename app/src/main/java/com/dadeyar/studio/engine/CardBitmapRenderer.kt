@@ -182,34 +182,47 @@ object CardBitmapRenderer {
         if (text.isBlank()) return bmp
         val canvas = Canvas(bmp)
 
+        val cleanText = com.dadeyar.studio.timeline.SubtitleTimingEngine.splitLongPhrase(
+            com.dadeyar.studio.engine.PersianSpeechNormalizer.normalizePersianGlyphs(text.trim()),
+            maxWordsPerCue = 10
+        ).take(2).joinToString("\n").ifBlank { text.trim() }
+
         val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = if (width < height) 34f else 32f
             typeface = loadTypeface(context, bold = true)
+            setShadowLayer(4f, 0f, 2f, Color.argb(170, 0, 0, 0))
         }
         val maxTextW = (width * 0.80f).toInt().coerceAtLeast(200)
-        val layout = StaticLayout.Builder.obtain(text.trim(), 0, text.trim().length, tp, maxTextW)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setLineSpacing(6f, 1.0f)
-            .build()
+        var layout: StaticLayout? = null
+        for (sz in listOf(if (width < height) 34f else 32f, 28f, 24f)) {
+            tp.textSize = sz
+            val cand = StaticLayout.Builder.obtain(cleanText, 0, cleanText.length, tp, maxTextW)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setLineSpacing(5f, 1.0f)
+                .build()
+            layout = cand
+            if (cand.lineCount <= 2) break
+        }
+        val finalLayout = layout ?: return bmp
 
         val padX = 28f
-        val padY = 16f
-        val boxW = (0 until layout.lineCount).maxOfOrNull { layout.getLineWidth(it) } ?: maxTextW.toFloat()
+        val padY = 14f
+        val boxW = (0 until finalLayout.lineCount).maxOfOrNull { finalLayout.getLineWidth(it) } ?: maxTextW.toFloat()
         val totalW = (boxW + padX * 2f).coerceAtMost(width * 0.88f)
-        val totalH = layout.height + padY * 2f
-        val bottomMargin = if (width < height) height * 0.11f else height * 0.08f
+        val totalH = (finalLayout.height + padY * 2f).coerceAtMost(height * 0.16f)
+        val bottomMargin = if (width < height) height * 0.08f else height * 0.06f
         val top = height - bottomMargin - totalH
         val left = (width - totalW) / 2f
 
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(150, 7, 12, 27)
+            color = Color.argb(214, 7, 12, 27)
         }
         canvas.drawRoundRect(RectF(left, top, left + totalW, top + totalH), 22f, 22f, bgPaint)
 
         canvas.save()
         canvas.translate((width - maxTextW) / 2f, top + padY)
-        layout.draw(canvas)
+        finalLayout.draw(canvas)
         canvas.restore()
         return bmp
     }

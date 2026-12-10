@@ -235,8 +235,6 @@ fun QualityControlScreen(
                         description = feedbackBody.trim(),
                         severity = feedbackSeverity
                     )
-                    feedbackTitle = ""
-                    feedbackBody = ""
                     logs = telemetry.getLogs()
                     scope.launch {
                         snackbar.showSnackbar("گزارش شما ثبت شد و هم‌اکنون به ربات بله ارسال می‌شود ✅")

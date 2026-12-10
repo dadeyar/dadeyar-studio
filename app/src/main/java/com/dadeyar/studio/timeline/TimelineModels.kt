@@ -41,6 +41,7 @@ data class TimelineClipBlock(
     val durationSec: Float,
     val trimStartSec: Float = 0f,
     val trimEndSec: Float = 0f,
+    val voiceStartOffsetSec: Float = 0f,
     val isReady: Boolean = true,
     val hasVoice: Boolean = false,
     val voiceBadge: String = "",
@@ -83,11 +84,12 @@ object TimelineLayoutEngine {
         project: MotionProject,
         brandOutro: BrandOutroConfig,
         existingAudioIds: Set<String> = emptySet(),
-        audioDurationsSec: Map<String, Float> = emptyMap()
+        audioDurationsSec: Map<String, Float> = emptyMap(),
+        postAudioPadSec: Float = 0.30f
     ): TimelineSnapshot {
         val effectiveOutro = project.resolveBrandOutro(brandOutro)
         val assembled = ProjectSceneAssembler.assembleRenderScenes(project, effectiveOutro)
-        val motionTl = MotionTimeline.build(assembled, audioDurationsSec)
+        val motionTl = MotionTimeline.build(assembled, audioDurationsSec, postAudioPadSec = postAudioPadSec)
         val mainSceneCount = project.scenes.size
 
         val blocks = motionTl.entries.mapIndexed { idx, entry ->
@@ -141,6 +143,7 @@ object TimelineLayoutEngine {
                 startSec = entry.startSec,
                 endSec = entry.endSec,
                 durationSec = blockDur,
+                voiceStartOffsetSec = sc.voiceStartOffsetSec,
                 isReady = true,
                 hasVoice = hasAudioFile,
                 voiceBadge = voiceLabel,
@@ -205,8 +208,9 @@ object TimelineLayoutEngine {
             val measured = clipDurationsSec[scene.id]
             val baseDur = effectiveClipDurationSec(scene, measured)
             val voiceDur = voiceDurationsSec[scene.id]?.takeIf { it > 0.25f } ?: 0f
-            val effDur = if (scene.audioChoice != SceneAudioChoice.FLOW_ORIGINAL && voiceDur > 0f) {
-                maxOf(baseDur, voiceDur + 0.25f)
+            val voiceSpan = if (voiceDur > 0f) voiceDur + scene.voiceStartOffsetSec.coerceAtLeast(0f) else 0f
+            val effDur = if (scene.audioChoice != SceneAudioChoice.FLOW_ORIGINAL && voiceSpan > 0f) {
+                maxOf(baseDur, voiceSpan + 0.25f)
             } else {
                 baseDur
             }
@@ -237,6 +241,7 @@ object TimelineLayoutEngine {
                 durationSec = effDur,
                 trimStartSec = scene.trimStartSec,
                 trimEndSec = scene.trimEndSec,
+                voiceStartOffsetSec = scene.voiceStartOffsetSec,
                 isReady = clipReady,
                 hasVoice = hasVoice,
                 voiceBadge = voiceLabel,
@@ -303,9 +308,9 @@ object TimelineLayoutEngine {
             blocks = blocks,
             totalDurationSec = cursor.coerceAtLeast(1.0f),
             transitionStyle = project.transitionStyle,
-            bgmLabelFa = project.bgmStyle.titleFa,
-            hasBgm = project.bgmStyle != BgmStyle.NONE,
-            bgmVolume = if (project.bgmStyle == BgmStyle.NONE) 0f else 0.20f,
+            bgmLabelFa = project.customBgmRecipe?.titleFa ?: project.bgmStyle.titleFa,
+            hasBgm = project.customBgmRecipe != null || project.bgmStyle != BgmStyle.NONE,
+            bgmVolume = if (project.bgmStyle == BgmStyle.NONE && project.customBgmRecipe == null) 0f else 0.20f,
             subtitlesEnabled = project.subtitlesEnabled
         )
     }

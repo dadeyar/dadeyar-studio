@@ -62,7 +62,7 @@ object VideoGenSourceSerializer : KSerializer<VideoGenSource> {
 @Serializable(with = VideoGenSourceSerializer::class)
 enum class VideoGenSource(val titleFa: String, val badgeFa: String) {
     OFFLINE_KEN_BURNS("آفلاین از عکس (حرکت سینمایی)", "آفلاین • فوری ⚡"),
-    OFFLINE_MOTION_TEMPLATE("آفلاین با قالب موشن‌گرافیک", "آفلاین • ۵۶ قالب ✨"),
+    OFFLINE_MOTION_TEMPLATE("آفلاین با قالب موشن‌گرافیک", "آفلاین • ۱۰۲ قالب ✨"),
     VIDEO_API("موتور Video API (Veo / Kling / Wan)", "حرفه‌ای • کلیددار 🎬")
 }
 
@@ -93,8 +93,8 @@ enum class AspectRatio(val labelFa: String, val width: Int, val height: Int, val
 
 @Serializable
 enum class ProjectType(val titleFa: String, val subtitleFa: String) {
-    COMMERCIAL_AD("ویدئوی تبلیغاتی محصول", "تایم‌لاین یکپارچه تبلیغات + ۲۰ قالب آماده + صداگذاری فارسی"),
-    MOTION_GRAPHICS("موشن‌گرافیک هوشمند", "۵۶ قالب انیمیشن + زیرنویس + رندر مستقیم ۶۰ فریم")
+    COMMERCIAL_AD("ویدئوی تبلیغاتی محصول", "تایم‌لاین یکپارچه تبلیغات + ۳۲ قالب آماده + صداگذاری فارسی"),
+    MOTION_GRAPHICS("موشن‌گرافیک هوشمند", "۱۰۲ قالب انیمیشن + زیرنویس + رندر مستقیم ۶۰ فریم")
 }
 
 @Serializable
@@ -148,9 +148,13 @@ enum class GeminiVoice(val apiName: String, val titleFa: String, val gender: Voi
     DESPINA("Despina", "دسپینا (گرم و نرم تبلیغاتی)", VoiceGender.FEMALE),
     AOEDE("Aoede", "آئوده (پرانرژی و شفاف)", VoiceGender.FEMALE),
     KORE("Kore", "کوره (ملایم و صمیمی)", VoiceGender.FEMALE),
+    ZEPHYR("Zephyr", "زفیر (روشن و مدرن)", VoiceGender.FEMALE),
+    LEDA("Leda", "لدا (جوان و لطیف)", VoiceGender.FEMALE),
     PUCK("Puck", "پاک (جوان و پویا)", VoiceGender.MALE),
     CHARON("Charon", "کارون (بم و مستند)", VoiceGender.MALE),
-    ORION("Orion", "اوریون (رسمی و مقتدر)", VoiceGender.MALE)
+    ORUS("Orus", "اوروس (جدی و خبری)", VoiceGender.MALE),
+    ORION("Orion", "اوریون (رسمی و مقتدر)", VoiceGender.MALE),
+    FENRIR("Fenrir", "فنریر (پرانرژی و محکم)", VoiceGender.MALE)
 }
 
 @Serializable
@@ -350,6 +354,7 @@ data class SceneItem(
     val productPerspectiveDeg: Float = 0f,
     val trimStartSec: Float = 0f,
     val trimEndSec: Float = 0f,
+    val voiceStartOffsetSec: Float = 0.0f,
     val voiceSpeed: Float = 1.0f,
     val voiceEffect: VoiceEffectPreset = VoiceEffectPreset.NATURAL
 )
@@ -451,11 +456,13 @@ data class AppSettings(
     val geminiTtsBaseUrl: String = "",
     val geminiTtsApiKey: String = "",
     val geminiTtsApiKeys: List<String> = emptyList(),
-    val geminiTtsModelName: String = "gemini-2.5-flash-preview-tts",
-    val geminiTtsUseGatewayRelay: Boolean = false,
-    val geminiTtsFallbackToEdge: Boolean = true,
+    val geminiTtsModelName: String = "gemini-3.8-flash-tts",
+    val geminiTtsUseGatewayRelay: Boolean = true,
+    val geminiTtsFallbackToEdge: Boolean = false,
     val defaultGeminiVoice: GeminiVoice = GeminiVoice.DESPINA,
     val defaultGeminiMood: VoiceMood = VoiceMood.LUXURY,
+    val audioSceneLeadOffsetSec: Float = 0.0f,
+    val scenePostAudioPadSec: Float = 0.30f,
     // Commercial Voice Cloning & Speech-to-Speech (ElevenLabs - Future / API Key)
     val elevenLabsApiKey: String = "",
     val elevenLabsBaseUrl: String = "https://api.elevenlabs.io/v1",
