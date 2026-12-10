@@ -119,7 +119,7 @@ object BaleAndEmailReporter {
         val timeText = entry.tehranTimeLabel.ifBlank { formatTehranTimestamp(entry.timestampEpochMs) }
 
         return buildString {
-            appendLine("${entry.category.badgeEmoji} گزارش کنترل کیفیت — استودیو داده‌یار")
+            appendLine("${entry.category.badgeEmoji} گزارش کنترل کیفیت — استدیو داده یار")
             appendLine("━━━━━━━━━━━━━━━━━━")
             appendLine("📌 دسته: ${entry.category.labelFa}")
             appendLine("⚠️ شدت: ${entry.severity.labelFa}")
@@ -145,7 +145,7 @@ object BaleAndEmailReporter {
     ): String {
         val grouped = entries.groupBy { it.category }
         return buildString {
-            appendLine("گزارش تجمیعی کنترل کیفیت — اپلیکیشن استودیو داده‌یار")
+            appendLine("گزارش تجمیعی کنترل کیفیت — اپلیکیشن استدیو داده یار")
             appendLine("====================================================")
             appendLine("بازه گزارش: $windowLabel")
             appendLine("زمان تولید ایمیل: ${formatTehranTimestamp(System.currentTimeMillis())}")

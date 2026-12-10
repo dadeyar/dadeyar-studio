@@ -27,7 +27,7 @@ class QualityEmailDigestWorker(
             val pending = telemetry.getLogs().filterNot { it.includedInEmailDigest }
             if (pending.isNotEmpty()) {
                 val windowLabel = "نوبت جمع‌بندی ${BaleAndEmailReporter.formatTehranTimestamp(System.currentTimeMillis())}"
-                val subject = "گزارش تجمیعی کنترل کیفیت استودیو داده‌یار (${pending.size} مورد)"
+                val subject = "گزارش تجمیعی کنترل کیفیت استدیو داده یار (${pending.size} مورد)"
                 val body = BaleAndEmailReporter.formatDailyEmailDigest(
                     entries = pending,
                     deviceId = deviceId,

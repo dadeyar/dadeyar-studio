@@ -115,7 +115,7 @@ fun ActivationScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.splash_brand_logo),
-                        contentDescription = "داده‌یار استادیو",
+                        contentDescription = "استدیو داده یار",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(84.dp)
@@ -123,7 +123,7 @@ fun ActivationScreen(
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("فعال‌سازی داده‌یار استادیو", style = MaterialTheme.typography.titleLarge)
+                        Text("فعال‌سازی استدیو داده یار", style = MaterialTheme.typography.titleLarge)
                     }
                     Text(
                         text = statusBanner,
@@ -176,7 +176,7 @@ fun ActivationScreen(
                                 OutlinedButton(onClick = {
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, "شناسه دستگاه داده‌یار استادیو:\n$deviceId")
+                                        putExtra(Intent.EXTRA_TEXT, "شناسه دستگاه استدیو داده یار:\n$deviceId")
                                     }
                                     context.startActivity(Intent.createChooser(shareIntent, "ارسال شناسه دستگاه"))
                                 }) {

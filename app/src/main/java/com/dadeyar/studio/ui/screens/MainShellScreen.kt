@@ -206,7 +206,7 @@ fun MainShellScreen(
                             ) {
                                 Image(
                                     painter = painterResource(id = R.drawable.splash_brand_logo),
-                                    contentDescription = "داده‌یار استادیو",
+                                    contentDescription = "استدیو داده یار",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .size(44.dp)

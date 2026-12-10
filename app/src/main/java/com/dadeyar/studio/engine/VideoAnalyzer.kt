@@ -2,6 +2,7 @@ package com.dadeyar.studio.engine
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Base64
@@ -44,9 +45,9 @@ object VideoAnalyzer {
                 val frac = (i + 0.5f) / count.toFloat()
                 val timeUs = (durMs * frac * 1000f).toLong().coerceAtLeast(0L)
                 val bmp = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue
-                val scaled = scaleBitmapMaxWidth(bmp, 480)
+                val scaled = scaleBitmapMaxWidth(bmp, 720)
                 val baos = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, 78, baos)
+                scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos)
                 frames.add(Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP))
 
                 if (thumbnailOutFile != null && savedThumbPath.isBlank() && i == count / 2) {
@@ -201,6 +202,33 @@ object VideoAnalyzer {
             }
             outWav
         }
+    }
+
+    suspend fun encodeImageFileForVision(file: File, maxWidth: Int = 720): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(file.exists() && file.length() > 64) { "فایل تصویر یافت نشد." }
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+            val sampleSize = computeSampleSize(opts.outWidth, opts.outHeight, maxWidth)
+            val decOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val bmp = BitmapFactory.decodeFile(file.absolutePath, decOpts)
+                ?: error("فایل تصویر قابل خواندن نیست.")
+            val scaled = scaleBitmapMaxWidth(bmp, maxWidth)
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+            if (scaled !== bmp) scaled.recycle()
+            bmp.recycle()
+            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        }
+    }
+
+    private fun computeSampleSize(srcW: Int, srcH: Int, targetW: Int): Int {
+        var sample = 1
+        val maxSide = maxOf(srcW, srcH)
+        while (maxSide / (sample * 2) >= targetW) {
+            sample *= 2
+        }
+        return sample
     }
 
     private fun scaleBitmapMaxWidth(src: Bitmap, maxW: Int): Bitmap {

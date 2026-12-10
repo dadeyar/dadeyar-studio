@@ -605,9 +605,9 @@ object SampleMotionProjects {
                     template = SceneTemplate.HERO_LOGO,
                     headline = "Dadeyar AI Studio",
                     subheadline = "استودیوی هوشمند تولید محتوا",
-                    narrationText = "این دقیقاً کاریه که داده‌یار استادیو انجام می‌ده؛ ابزار کامل ساخت ویدئوی تبلیغاتی و موشن‌گرافیک روی تبلت.",
+                    narrationText = "این دقیقاً کاریه که استدیو داده یار انجام می‌ده؛ ابزار کامل ساخت ویدئوی تبلیغاتی و موشن‌گرافیک روی تبلت.",
                     captions = listOf(
-                        "این دقیقاً کاریه که داده‌یار استادیو انجام می‌ده!",
+                        "این دقیقاً کاریه که استدیو داده یار انجام می‌ده!",
                         "ساخت ویدئو و موشن‌گرافیک حرفه‌ای روی تبلت."
                     ),
                     cards = listOf(
@@ -646,7 +646,7 @@ object SampleMotionProjects {
             theme = ColorTheme.WARM_EDITORIAL_CREAM,
             transitionStyle = SceneTransitionStyle.LIGHT_LEAK,
             bgmStyle = MotionBgmStyle.CALM_EDU,
-            headerLabel = "داده‌یار استادیو",
+            headerLabel = "استدیو داده یار",
             voiceSource = MotionVoiceSource.EDGE_TTS_IRANIAN,
             scenes = listOf(
                 MotionSceneItem(

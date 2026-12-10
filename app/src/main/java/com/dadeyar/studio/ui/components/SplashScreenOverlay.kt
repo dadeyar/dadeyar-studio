@@ -89,7 +89,7 @@ fun SplashScreenOverlay(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.splash_brand_logo),
-                        contentDescription = "داده‌یار استادیو",
+                        contentDescription = "استدیو داده یار",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -97,7 +97,7 @@ fun SplashScreenOverlay(
 
                 Spacer(Modifier.height(26.dp))
                 Text(
-                    text = "داده‌یار استادیو",
+                    text = "استدیو داده یار",
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White
                 )

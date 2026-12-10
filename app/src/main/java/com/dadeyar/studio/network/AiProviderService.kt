@@ -161,6 +161,12 @@ class AiProviderService {
         val hasAudio = mediaParts.any { it.first.startsWith("audio/", ignoreCase = true) }
         val hasImage = mediaParts.any { it.first.startsWith("image/", ignoreCase = true) }
         val hasVideo = mediaParts.any { it.first.startsWith("video/", ignoreCase = true) }
+        if (hasVideo) {
+            return@withContext Result.failure(
+                IllegalArgumentException("ارسال مستقیم فایل ویدئوی باینری پشتیبانی نمی‌شود (استودیو فریم‌های کلیدی را به‌صورت خودکار به‌عنوان تصویر تحلیل می‌کند).")
+            )
+        }
+        validateMultimodalParts(mediaParts).onFailure { return@withContext Result.failure(it) }
 
         val sttCandidate = settings.aiSttModelName.trim()
         val visionCandidate = settings.aiVisionModelName.trim()
@@ -186,11 +192,6 @@ class AiProviderService {
                 )
             }
             AiProviderType.OPENAI_COMPATIBLE -> {
-                if (hasVideo) {
-                    return@withContext Result.failure(
-                        IllegalArgumentException("ارسال مستقیم فایل ویدئوی خام در حالت OpenAI-Compatible پشتیبانی نمی‌شود (استودیو فریم‌های کلیدی را به‌صورت خودکار به‌عنوان تصویر تحلیل می‌کند).")
-                    )
-                }
                 val supported = mediaParts.all {
                     it.first.startsWith("image/", ignoreCase = true) ||
                         it.first.startsWith("audio/", ignoreCase = true)
@@ -290,7 +291,8 @@ class AiProviderService {
         customBaseUrl: String,
         payload: String,
         fallbackPayloadWithoutEffort: String? = null,
-        retryAfter429: Boolean = true
+        retryAfter429: Boolean = true,
+        retryTransient: Boolean = true
     ): Result<String> {
         val url = buildGeminiEndpoint(model, apiKey, customBaseUrl)
         val req = Request.Builder()
@@ -311,7 +313,19 @@ class AiProviderService {
                         customBaseUrl = customBaseUrl,
                         payload = payload,
                         fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
-                        retryAfter429 = false
+                        retryAfter429 = false,
+                        retryTransient = retryTransient
+                    )
+                } else if (resp.code in listOf(502, 503, 504, 524) && retryTransient) {
+                    Thread.sleep(1500L)
+                    callGeminiRest(
+                        apiKey = apiKey,
+                        model = model,
+                        customBaseUrl = customBaseUrl,
+                        payload = payload,
+                        fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
+                        retryAfter429 = retryAfter429,
+                        retryTransient = false
                     )
                 } else if (resp.code == 400 && fallbackPayloadWithoutEffort != null) {
                     callGeminiRest(
@@ -320,7 +334,8 @@ class AiProviderService {
                         customBaseUrl = customBaseUrl,
                         payload = fallbackPayloadWithoutEffort,
                         fallbackPayloadWithoutEffort = null,
-                        retryAfter429 = retryAfter429
+                        retryAfter429 = retryAfter429,
+                        retryTransient = retryTransient
                     )
                 } else {
                     val friendly = friendlyHttpError(resp.code, bodyStr)
@@ -356,7 +371,8 @@ class AiProviderService {
         customBaseUrl: String,
         payload: String,
         fallbackPayloadWithoutEffort: String? = null,
-        retryAfter429: Boolean = true
+        retryAfter429: Boolean = true,
+        retryTransient: Boolean = true
     ): Result<String> {
         val url = buildOpenAiEndpoint(customBaseUrl)
         val req = Request.Builder()
@@ -377,7 +393,19 @@ class AiProviderService {
                         customBaseUrl = customBaseUrl,
                         payload = payload,
                         fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
-                        retryAfter429 = false
+                        retryAfter429 = false,
+                        retryTransient = retryTransient
+                    )
+                } else if (resp.code in listOf(502, 503, 504, 524) && retryTransient) {
+                    Thread.sleep(1500L)
+                    callOpenAiCompatible(
+                        apiKey = apiKey,
+                        model = model,
+                        customBaseUrl = customBaseUrl,
+                        payload = payload,
+                        fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
+                        retryAfter429 = retryAfter429,
+                        retryTransient = false
                     )
                 } else if (resp.code == 400 && fallbackPayloadWithoutEffort != null) {
                     callOpenAiCompatible(
@@ -386,7 +414,8 @@ class AiProviderService {
                         customBaseUrl = customBaseUrl,
                         payload = fallbackPayloadWithoutEffort,
                         fallbackPayloadWithoutEffort = null,
-                        retryAfter429 = retryAfter429
+                        retryAfter429 = retryAfter429,
+                        retryTransient = retryTransient
                     )
                 } else {
                     val friendly = friendlyHttpError(resp.code, bodyStr)
@@ -417,6 +446,53 @@ class AiProviderService {
     }
 
     companion object {
+        const val MAX_MULTIMODAL_IMAGES = 10
+        const val MAX_SINGLE_IMAGE_BYTES = 10_000_000L
+        const val MAX_TOTAL_IMAGE_BYTES = 25_000_000L
+        const val MAX_AUDIO_DECODED_BYTES = 25_000_000L
+        private val SUPPORTED_IMAGE_MIMES = setOf("image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif")
+
+        fun estimateDecodedBase64Bytes(base64Data: String): Long {
+            val len = base64Data.length
+            if (len == 0) return 0L
+            return (len.toLong() * 3L) / 4L
+        }
+
+        fun validateMultimodalParts(mediaParts: List<Pair<String, String>>): Result<Unit> {
+            val images = mediaParts.filter { it.first.startsWith("image/", ignoreCase = true) }
+            if (images.size > MAX_MULTIMODAL_IMAGES) {
+                return Result.failure(
+                    IllegalArgumentException("حداکثر $MAX_MULTIMODAL_IMAGES تصویر هم‌زمان در هر درخواست قابل ارسال است.")
+                )
+            }
+            var totalImageBytes = 0L
+            for ((mime, b64) in images) {
+                val cleanMime = mime.lowercase().substringBefore(';').trim()
+                if (cleanMime !in SUPPORTED_IMAGE_MIMES) {
+                    return Result.failure(
+                        IllegalArgumentException("فرمت تصویر $cleanMime پشتیبانی نمی‌شود (مجاز: JPEG, PNG, WEBP, GIF).")
+                    )
+                }
+                val bytes = estimateDecodedBase64Bytes(b64)
+                if (bytes > MAX_SINGLE_IMAGE_BYTES) {
+                    return Result.failure(IllegalArgumentException("حجم یکی از تصاویر بیش از سقف ۱۰ مگابایت است."))
+                }
+                totalImageBytes += bytes
+            }
+            if (totalImageBytes > MAX_TOTAL_IMAGE_BYTES) {
+                return Result.failure(IllegalArgumentException("مجموع حجم تصاویر بیش از سقف ۲۵ مگابایت است."))
+            }
+            for ((mime, b64) in mediaParts.filter { it.first.startsWith("audio/", ignoreCase = true) }) {
+                val bytes = estimateDecodedBase64Bytes(b64)
+                if (bytes > MAX_AUDIO_DECODED_BYTES) {
+                    return Result.failure(
+                        IllegalArgumentException("حجم صوت ($mime) بیش از سقف ۲۵ مگابایت است؛ لطفاً از STT تکه‌ای استفاده کنید.")
+                    )
+                }
+            }
+            return Result.success(Unit)
+        }
+
         fun isBinaryUnsupportedError(message: String?): Boolean {
             val m = message.orEmpty()
             return m.contains("422") ||

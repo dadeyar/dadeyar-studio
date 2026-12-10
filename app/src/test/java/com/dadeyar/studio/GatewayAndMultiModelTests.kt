@@ -314,4 +314,36 @@ class GatewayAndMultiModelTests {
         assertTrue(payload.contains("eleven_multilingual_v2"))
         assertTrue(payload.contains("1.05"))
     }
+
+    @Test
+    fun multimodalPayloadValidationMatchesGatewayLimits() {
+        // 4 JPEG frames pass cleanly
+        val okFrames = List(4) { "image/jpeg" to "AAAA" }
+        assertTrue(AiProviderService.validateMultimodalParts(okFrames).isSuccess)
+
+        // 10 PNG/WEBP/GIF frames allowed; 11 exceeds max 10
+        val tenFrames = List(10) { "image/webp" to "AAAA" }
+        assertTrue(AiProviderService.validateMultimodalParts(tenFrames).isSuccess)
+        val elevenFrames = List(11) { "image/png" to "AAAA" }
+        assertTrue(AiProviderService.validateMultimodalParts(elevenFrames).isFailure)
+
+        // Unsupported image MIME rejected
+        assertTrue(AiProviderService.validateMultimodalParts(listOf("image/tiff" to "AAAA")).isFailure)
+
+        // Single image > 10MB decoded rejected (~13.5M base64 chars -> >10MB)
+        val hugeB64 = "A".repeat(14_000_000)
+        assertTrue(AiProviderService.validateMultimodalParts(listOf("image/jpeg" to hugeB64)).isFailure)
+
+        // Total decoded image limit > 25MB across multiple 9MB images rejected
+        val nineMbB64 = "A".repeat(12_000_000) // ~9MB decoded each
+        assertTrue(
+            AiProviderService.validateMultimodalParts(
+                listOf("image/jpeg" to nineMbB64, "image/jpeg" to nineMbB64, "image/jpeg" to nineMbB64)
+            ).isFailure
+        )
+
+        // Audio <= 25MB allowed in gateway fallback
+        assertTrue(AiProviderService.validateMultimodalParts(listOf("audio/wav" to nineMbB64)).isSuccess)
+        assertEquals(12_000_000L, com.dadeyar.studio.network.StudioAiWorkflows.MAX_MULTIMODAL_AUDIO_BYTES)
+    }
 }

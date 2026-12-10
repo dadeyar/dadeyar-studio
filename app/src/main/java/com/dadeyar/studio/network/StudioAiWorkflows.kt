@@ -73,9 +73,9 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         }
         val apiSttErr = chunkedRes.exceptionOrNull()
 
-        // Priority 2 (Fallback): Multimodal LLM audio for compact files <= 6MB
+        // Priority 2 (Fallback): Multimodal LLM audio for compact files <= 12MB (gateway accepts up to 25MB audio)
         var mmErrMsg: String? = null
-        if (wavFile16k.length() <= 6_000_000L) {
+        if (wavFile16k.length() <= MAX_MULTIMODAL_AUDIO_BYTES) {
             val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
             val prompt = if (addPersianDiacritics) {
                 """
@@ -155,8 +155,8 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
             if (segRes.isSuccess) return segRes
         }
 
-        // Priority 2 (Fallback): Multimodal direct audio understanding for <= 6MB compact clips
-        if (wavFile16k.length() <= 6_000_000L) {
+        // Priority 2 (Fallback): Multimodal direct audio understanding for <= 12MB clips
+        if (wavFile16k.length() <= MAX_MULTIMODAL_AUDIO_BYTES) {
             val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
             val prompt = """
                 Listen carefully to this audio track and break all spoken dialogue into natural timed segments.
@@ -335,6 +335,7 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
 
     companion object {
         const val STT_CHUNK_SEC = 45f
+        const val MAX_MULTIMODAL_AUDIO_BYTES = 12_000_000L
         private const val MAX_SINGLE_STT_BYTES = 1_600_000L
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 

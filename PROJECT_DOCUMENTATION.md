@@ -1,4 +1,4 @@
-# مستندات فنی جامع پروژه «داده‌یار استادیو» (`Dadeyar Studio`)
+# مستندات فنی جامع پروژه «استدیو داده یار» (`Dadeyar Studio`)
 
 > **هدف این فایل:** مرجع زنده، شماره‌گذاری‌شده و ماژولار برای ایجنت‌های برنامه‌نویسی و نگهداری سیستم. برای صرفه‌جویی در توکن، از فهرست شماره `[0]` بخش مرتبط را پیدا کرده و فقط همان محدوده را بخوانید.
 
@@ -10,9 +10,9 @@
 |---|---|---|
 | `[1]` | معماری کلان، دستگاه هدف (`Xiaomi Pad 7`) و پشته فنی | فعال (فاز ۱) |
 | `[2]` | سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator` | تکمیل‌شده (فاز ۱) |
-| `[3]` | هسته `Dadeyar Studio`، مدل‌های داده، تنظیمات API و موتورهای صوتی (`Edge-TTS` / `Gemini Audio` / `ElevenLabs`) | به‌روزرسانی‌شده (`v2.0.0`) |
-| `[4]` | استودیوهای مستقل (STT گیت‌وی ۴۵ثانیه‌ای، خزانه صدا و ElevenLabs، Auto-Dub، کاراکتر، محیط ML Kit، محصول) | به‌روزرسانی‌شده (`v2.0.0`) |
-| `[5]` | استودیوی یکپارچه «استودیو» (تبلیغات + موشن‌گرافیک، ۶ سبک Ken Burns، قالب‌های ۵۶گانه ۱۰مگابیت و Media3) | به‌روزرسانی‌شده (`v2.0.0`) |
+| `[3]` | هسته «استدیو داده یار» (`Dadeyar Studio`)، مدل‌های داده، تنظیمات API و موتورهای صوتی/چندرسانه‌ای | به‌روزرسانی‌شده (`v2.0.1`) |
+| `[4]` | استودیوهای مستقل (STT گیت‌وی، خزانه صدا و ElevenLabs، Auto-Dub، کاراکتر/محیط با بینایی AI، محصول) | به‌روزرسانی‌شده (`v2.0.1`) |
+| `[5]` | استودیوی یکپارچه «استودیو» (تبلیغات + موشن‌گرافیک، ۶ سبک Ken Burns، کنترل کیفیت ۷۲۰p و Media3) | به‌روزرسانی‌شده (`v2.0.1`) |
 | `[6]` | استودیوی موشن‌گرافیک (۵۶ قالب + ۱۲ تم متنوع + ترنزیشن + تقویم شمسی + اینستاگرام) | تکمیل‌شده (فاز ۴) |
 | `[7]` | قوانین طلایی Google Flow و محدودیت‌های شناخته‌شده | فعال |
 | `[8]` | راهنمای بیلد، اجرای تست‌ها و بروزرسانی `graphify` | فعال |
@@ -50,7 +50,7 @@
 - **قالب کد یک‌بارمصرف:** `PN-XXXX-XXXX` (`P` = کد پلن `1..4`، `N` = شمارنده چرخشی `1..9` برای یکتاسازی هر کد، `XXXXXXXX` = ۸ رقم استخراج‌شده از `HMAC-SHA256(MASTER_SECRET, "$deviceId|$P|$N|$window")` با dynamic truncation استاندارد RFC 4226).
 - **تضمین یک‌بارمصرف و تک‌دستگاه بودن:**
   - `deviceId` (۸ کاراکتر `XXXX-XXXX`) در ورودی HMAC قفل شده است؛ بنابراین کد فقط روی همان دستگاه معتبر است.
-  - در سمت `Dadeyar Studio` کلاس `LicenseManager` هش `SHA-256` هر کد مصرف‌شده را در `used_code_hashes` ذخیره می‌کند تا کد دوباره قابل استفاده نباشد، وضعیت فعال‌سازی را با `signLicenseState` امضا می‌کند، و آخرین زمان مشاهده‌شده (`last_seen_epoch_sec`) را برای جلوگیری از دستکاری ساعت دستگاه بررسی می‌کند.
+  - در سمت استدیو داده یار (`Dadeyar Studio`) کلاس `LicenseManager` هش `SHA-256` هر کد مصرف‌شده را در `used_code_hashes` ذخیره می‌کند تا کد دوباره قابل استفاده نباشد، وضعیت فعال‌سازی را با `signLicenseState` امضا می‌کند، و آخرین زمان مشاهده‌شده (`last_seen_epoch_sec`) را برای جلوگیری از دستکاری ساعت دستگاه بررسی می‌کند.
 
 ### [2.2] ساختار ماژول‌های `Dadeyar Authenticator`
 - `security/LicenseCrypto.kt`: تولید و اعتبارسنجی کد یک‌بارمصرف متصل به دستگاه و امضای وضعیت.
@@ -61,14 +61,14 @@
 
 ---
 
-## [3] هسته `Dadeyar Studio`، مدل‌های داده، تنظیمات API و موتورهای صوتی
+## [3] هسته «استدیو داده یار» (`Dadeyar Studio`)، مدل‌های داده، تنظیمات API و موتورهای صوتی/چندرسانه‌ای
 
 ### [3.1] ماژول‌های پیاده‌سازی‌شده در فاز ۱
 - `security/LicenseCrypto.kt` و `security/LicenseManager.kt`: مدیریت قفل لایسنس، بررسی انقضا، قفل ضدتکرار و ضدبازگردانی ساعت.
 - `data/StudioModels.kt`: مدل‌های آماده برای هر ۴ فاز و سریالایزرهای مهاجرت امن نسخه‌های قبلی (`AiTtsModeSerializer`، `VideoGenSourceSerializer`، `KenBurnsStyleSerializer`، `VoiceSourceSerializer`، `AppSettings` با کانال‌های مجزای `edge-tts` / `Gemini Audio` / `ElevenLabs`).
 - `data/StudioStorage.kt`: ذخیره‌سازی JSON روی حافظه داخلی اپ (`filesDir/dadeyar_studio/`).
 - `engine/PersianSpeechNormalizer.kt`: نرمال‌سازی حروف عربی به فارسی، حذف کلمات غیر‌ایرانی (دری/تاجیکی) و حذف سکون رباتیک پیش از ارسال به موتورهای گفتار، با قانون `یِک + اسمِ + صفت`.
-- `network/AiProviderService.kt`: کلاینت منعطف هوش مصنوعی با پشتیبانی از **Google Gemini REST** (مدل پیش‌فرض `gemini-4-hydrogen` + تغییر آزاد مدل و Base URL) و **OpenAI-Compatible REST**، دارای متدهای `testConnection`, `generateText`, `generateMultimodal` و پاک‌سازی خطاهای HTML دروازه (`504/520/522/524`).
+- `network/AiProviderService.kt`: کلاینت منعطف هوش مصنوعی با پشتیبانی از **Google Gemini REST** (مدل پیش‌فرض `gemini-4-hydrogen` + تغییر آزاد مدل و Base URL) و **OpenAI-Compatible REST**، دارای متدهای `testConnection`، `generateText`، `generateMultimodal`، اعتبارسنجی چندرسانه‌ای هم‌تراز با گیت‌وی (`validateMultimodalParts` + `estimateDecodedBase64Bytes`: حداکثر ۱۰ تصویر، ۱۰ مگابایت برای هر تصویر و مجموع ۲۵ مگابایت؛ صوت تا ۲۵ مگابایت رمزگشایی‌شده؛ منع ارسال `video/*` پیش از تفکیک پروتکل)، تلاش مجدد تک‌مرحله‌ای (`retryTransient`) در خطاهای `502/503/504/524` و پاک‌سازی خطاهای HTML دروازه (`504/520/522/524`).
 - `network/EdgeTtsService.kt`: موتور ۱ گفتار فارسی سریع و رایگان روی `/v1/audio/speech` گیت‌وی (`fa-IR-DilaraNeural` و `fa-IR-FaridNeural`) با تلاش مجدد خودکار در خطاهای موقت (`429/502/503/504/524`).
 - `network/GeminiAudioTtsService.kt`: موتور ۲ گفتار حرفه‌ای با مدل‌های بومی صوتی جمنای (`responseModalities: ["AUDIO"]` مثل `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts`, `gemini-3.8-flash-tts`) و تنظیمات مستقل Endpoint/Key.
 - `network/GeminiTtsService.kt`: هماهنگ‌کننده جداسازی موتور ۱ (`EDGE_TTS`) و موتور ۲ (`GEMINI_AUDIO`) به همراه فالبک خودکار به `EdgeTtsService` هنگام خطای `Gemini Audio`.
@@ -90,13 +90,13 @@
 
 ### [4.2] ماژول‌های ارتقایافته (`engine/`, `network/`, `ui/screens/tools/`)
 - `engine/VoiceRecorder.kt`: ضبط مستقیم میکروفون (`44.1kHz mono PCM WAV` با نمایش سطح صدا) و پخش پیش‌نمایش صوت (`PreviewAudioPlayer`).
-- `engine/VideoAnalyzer.kt`: استخراج ۴ فریم کلیدی از ویدئو با تامبنیل JPEG، اندازه‌گیری مدت ویدئو، برش نمونه صدای گوینده (`trimWavFile`) برای Auto-Dub و تبدیل به WAV کم‌حجم `16kHz` برای آپلود سریع به AI.
+- `engine/VideoAnalyzer.kt`: استخراج فریم‌های کلیدی `720px` JPEG (کیفیت `82`) از ویدئو (`extractKeyframesForAnalysis`)، کدگذاری عکس برای بینایی (`encodeImageFileForVision` با `computeSampleSize`)، اندازه‌گیری مدت ویدئو، برش نمونه صدای گوینده (`trimWavFile`) برای Auto-Dub و تبدیل به WAV کم‌حجم `16kHz` برای آپلود سریع به AI.
 - `engine/ProductImageEnhancer.kt`: ارتقای آفلاین تصویر محصول (نور، کنتراست، گرما، اشباع و وینیت)، ذخیره در گالری (`Pictures/DadeyarStudio`) و تولید پرامپت استودیویی چندزاویه‌ای Google Flow (`buildFlowProductStudioPrompt`).
 - `engine/ImageUpscaleAndReframeEngine.kt` و `ui/screens/tools/ImageUpscaleStudioScreen.kt`: موتور و استودیوی مستقل + پنجره یکپارچه (`ImageUpscaleReframeDialog`) برای افزایش وضوح (`2×` و `4×` تا `4K` با شارپنس تطبیقی مبتنی بر روشنایی برای جلوگیری از نویز سایه‌ها)، اصلاح چرخش EXIF و تطبیق بدون کشیدگی به ابعاد استاندارد `9:16`، `16:9`، `1:1` و `4:5`.
 - `engine/SubjectCompositor.kt`: جداسازی آفلاین سوژه انسانی با **Google ML Kit Selfie Segmentation** + مات پس‌زمینه متصل به لبه (`SubjectMatteMath` Flood-Fill برای حفظ بخش‌های سفید داخل محصول + پرزگیری `3×3` لبه + سایه محیطی زیر سوژه) و چرخش پرسپکتیو (`android.graphics.Camera`).
 - `engine/DubTrackAssembler.kt` و `engine/VideoAudioMuxer.kt`: زمان‌بندی بدون تداخل قطعات دوبله، میکس `Auto-Ducking` (کاهش صدای محیط اصلی هنگام گفتار)، انکود سخت‌افزاری AAC و ترکیب بدون انکود مجدد ویدئو (`MediaExtractor` + `MediaMuxer`) با ذخیره در گالری (`Movies/DadeyarStudio`).
-- `network/StudioAiWorkflows.kt`: اعراب‌گذاری فارسی تهرانی با `PersianSpeechNormalizer.IRANIAN_PERSIAN_DIACRITIC_SYSTEM_RULE`، اولویت ۱ **تبدیل صدا به متن روی `/v1/audio/transcriptions` گیت‌وی با تکه‌تکه‌کردن خودکار ۴۵ ثانیه‌ای WAV** (پشتیبانی فایل‌های بالای ۲۰ مگابایت بدون تایم‌اوت) و اولویت ۲ فالبک چندوجهی LLM (`<= 6MB`).
-- `ui/screens/tools/`: صفحات `SpeechToTextScreen.kt`، `VoiceCloneScreen.kt` (خزانه صدا + ElevenLabs + گوینده ایرانی)، `AutoDubScreen.kt`، `CharacterStudioScreen.kt`، `EnvironmentStudioScreen.kt` و `ProductStudioScreen.kt`.
+- `network/StudioAiWorkflows.kt`: اعراب‌گذاری فارسی تهرانی با `PersianSpeechNormalizer.IRANIAN_PERSIAN_DIACRITIC_SYSTEM_RULE`، اولویت ۱ **تبدیل صدا به متن روی `/v1/audio/transcriptions` گیت‌وی با تکه‌تکه‌کردن خودکار ۴۵ ثانیه‌ای WAV** (پشتیبانی فایل‌های بالای ۲۰ مگابایت بدون تایم‌اوت) و اولویت ۲ فالبک چندوجهی LLM (`MAX_MULTIMODAL_AUDIO_BYTES = 12_000_000L`).
+- `ui/screens/tools/`: صفحات `SpeechToTextScreen.kt`، `VoiceCloneScreen.kt` (خزانه صدا + ElevenLabs + گوینده ایرانی)، `AutoDubScreen.kt`، `CharacterStudioScreen.kt` (با تحلیل خودکار عکس‌ها توسط بینایی AI)، `EnvironmentStudioScreen.kt` (با تحلیل عکس محیط توسط بینایی AI) و `ProductStudioScreen.kt`.
 
 ---
 
@@ -158,6 +158,17 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v2.0.1 — هم‌ترازی کامل چندرسانه‌ای (تصویر/صوت) با کامیت 3d00494 گیت‌وی + تغییر نام فارسی برنامه به «استدیو داده یار» (2026-12-10):**
+  - **هم‌ترازی بینایی چندفریمی و صوت چندوجهی در گیت‌وی ([`AiProviderService.kt`](app/src/main/java/com/dadeyar/studio/network/AiProviderService.kt), [`VideoAnalyzer.kt`](app/src/main/java/com/dadeyar/studio/engine/VideoAnalyzer.kt), [`StudioAiWorkflows.kt`](app/src/main/java/com/dadeyar/studio/network/StudioAiWorkflows.kt)):**
+    - اعمال نگهبان مشترک `!hasVideo` پیش از شاخه‌بندی پروتکل در `generateMultimodal` برای هر دو حالت Gemini REST و OpenAI-Compatible، افزودن `validateMultimodalParts` و `estimateDecodedBase64Bytes` مطابق سقف گیت‌وی (حداکثر ۱۰ تصویر، هر تصویر ۱۰ مگابایت، مجموع تصاویر ۲۵ مگابایت در فرمت‌های `jpeg/jpg/png/webp/gif` و صوت تا ۲۵ مگابایت رمزگشایی‌شده) و تلاش مجدد ۱باره `retryTransient` (`1500ms`) در خطاهای موقت `502/503/504/524`.
+    - ارتقای `extractKeyframesForAnalysis` به رزولوشن `720px` (کیفیت JPEG `82`)، افزودن `encodeImageFileForVision(file, maxWidth = 720)` + `computeSampleSize`، و افزایش سقف صوت مستقیم در اولویت ۲ `StudioAiWorkflows` از `6MB` به `12MB` (`MAX_MULTIMODAL_AUDIO_BYTES = 12_000_000L`).
+  - **تحلیل خودکار عکس با بینایی AI در استودیوها ([`CharacterStudioScreen.kt`](app/src/main/java/com/dadeyar/studio/ui/screens/tools/CharacterStudioScreen.kt), [`EnvironmentStudioScreen.kt`](app/src/main/java/com/dadeyar/studio/ui/screens/tools/EnvironmentStudioScreen.kt)):**
+    - افزودن دکمه‌های «تحلیل خودکار عکس‌ها با بینایی AI ✨» در تب ۱ استودیوی کاراکتر و «تحلیل عکس محیط با بینایی AI ✨» در تب ۰ استودیوی محیط با رمزگذاری `VideoAnalyzer.encodeImageFileForVision` و اتصال به `extractCharacterFromKeyframes` و `extractEnvironmentFromKeyframes`.
+  - **تغییر نام فارسی رسمی برنامه به «استدیو داده یار»:**
+    - یکدست‌سازی نام برنامه در ۱۲ فایل (`strings.xml`، `SplashScreenOverlay.kt`، `ActivationScreen.kt`، `HomeScreen.kt`، `MainShellScreen.kt`، `AboutStudioScreen.kt`، `StudioHelpSystem.kt`، `MotionModels.kt`، `BaleAndEmailReporter.kt`، `QualityEmailDigestWorker.kt`، `StudioQualityMonitor.kt` و `VoiceOverReliabilityTests.kt`) با حفظ نام شرکت/برند «راهکار های داده یار».
+  - **تست واحد، بیلد و تایید زنده بینایی روی `Xiaomi Pad 7` (`cc651220`):**
+    - ارتقای نسخه به `versionCode = 16` / `versionName = "2.0.1"` در [build.gradle.kts](app/build.gradle.kts)، افزودن تست `multimodalPayloadValidationMatchesGatewayLimits` در [GatewayAndMultiModelTests.kt](app/src/test/java/com/dadeyar/studio/GatewayAndMultiModelTests.kt)، پاس کامل **۶۹/۶۹ تست واحد** در ۱۱ سوئیت (`0` خطا / `0` ردشده)، و خروجی نهایی `DadeyarStudio.apk` (`110,896,047` بایت).
+    - تایید زنده نام جدید («خوش آمدید به استدیو داده یار» و صفحه درباره ما) و **اجرای موفق تست زنده کنترل کیفیت چندفریمی (`کنترل کیفیت AI`) روی `api.dadeyarsolutions.ir`** با ارسال ۳ فریم `720px` از ویدئوی موشن‌گرافیک و دریافت تحلیل واقعی دقیق فارسی («در هر سه فریم هیچ مجری (presenter) و محصول واقعی یا برچسب «۱۱۱۱» وجود ندارد... آیکون گوشی موبایل و متن‌های «شات ۱» و «ویژه و باکیفیت»...»)، بدون خطای `422` (`quality_logs` ثابت روی `57`) و **صفر کرش** در `logcat`.
 - **v2.0.0 — بازآرایی معماری پایدار، حذف کامل HuggingFace/Colab/VoiceStudio، جداسازی موتورهای گفتار فارسی تهرانی، کلون تجاری ElevenLabs، ارتقای موتورهای آفلاین و STT تکه‌ای گیت‌وی (2026-12-10):**
   - **پاکسازی کامل سرویس‌های ناپایدار و مهاجرت امن داده‌های ذخیره‌شده:** حذف ۷ فایل ویدئویی/صوتی ناپایدار شامل `HuggingFaceSpaceResolver.kt`، `OmniVoiceSpaceService.kt`، `SeedVcService.kt`، `VoiceStudioService.kt`، `ColabNotebookHelper.kt` و فایل‌های نوت‌بوک `Dadeyar_Free_GPU_Video_Server.ipynb` به‌همراه پاکسازی رله HF از [GatewayRelayConfig.kt](app/src/main/java/com/dadeyar/studio/network/GatewayRelayConfig.kt) و [ApiChannelResolver.kt](app/src/main/java/com/dadeyar/studio/network/ApiChannelResolver.kt)؛ افزودن سریالایزرهای مهاجرت در [StudioModels.kt](app/src/main/java/com/dadeyar/studio/data/StudioModels.kt) و [MotionModels.kt](app/src/main/java/com/dadeyar/studio/motion/model/MotionModels.kt) تا تنظیمات، پروژه‌ها و صدای ذخیره‌شدهٔ مخزن («روشا») در تبلت بدون افت داده مهاجرت یابند.
   - **جداسازی موتور ۱ و ۲ و حذف کامل لهجهٔ افغانی با اعراب‌گذاری سبک تهرانی:** ایجاد [`PersianSpeechNormalizer.kt`](app/src/main/java/com/dadeyar/studio/engine/PersianSpeechNormalizer.kt)، [`EdgeTtsService.kt`](app/src/main/java/com/dadeyar/studio/network/EdgeTtsService.kt) (موتور ۱ سریع و رایگان ایرانی `fa-IR-DilaraNeural` / `fa-IR-FaridNeural` با تلاش مجدد خطاهای `429/502/503/504/524`) و [`GeminiAudioTtsService.kt`](app/src/main/java/com/dadeyar/studio/network/GeminiAudioTtsService.kt) (موتور ۲ بومی جمنای با `responseModalities: ["AUDIO"]`، Endpoint/Key مجزا و فالبک خودکار به `edge-tts`) به‌همراه هماهنگی در [`GeminiTtsService.kt`](app/src/main/java/com/dadeyar/studio/network/GeminiTtsService.kt) و تقویت پرامپت‌های تهرانی در [`CommercialScenarioEngine.kt`](app/src/main/java/com/dadeyar/studio/network/CommercialScenarioEngine.kt) و [`MotionAiGenerator.kt`](app/src/main/java/com/dadeyar/studio/motion/network/MotionAiGenerator.kt) + پاک‌سازی خطاهای HTML `504` در [`AiProviderService.kt`](app/src/main/java/com/dadeyar/studio/network/AiProviderService.kt).

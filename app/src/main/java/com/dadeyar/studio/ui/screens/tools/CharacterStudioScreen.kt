@@ -546,6 +546,51 @@ fun CharacterStudioScreen(
                     )
 
                     if (refPhotoPath.isNotBlank()) {
+                        var refAiSummaryFa by remember(refPhotoPath) { mutableStateOf("") }
+                        OutlinedButton(
+                            enabled = !isBusy,
+                            onClick = {
+                                scope.launch {
+                                    isBusy = true
+                                    val encoded = listOf(refPhotoPath, refThreeQuarterPath, refBodyPath)
+                                        .filter { it.isNotBlank() }
+                                        .mapNotNull { VideoAnalyzer.encodeImageFileForVision(File(it)).getOrNull() }
+                                    if (encoded.isEmpty()) {
+                                        isBusy = false
+                                        snackbar.showSnackbar("تصویری برای تحلیل یافت نشد.")
+                                        return@launch
+                                    }
+                                    val res = workflows.extractCharacterFromKeyframes(
+                                        settings = settings,
+                                        keyframesBase64 = encoded,
+                                        userHintFa = refCharName,
+                                        thumbnailPath = refPhotoPath
+                                    )
+                                    isBusy = false
+                                    res.onSuccess { extracted ->
+                                        if (refCharName.isBlank()) refCharName = extracted.name
+                                        gender = extracted.gender
+                                        refAiSummaryFa = extracted.appearanceSummaryFa
+                                        refPromptEn = extracted.flowPromptEn
+                                        snackbar.showSnackbar("چهره و پوشش کاراکتر با بینایی AI تحلیل شد ✅")
+                                    }.onFailure { err ->
+                                        snackbar.showSnackbar(err.localizedMessage ?: "خطا در تحلیل تصویر با AI")
+                                    }
+                                }
+                            }
+                        ) {
+                            if (isBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("تحلیل خودکار عکس‌ها با بینایی AI ✨")
+                        }
+                        if (refAiSummaryFa.isNotBlank()) {
+                            Text(
+                                "تحلیل AI: $refAiSummaryFa",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF6EE7B7)
+                            )
+                        }
                         OutlinedTextField(
                             value = refPromptEn,
                             onValueChange = { refPromptEn = it },
@@ -556,7 +601,7 @@ fun CharacterStudioScreen(
                             val preset = CharacterPreset(
                                 name = refCharName.ifBlank { "کاراکتر تصویری" },
                                 gender = gender,
-                                appearanceSummaryFa = "پکیج تصویری چندزاویه • $outfitFa",
+                                appearanceSummaryFa = refAiSummaryFa.ifBlank { "پکیج تصویری چندزاویه • $outfitFa" },
                                 flowPromptEn = refPromptEn,
                                 lockedVisualDnaEn = refPromptEn,
                                 defaultOutfitFa = outfitFa,

@@ -164,7 +164,7 @@ class VoiceOverReliabilityTests {
 
     @Test
     fun edgeAndGeminiAudioDefaultModelsAndVoicesAreSeparatedCleanly() {
-        val femaleFa = GeminiTtsService.buildOpenAiSpeechCandidates("", "سلام به استودیو داده‌یار خوش آمدید", GeminiVoice.DESPINA)
+        val femaleFa = GeminiTtsService.buildOpenAiSpeechCandidates("", "سلام به استدیو داده یار خوش آمدید", GeminiVoice.DESPINA)
         assertEquals("edge-tts" to "fa-IR-DilaraNeural", femaleFa.first())
         assertTrue(femaleFa.contains("tts-1" to "nova"))
 

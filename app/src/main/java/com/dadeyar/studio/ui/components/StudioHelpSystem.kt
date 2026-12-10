@@ -274,7 +274,7 @@ fun QuickStartHelpDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = Color(0xFFFBBF24))
-                Text("راهنمای شروع سریع استودیو داده‌یار", style = MaterialTheme.typography.titleMedium)
+                Text("راهنمای شروع سریع استدیو داده یار", style = MaterialTheme.typography.titleMedium)
             }
         },
         text = {

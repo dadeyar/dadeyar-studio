@@ -81,6 +81,7 @@ fun EnvironmentStudioScreen(
     // Tab 0: Business Environment Upload
     var bizName by remember { mutableStateOf("") }
     var bizDesc by remember { mutableStateOf("") }
+    var bizPromptEn by remember { mutableStateOf("") }
     var bizMediaPath by remember { mutableStateOf("") }
     var bizIsVideo by remember { mutableStateOf(false) }
     var generatingEnvImg by remember { mutableStateOf(false) }
@@ -215,11 +216,49 @@ fun EnvironmentStudioScreen(
                             Spacer(Modifier.width(6.dp))
                             Text(if (bizMediaPath.isBlank()) "انتخاب عکس یا ویدئوی محیط" else "فایل محیط بارگذاری شد ✅")
                         }
+                        if (bizMediaPath.isNotBlank() && !bizIsVideo) {
+                            OutlinedButton(
+                                enabled = !isBusy,
+                                onClick = {
+                                    scope.launch {
+                                        isBusy = true
+                                        val b64 = VideoAnalyzer.encodeImageFileForVision(File(bizMediaPath)).getOrNull()
+                                        if (b64 == null) {
+                                            isBusy = false
+                                            snackbar.showSnackbar("امکان خواندن عکس محیط وجود ندارد.")
+                                            return@launch
+                                        }
+                                        val res = workflows.extractEnvironmentFromKeyframes(
+                                            settings = settings,
+                                            keyframesBase64 = listOf(b64),
+                                            userHintFa = bizName,
+                                            thumbnailPath = bizMediaPath
+                                        )
+                                        isBusy = false
+                                        res.onSuccess { env ->
+                                            if (bizName.isBlank()) bizName = env.name
+                                            bizDesc = env.descriptionFa
+                                            bizPromptEn = env.flowPromptEn
+                                            snackbar.showSnackbar("نورپردازی و دکور محیط با بینایی AI تحلیل شد ✅")
+                                        }.onFailure { err ->
+                                            snackbar.showSnackbar(err.localizedMessage ?: "خطا در تحلیل عکس محیط")
+                                        }
+                                    }
+                                }
+                            ) {
+                                if (isBusy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                else Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("تحلیل عکس محیط با بینایی AI ✨")
+                            }
+                        }
                     }
                     Button(
                         enabled = bizMediaPath.isNotBlank(),
                         onClick = {
-                            val prompt = "Real client business environment (${bizName.ifBlank { "store interior" }}): $bizDesc. Match natural lighting, shadows, and perspective cleanly."
+                            val prompt = bizPromptEn.ifBlank {
+                                "Real client business environment (${bizName.ifBlank { "store interior" }}): $bizDesc. Match natural lighting, shadows, and perspective cleanly."
+                            }
                             val preset = EnvironmentPreset(
                                 name = bizName.ifBlank { "محیط فروشگاه مشتری" },
                                 descriptionFa = bizDesc.ifBlank { "پس‌زمینه واقعی کسب‌وکار" },
@@ -229,6 +268,7 @@ fun EnvironmentStudioScreen(
                                 sourceTag = "کسب‌وکار"
                             )
                             onEnvironmentsChanged(storage.upsertEnvironment(preset))
+                            bizPromptEn = ""
                             scope.launch { snackbar.showSnackbar("محیط به کتابخانه اضافه شد ✅") }
                         }
                     ) {

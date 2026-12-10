@@ -138,7 +138,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("خوش آمدید به داده‌یار استادیو", style = MaterialTheme.typography.headlineMedium)
+                    Text("خوش آمدید به استدیو داده یار", style = MaterialTheme.typography.headlineMedium)
                     Text(
                         "نسخه ${com.dadeyar.studio.BuildConfig.VERSION_NAME} • استودیوی جامع تبلیغات و موشن‌گرافیک (راهکار های داده یار)",
                         style = MaterialTheme.typography.bodyMedium,

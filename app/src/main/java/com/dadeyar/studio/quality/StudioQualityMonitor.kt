@@ -163,7 +163,7 @@ object StudioQualityMonitor {
             )
         }
 
-        val subject = "گزارش کنترل کیفیت استودیو داده‌یار (${targetLogs.size} مورد)"
+        val subject = "گزارش کنترل کیفیت استدیو داده یار (${targetLogs.size} مورد)"
         val body = BaleAndEmailReporter.formatDailyEmailDigest(
             entries = targetLogs,
             deviceId = deviceIdCached,

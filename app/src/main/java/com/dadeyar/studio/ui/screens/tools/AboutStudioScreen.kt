@@ -62,7 +62,7 @@ import com.dadeyar.studio.R
 import kotlinx.coroutines.launch
 
 object StudioAboutInfo {
-    const val APP_NAME_FA = "استودیو داده‌یار (Dadeyar Studio)"
+    const val APP_NAME_FA = "استدیو داده یار (Dadeyar Studio)"
     const val BRAND_NAME_FA = "راهکار های داده یار"
     const val COMPANY_NAME_FA = "راهکار های نوین داده یار"
     const val AUTHOR_NAME_FA = "احسان الوندی"
@@ -335,7 +335,7 @@ fun AboutStudioScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(Icons.Rounded.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("امکانات کلیدی استودیو داده‌یار", style = MaterialTheme.typography.titleMedium)
+                        Text("امکانات کلیدی استدیو داده یار", style = MaterialTheme.typography.titleMedium)
                     }
                     Text(
                         "• تایم‌لاین حرفه‌ای و آسان برای چیدمان، برش، تقسیم و ترنزیشن سکانس‌ها در موشن و تبلیغات\n" +
