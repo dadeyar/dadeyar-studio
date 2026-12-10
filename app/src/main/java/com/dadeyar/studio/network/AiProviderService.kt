@@ -480,6 +480,9 @@ class AiProviderService {
             if (base.endsWith("/models", ignoreCase = true)) {
                 base = base.dropLast("/models".length).trimEnd('/')
             }
+            if (base.endsWith("/v1", ignoreCase = true) && !base.contains("googleapis.com", ignoreCase = true)) {
+                base = "${base.dropLast(3)}/v1beta"
+            }
             return if (GEMINI_VERSION_TAIL_REGEX.matches(base)) base else "$base/v1beta"
         }
 

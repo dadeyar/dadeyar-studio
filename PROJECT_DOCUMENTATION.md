@@ -10,7 +10,7 @@
 |---|---|---|
 | `[1]` | معماری کلان، دستگاه هدف (`Xiaomi Pad 7`) و پشته فنی | فعال (فاز ۱) |
 | `[2]` | سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator` | تکمیل‌شده (فاز ۱) |
-| `[3]` | هسته «استدیو داده یار» (`Dadeyar Studio`)، مدل‌های داده، مدیریت صف/هم‌زمانی و تفکیک موتورهای صوتی (`Edge-TTS` / `Gemini Audio`) | به‌روزرسانی‌شده (`v2.0.3`) |
+| `[3]` | هسته «استدیو داده یار» (`Dadeyar Studio`)، مدل‌های داده، مدیریت صف/هم‌زمانی و رله/تفکیک موتورهای صوتی (`Edge-TTS` / `Gemini Audio`) | به‌روزرسانی‌شده (`v2.0.4`) |
 | `[4]` | استودیوهای مستقل (STT گیت‌وی، خزانه صدا و ElevenLabs، Auto-Dub همگام با زمان تصویر، کاراکتر/محیط با بینایی AI، محصول) | به‌روزرسانی‌شده (`v2.0.3`) |
 | `[5]` | استودیوی یکپارچه «استودیو» (تبلیغات + موشن‌گرافیک، ۶ سبک Ken Burns، کنترل کیفیت ۷۲۰p و تفکیک صدای گوینده) | به‌روزرسانی‌شده (`v2.0.3`) |
 | `[6]` | استودیوی موشن‌گرافیک (۵۶ قالب + ۱۲ تم متنوع + ترنزیشن + تقویم شمسی + اینستاگرام) | تکمیل‌شده (فاز ۴) |
@@ -71,7 +71,7 @@
 - `network/GatewayRateLimitSupport.kt`: لایه مشترک کنترل هم‌زمانی (`Semaphore(permits = 3)`) و تلاش مجدد صبورانه منطبق با صف ۲۰ثانیه‌ای و هدرهای `Retry-After` / `X-RateLimit-Reason` کامیت `3a44b8e` گیت‌وی (آزادسازی مجوز پیش از `delay` لغوپذیر، پشتیبانی مجزای `rpm_limit` و `concurrency_limit` و خطاهای موقت `502/503/504/524`).
 - `network/AiProviderService.kt`: کلاینت منعطف هوش مصنوعی با پشتیبانی از **Google Gemini REST** (`gemini-4-hydrogen`) و **OpenAI-Compatible REST**، اجرای یکپارچه چت/چندرسانه‌ای (`executeJsonChatRequest`) و رونویس صوت (`transcribeAudioFile`) روی `GatewayRateLimitSupport`، اعتبارسنجی سقف تصاویر/صوت (`validateMultimodalParts`) و پاک‌سازی خطاهای HTML/JSON گیت‌وی (`friendlyHttpError` به‌همراه راهنمای `retry_after`).
 - `network/EdgeTtsService.kt`: موتور ۱ گفتار فارسی سریع و رایگان روی `/v1/audio/speech` گیت‌وی (`fa-IR-DilaraNeural` و `fa-IR-FaridNeural`) با `readTimeout = 120s` و تلاش مجدد صبورانه از طریق `GatewayRateLimitSupport`.
-- `network/GeminiAudioTtsService.kt`: موتور ۲ گفتار حرفه‌ای با مدل‌های بومی صوتی جمنای (`responseModalities: ["AUDIO"]` مثل `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts`, `gemini-3.8-flash-tts`) و تنظیمات مستقل Endpoint/Key.
+- `network/GeminiAudioTtsService.kt` و `network/ApiChannelResolver.kt` + `network/GatewayRelayConfig.kt`: موتور ۲ گفتار حرفه‌ای با مدل‌های بومی صوتی جمنای (`responseModalities: ["AUDIO"]` برای `gemini-2.5-flash-preview-tts` و `gemini-2.5-pro-preview-tts`)، نرمال‌سازی خودکار `/v1` غیرگوگلی به `/v1beta`، پشتیبانی رله بدون فیلترشکن **`/v1/relay/gemini/...`** و تفکیک امن هدرهای احراز هویت (`Authorization: Bearer` برای کلید داده‌یار و `X-Upstream-Goog-Api-Key` برای کلید شخصی `AIza...` بدون تداخل `x-goog-api-key`).
 - `network/GeminiTtsService.kt`: هماهنگ‌کننده جداسازی موتور ۱ (`EDGE_TTS`) و موتور ۲ (`GEMINI_AUDIO`) به همراه فالبک خودکار به `EdgeTtsService` هنگام خطای `Gemini Audio`.
 - `network/ElevenLabsService.kt`: کلاینت کلون تجاری آینده‌نگر (`voices`, `voices/add`, `text-to-speech`, `speech-to-speech`) با پشتیبانی مستقیم یا از طریق رله گیت‌وی (`/v1/relay/elevenlabs/...`).
 - `engine/OfflineAndroidTtsEngine.kt`: فالبک اضطراری صفرمگابایتی روی دستگاه به همراه تشخیص نصب‌نبودن بسته فارسی (`MissingPersianOfflineVoiceException`)، بررسی آماده بودن (`probePersianAvailability`) و دکمه باز کردن مستقیم تنظیمات TTS اندروید (`openAndroidTtsSettings`).
@@ -159,6 +159,17 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v2.0.4 — هم‌ترازی کامل کلاینت اندروید با روتر Gemini Audio و رله امن `/v1/relay/gemini/...` در `dadeyar-api` (کامیت `d2c66cc`) (2026-12-10):**
+  - **رفع باگ برخورد هدرهای دوگانه و هم‌ترازی مسیریابی (`ApiChannelResolver.kt`, `AiProviderService.kt`, `GatewayRelayConfig.kt`):**
+    - نرمال‌سازی مسیرهای `/v1` غیرگوگلی به `/v1beta` در `normalizeGeminiApiBase` در [`AiProviderService.kt`](app/src/main/java/com/dadeyar/studio/network/AiProviderService.kt) با حفظ `/v1` رسمی گوگل.
+    - پیاده‌سازی `resolveGeminiAudioRequest` و `ResolvedGeminiAudioRequest` در [`ApiChannelResolver.kt`](app/src/main/java/com/dadeyar/studio/network/ApiChannelResolver.kt): هنگام استفاده از گیت‌وی داده‌یار بدون کلید شخصی دیگر هدر `x-goog-api-key` در کنار `Authorization: Bearer` فرستاده نمی‌شود (رفع ریشه‌ای خطای `HTTP 400 API key not valid` کشف‌شده در تست تبلت)؛ با وارد کردن کلید شخصی `AIza...` یا روشن کردن کلید رله، درخواست خودکار از مسیر `/v1/relay/gemini/v1beta/models/...` با تفکیک `Authorization: Bearer <DADEYAR_KEY>` + `X-Upstream-Goog-Api-Key: <AIza...>` عبور می‌کند؛ و در اتصال مستقیم گوگل فقط هدر `x-goog-api-key` ارسال می‌شود.
+    - افزودن `geminiRestUrl` و تشخیص `"relays.gemini_rest"` در `parseCapabilitiesSummary` در [`GatewayRelayConfig.kt`](app/src/main/java/com/dadeyar/studio/network/GatewayRelayConfig.kt).
+  - **حذف مدل منسوخ و بروزرسانی تنظیمات موتور ۲ (`StudioModels.kt`, `GeminiAudioTtsService.kt`, `SettingsScreen.kt`):**
+    - حذف `gemini-3.8-flash-tts` از `DEFAULT_AUDIO_MODELS` و نادیده‌گرفتن ایمن آن در `buildModelCandidates` برای تنظیمات مهاجرت‌شده در [`GeminiAudioTtsService.kt`](app/src/main/java/com/dadeyar/studio/network/GeminiAudioTtsService.kt) + نمایش راهنمای دقیق در خطای `503` نبود کلید Google AI Studio در استخر گیت‌وی.
+    - افزودن فیلد `geminiTtsUseGatewayRelay: Boolean = false` در [`StudioModels.kt`](app/src/main/java/com/dadeyar/studio/data/StudioModels.kt) و سوییچ اختصاصی رله جمنای در بخش موتور ۲ [`SettingsScreen.kt`](app/src/main/java/com/dadeyar/studio/ui/screens/SettingsScreen.kt).
+  - **تست واحد، بیلد و تایید زنده روی سرور و `Xiaomi Pad 7` (`cc651220`):**
+    - ارتقای نسخه به `versionCode = 19` / `versionName = "2.0.4"` در [build.gradle.kts](app/build.gradle.kts)، افزودن تست جامع `geminiAudioRelayNormalizationAndSplitAuthHeaders` در [GatewayAndMultiModelTests.kt](app/src/test/java/com/dadeyar/studio/GatewayAndMultiModelTests.kt) و بروزرسانی [Phase2EnginesTests.kt](app/src/test/java/com/dadeyar/studio/Phase2EnginesTests.kt) و [MultiChannelAndVideoGenTests.kt](app/src/test/java/com/dadeyar/studio/MultiChannelAndVideoGenTests.kt)، پاس کامل **۷۲/۷۲ تست واحد** در ۱۱ سوئیت (`0` خطا / `0` ردشده)، و خروجی `DadeyarStudio.apk` (`111,408,475` بایت).
+    - تایید زنده روی `api.dadeyarsolutions.ir` و `Xiaomi Pad 7`: نمایش موفق `رله Gemini REST: فعال` در تست `/v1/relay/capabilities`، عملکرد سریع موتور ۱ (`edge-tts • دلارا ✅ 5.1s`)، دریافت دقیق وضعیت `503` (به‌جای خطای `400 API_KEY_INVALID` قبلی) همراه با راهنمای ثبت کلید شخصی `AIza...` یا افزودن اکانت `gemini` در پنل ادمین در تست موتور ۲، **`quality_logs` ثابت روی `58`** و **صفر کرش** در `logcat`.
 - **v2.0.3 — تفکیک کامل `Edge-TTS` و `Gemini Audio` در کل برنامه + همگام‌سازی زمانی و بهینه‌سازی لحن/تلفظ فارسی دوبله (`Auto-Dub`) (2026-12-10):**
   - **تفکیک واقعی و سراسری موتور مایکروسافت `Edge-TTS` از گوگل `Gemini Audio`:**
     - افزودن `EdgePersianVoice` (`دلارا` و `فرید` با `fa-IR-DilaraNeural` / `fa-IR-FaridNeural`) و `speedMultiplierOverride` در [`StudioModels.kt`](app/src/main/java/com/dadeyar/studio/data/StudioModels.kt) + فیلدهای `edgeVoice` و `narratorMood` در [`MotionModels.kt`](app/src/main/java/com/dadeyar/studio/motion/model/MotionModels.kt).

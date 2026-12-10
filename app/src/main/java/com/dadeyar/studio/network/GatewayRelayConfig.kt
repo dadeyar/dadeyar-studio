@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -50,6 +52,15 @@ data class GatewayRelayConfig(
             "$gatewayRoot/v1/relay/elevenlabs/$cleanPath"
         } else {
             "${directRoot.trim().trimEnd('/')}/$cleanPath"
+        }
+    }
+
+    fun geminiRestUrl(model: String): String {
+        val cleanModel = model.trim().removePrefix("models/").ifBlank { "gemini-2.5-flash-preview-tts" }
+        return if (isActive) {
+            "$gatewayRoot/v1/relay/gemini/v1beta/models/$cleanModel:generateContent"
+        } else {
+            "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
         }
     }
 
@@ -128,6 +139,8 @@ data class GatewayRelayConfig(
         fun parseCapabilitiesSummary(body: String, gatewayRoot: String): String {
             val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
             val limits = obj?.get("limits") as? JsonObject
+            val relays = obj?.get("relays") as? JsonObject
+            val hasGeminiRelay = (relays?.get("gemini_rest") as? JsonPrimitive)?.contentOrNull?.isNotBlank() == true
             val maxMb = limits?.get("max_upload_bytes")?.jsonPrimitive?.longOrNull
                 ?.let { (it / (1024L * 1024L)).toString() }
                 ?: obj?.get("max_upload_mb")?.jsonPrimitive?.content
@@ -139,6 +152,7 @@ data class GatewayRelayConfig(
 
             return buildString {
                 append("رله امن گیت‌وی فعال است ✅ ($gatewayRoot)")
+                if (hasGeminiRelay) append(" • رله Gemini REST: فعال")
                 if (!maxMb.isNullOrBlank()) append(" • سقف آپلود: ${maxMb}MB")
                 if (!ttl.isNullOrBlank()) append(" • نگهداری فایل: ${ttl}h")
             }

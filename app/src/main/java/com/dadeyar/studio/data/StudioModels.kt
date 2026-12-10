@@ -441,6 +441,7 @@ data class AppSettings(
     val geminiTtsBaseUrl: String = "",
     val geminiTtsApiKey: String = "",
     val geminiTtsModelName: String = "gemini-2.5-flash-preview-tts",
+    val geminiTtsUseGatewayRelay: Boolean = false,
     val geminiTtsFallbackToEdge: Boolean = true,
     val defaultGeminiVoice: GeminiVoice = GeminiVoice.DESPINA,
     val defaultGeminiMood: VoiceMood = VoiceMood.LUXURY,

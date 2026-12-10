@@ -9,6 +9,13 @@ data class ResolvedApiChannel(
     val isSeparate: Boolean
 )
 
+data class ResolvedGeminiAudioRequest(
+    val url: String,
+    val headers: Map<String, String>,
+    val usesGatewayRelay: Boolean,
+    val usesPersonalUpstreamKey: Boolean
+)
+
 /**
  * Implements independent API channel resolution with clean smart inheritance:
  * 1) Video Generation (`/v1/videos/generations`)
@@ -110,6 +117,84 @@ object ApiChannelResolver {
             apiKey = key,
             model = explicitModel,
             isSeparate = explicitBase.isNotBlank() || explicitKey.isNotBlank()
+        )
+    }
+
+    /**
+     * Resolves the exact URL + auth header split for native Gemini Audio TTS (`d2c66cc`):
+     * - Personal Google AI Studio key (`AIza...`) routed via Dadeyar `/v1/relay/gemini/v1beta/...`
+     *   sends `Authorization: Bearer <DADEYAR_KEY>` + `X-Upstream-Goog-Api-Key: <AIza...>`.
+     * - Standard Dadeyar Gateway passthrough (`.../v1beta/models/...`) sends `Authorization` + `x-goog-api-key`.
+     * - Direct `generativelanguage.googleapis.com` sends ONLY `x-goog-api-key` (never OAuth `Bearer AIza...`).
+     */
+    fun resolveGeminiAudioRequest(settings: AppSettings, model: String): ResolvedGeminiAudioRequest {
+        val channel = resolveGeminiAudioChannel(settings)
+        val cleanModel = model.trim().removePrefix("models/").ifBlank { "gemini-2.5-flash-preview-tts" }
+        val explicitBase = settings.geminiTtsBaseUrl.trim()
+        val explicitKey = settings.geminiTtsApiKey.trim()
+        val rawRelayCfg = GatewayRelayConfig.fromSettings(settings)
+        val gatewayRoot = rawRelayCfg.gatewayRoot
+            .ifBlank { GatewayRelayConfig.extractGatewayRoot(explicitBase) }
+            .ifBlank { GatewayRelayConfig.extractGatewayRoot(DEFAULT_GATEWAY_ROOT) }
+        val gatewayKey = rawRelayCfg.apiKey.ifBlank { settings.aiApiKey.trim() }
+
+        val isPersonalGoogleKey = explicitKey.startsWith("AIza", ignoreCase = false)
+        val explicitPointsToGateway = explicitBase.isNotBlank() &&
+            !explicitBase.contains("googleapis.com", ignoreCase = true) &&
+            GatewayRelayConfig.extractGatewayRoot(explicitBase).equals(gatewayRoot, ignoreCase = true)
+
+        val useRelay = gatewayKey.isNotBlank() && gatewayRoot.isNotBlank() && (
+            settings.geminiTtsUseGatewayRelay ||
+                (isPersonalGoogleKey && (explicitBase.isBlank() || explicitPointsToGateway))
+            )
+
+        if (useRelay) {
+            val headers = linkedMapOf("Authorization" to "Bearer $gatewayKey")
+            val hasSeparateUpstreamKey = explicitKey.isNotBlank() && explicitKey != gatewayKey
+            if (hasSeparateUpstreamKey) {
+                headers["X-Upstream-Goog-Api-Key"] = explicitKey
+            }
+            return ResolvedGeminiAudioRequest(
+                url = "$gatewayRoot/v1/relay/gemini/v1beta/models/$cleanModel:generateContent",
+                headers = headers,
+                usesGatewayRelay = true,
+                usesPersonalUpstreamKey = hasSeparateUpstreamKey
+            )
+        }
+
+        val cleanKey = channel.apiKey.trim()
+        val baseForDirect = if (explicitBase.isBlank() && isPersonalGoogleKey && settings.aiCustomBaseUrl.isBlank()) {
+            ""
+        } else {
+            channel.baseUrl
+        }
+        val endpointUrl = if (explicitKey.isNotBlank() && explicitKey != gatewayKey && explicitPointsToGateway && gatewayKey.isNotBlank()) {
+            val base = AiProviderService.normalizeGeminiApiBase(baseForDirect)
+            "$base/models/$cleanModel:generateContent"
+        } else {
+            AiProviderService.buildGeminiEndpoint(cleanModel, cleanKey, baseForDirect)
+        }
+        val headers = linkedMapOf<String, String>()
+        val finalIsGoogleOfficial = endpointUrl.contains("googleapis.com", ignoreCase = true)
+        if (cleanKey.isNotBlank()) {
+            if (finalIsGoogleOfficial) {
+                // Google official REST expects API key via x-goog-api-key (never OAuth Authorization Bearer)
+                headers["x-goog-api-key"] = cleanKey
+            } else if (explicitKey.isNotBlank() && explicitKey != gatewayKey && explicitPointsToGateway && gatewayKey.isNotBlank()) {
+                headers["Authorization"] = "Bearer $gatewayKey"
+                headers["X-Upstream-Goog-Api-Key"] = explicitKey
+            } else {
+                // Do NOT send x-goog-api-key alongside Authorization: Bearer on Dadeyar Gateway,
+                // otherwise d2c66cc treats x-goog-api-key as an upstream Google AI Studio key -> 400 API_KEY_INVALID.
+                headers["Authorization"] = "Bearer $cleanKey"
+            }
+        }
+        return ResolvedGeminiAudioRequest(
+            url = endpointUrl,
+            headers = headers,
+            usesGatewayRelay = false,
+            usesPersonalUpstreamKey = explicitKey.isNotBlank() && explicitKey != gatewayKey &&
+                (finalIsGoogleOfficial || explicitPointsToGateway)
         )
     }
 

@@ -38,7 +38,13 @@ class Phase2EnginesTests {
 
         val audioModels = GeminiAudioTtsService.buildModelCandidates(settings.geminiTtsModelName)
         assertTrue(audioModels.contains("gemini-2.5-flash-preview-tts"))
-        assertTrue(audioModels.contains("gemini-3.8-flash-tts"))
+        assertTrue(audioModels.contains("gemini-2.5-pro-preview-tts"))
+        assertFalse(audioModels.contains("gemini-3.8-flash-tts"))
+        // Legacy saved gemini-3.8-flash-tts is cleanly skipped in favor of real preview TTS models
+        assertEquals(
+            listOf("gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"),
+            GeminiAudioTtsService.buildModelCandidates("gemini-3.8-flash-tts")
+        )
 
         // Normalize Arabic forms + strip robotic harakat & semicolons for fluid Edge-TTS prosody
         val rawText = "عَطْرِ لاكْچِري، يكي از بِهْتَرين\u200Cها در كشور است؛ حتماً امتحان کنید\u200C."

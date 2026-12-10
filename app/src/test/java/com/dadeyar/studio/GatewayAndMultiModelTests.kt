@@ -402,4 +402,102 @@ class GatewayAndMultiModelTests {
         assertTrue(friendly429.contains("تعداد درخواست هم‌زمان مجاز (5)"))
         assertTrue(friendly429.contains("5 ثانیه"))
     }
+
+    @Test
+    fun geminiAudioRelayNormalizationAndSplitAuthHeaders() {
+        // Non-Google gateway trailing /v1 normalizes to /v1beta; Google official /v1 stays intact
+        assertEquals(
+            "https://api.dadeyarsolutions.ir/v1beta",
+            AiProviderService.normalizeGeminiApiBase("https://api.dadeyarsolutions.ir/v1")
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1",
+            AiProviderService.normalizeGeminiApiBase("https://generativelanguage.googleapis.com/v1")
+        )
+
+        val relayCfg = GatewayRelayConfig.fromSettings(
+            AppSettings(
+                aiCustomBaseUrl = "https://api.dadeyarsolutions.ir/v1",
+                aiApiKey = "dd_gateway",
+                useGatewayRelay = true
+            )
+        )
+        assertEquals(
+            "https://api.dadeyarsolutions.ir/v1/relay/gemini/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+            relayCfg.geminiRestUrl("models/gemini-2.5-flash-preview-tts")
+        )
+
+        val capSummary = GatewayRelayConfig.parseCapabilitiesSummary(
+            """{"ok":true,"relays":{"gemini_rest":"/v1/relay/gemini/{gem_path}"},"limits":{"max_upload_bytes":52428800,"media_ttl_seconds":7200}}""",
+            "https://api.dadeyarsolutions.ir"
+        )
+        assertTrue(capSummary.contains("رله Gemini REST: فعال"))
+
+        // 1) Personal AIza... key with Dadeyar gateway auto-routes through /v1/relay/gemini with split headers
+        val personalOverRelay = com.dadeyar.studio.network.ApiChannelResolver.resolveGeminiAudioRequest(
+            AppSettings(
+                aiCustomBaseUrl = "https://api.dadeyarsolutions.ir/v1",
+                aiApiKey = "dd_gateway",
+                geminiTtsApiKey = "AIzaSyPersonalTest"
+            ),
+            "gemini-2.5-flash-preview-tts"
+        )
+        assertTrue(personalOverRelay.usesGatewayRelay)
+        assertTrue(personalOverRelay.usesPersonalUpstreamKey)
+        assertEquals(
+            "https://api.dadeyarsolutions.ir/v1/relay/gemini/v1beta/models/gemini-2.5-flash-preview-tts:generateContent",
+            personalOverRelay.url
+        )
+        assertEquals("Bearer dd_gateway", personalOverRelay.headers["Authorization"])
+        assertEquals("AIzaSyPersonalTest", personalOverRelay.headers["X-Upstream-Goog-Api-Key"])
+
+        // 2) Explicit relay toggle without personal key routes to /v1/relay/gemini for admin pool
+        val poolOverRelay = com.dadeyar.studio.network.ApiChannelResolver.resolveGeminiAudioRequest(
+            AppSettings(
+                aiCustomBaseUrl = "https://api.dadeyarsolutions.ir/v1",
+                aiApiKey = "dd_gateway",
+                geminiTtsUseGatewayRelay = true
+            ),
+            "gemini-2.5-pro-preview-tts"
+        )
+        assertTrue(poolOverRelay.usesGatewayRelay)
+        assertFalse(poolOverRelay.usesPersonalUpstreamKey)
+        assertEquals("Bearer dd_gateway", poolOverRelay.headers["Authorization"])
+        assertFalse(poolOverRelay.headers.containsKey("X-Upstream-Goog-Api-Key"))
+
+        // 3) Direct official Google REST never sends Authorization Bearer for AIza key
+        val directGoogle = com.dadeyar.studio.network.ApiChannelResolver.resolveGeminiAudioRequest(
+            AppSettings(
+                geminiTtsBaseUrl = "https://generativelanguage.googleapis.com/v1beta",
+                geminiTtsApiKey = "AIzaSyDirectTest",
+                geminiTtsUseGatewayRelay = false
+            ),
+            "gemini-2.5-flash-preview-tts"
+        )
+        assertFalse(directGoogle.usesGatewayRelay)
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=AIzaSyDirectTest",
+            directGoogle.url
+        )
+        assertEquals("AIzaSyDirectTest", directGoogle.headers["x-goog-api-key"])
+        assertFalse(directGoogle.headers.containsKey("Authorization"))
+
+        // 4) Default gateway passthrough normalizes /v1 -> /v1beta and must NOT send x-goog-api-key alongside Bearer
+        val gatewayDirect = com.dadeyar.studio.network.ApiChannelResolver.resolveGeminiAudioRequest(
+            AppSettings(
+                aiCustomBaseUrl = "https://api.dadeyarsolutions.ir/v1",
+                aiApiKey = "dd_gateway"
+            ),
+            "gemini-2.5-flash-preview-tts"
+        )
+        assertFalse(gatewayDirect.usesGatewayRelay)
+        assertFalse(gatewayDirect.usesPersonalUpstreamKey)
+        assertEquals(
+            "https://api.dadeyarsolutions.ir/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=dd_gateway",
+            gatewayDirect.url
+        )
+        assertEquals("Bearer dd_gateway", gatewayDirect.headers["Authorization"])
+        assertFalse(gatewayDirect.headers.containsKey("x-goog-api-key"))
+        assertFalse(gatewayDirect.headers.containsKey("X-Upstream-Goog-Api-Key"))
+    }
 }

@@ -24,8 +24,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Engine 2: Native Google Gemini Audio TTS (`responseModalities: ["AUDIO"]`), supporting
- * `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts`, `gemini-3.8-flash-tts`,
- * and custom Gemini Audio REST endpoints completely independent from Microsoft `edge-tts`.
+ * `gemini-2.5-flash-preview-tts`, `gemini-2.5-pro-preview-tts`, direct Google AI Studio keys
+ * (`X-Upstream-Goog-Api-Key` via `/v1/relay/gemini`), and custom Gemini REST endpoints
+ * completely independent from Microsoft `edge-tts`.
  */
 class GeminiAudioTtsService {
 
@@ -39,7 +40,7 @@ class GeminiAudioTtsService {
 
     suspend fun testConnection(settings: AppSettings): Result<String> = withContext(Dispatchers.IO) {
         val channel = ApiChannelResolver.resolveGeminiAudioChannel(settings)
-        if (channel.apiKey.isBlank()) {
+        if (!canUse(settings)) {
             return@withContext Result.failure(IllegalArgumentException("کلید API برای موتور ۲ (Gemini Audio) وارد نشده است."))
         }
         val tmpWav = File.createTempFile("gemini_tts_test_", ".wav")
@@ -53,7 +54,9 @@ class GeminiAudioTtsService {
                 ),
                 outWavFile = tmpWav
             )
-            res.map { dur -> "موتور ۲ (Gemini Audio • ${settings.defaultGeminiVoice.titleFa}) فعال است ✅ (${channel.model} • ${"%.1f".format(dur)}s)" }
+            val resolvedSample = ApiChannelResolver.resolveGeminiAudioRequest(settings, channel.model)
+            val modeTag = if (resolvedSample.usesGatewayRelay) " • رله گیت‌وی" else ""
+            res.map { dur -> "موتور ۲ (Gemini Audio • ${settings.defaultGeminiVoice.titleFa}$modeTag) فعال است ✅ (${channel.model} • ${"%.1f".format(dur)}s)" }
         } finally {
             tmpWav.delete()
         }
@@ -66,8 +69,7 @@ class GeminiAudioTtsService {
         outWavFile: File
     ): Result<Float> = withContext(Dispatchers.IO) {
         val channel = ApiChannelResolver.resolveGeminiAudioChannel(settings)
-        val cleanKey = channel.apiKey.trim()
-        if (cleanKey.isBlank()) {
+        if (!canUse(settings)) {
             return@withContext Result.failure(IllegalArgumentException("کلید API برای موتور Gemini Audio وارد نشده است."))
         }
         if (text.isBlank()) {
@@ -79,17 +81,17 @@ class GeminiAudioTtsService {
 
         var lastError = "خطا در تولید صدای Gemini Audio."
         for (model in modelCandidates) {
-            val url = AiProviderService.buildGeminiEndpoint(model, cleanKey, channel.baseUrl)
+            val resolved = ApiChannelResolver.resolveGeminiAudioRequest(settings, model)
+            if (resolved.headers.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("کلید API برای موتور Gemini Audio وارد نشده است."))
+            }
             try {
                 val snapshot = GatewayRateLimitSupport.executeWithRetry(
                     client = client,
                     buildRequest = {
-                        Request.Builder()
-                            .url(url)
-                            .header("x-goog-api-key", cleanKey)
-                            .header("Authorization", "Bearer $cleanKey")
-                            .post(payload.toRequestBody(jsonMediaType))
-                            .build()
+                        val builder = Request.Builder().url(resolved.url)
+                        resolved.headers.forEach { (k, v) -> builder.header(k, v) }
+                        builder.post(payload.toRequestBody(jsonMediaType)).build()
                     },
                     max429Retries = 3,
                     maxTransientRetries = 2
@@ -132,7 +134,12 @@ class GeminiAudioTtsService {
                     return@withContext Result.success(stats.durationSec.coerceAtLeast(1.0f))
                 } else {
                     val detail = AiProviderService.friendlyHttpError(snapshot.code, bodyStr)
-                    lastError = "خطای سرویس Gemini Audio (${snapshot.code}): $detail"
+                    val poolHint = if (snapshot.code == 503 && !resolved.usesPersonalUpstreamKey) {
+                        " (راهنما: در تنظیمات ← موتور ۲ کلید شخصی AIza... وارد کنید یا در پنل ادمین یک اکانت gemini بسازید)"
+                    } else {
+                        ""
+                    }
+                    lastError = "خطای سرویس Gemini Audio (${snapshot.code}): $detail$poolHint"
                     if (snapshot.code == 429) {
                         break
                     } else if (snapshot.code !in listOf(400, 404, 500, 502, 503, 504, 524)) {
@@ -158,18 +165,20 @@ class GeminiAudioTtsService {
 
         val DEFAULT_AUDIO_MODELS = listOf(
             "gemini-2.5-flash-preview-tts",
-            "gemini-2.5-pro-preview-tts",
-            "gemini-3.8-flash-tts"
+            "gemini-2.5-pro-preview-tts"
         )
 
         fun canUse(settings: AppSettings): Boolean =
-            ApiChannelResolver.resolveGeminiAudioChannel(settings).apiKey.isNotBlank()
+            ApiChannelResolver.resolveGeminiAudioRequest(settings, settings.geminiTtsModelName).headers.isNotEmpty() ||
+                ApiChannelResolver.resolveGeminiAudioChannel(settings).apiKey.isNotBlank()
 
         fun buildModelCandidates(preferredModel: String): List<String> {
             val clean = preferredModel.trim()
             return buildList {
-                if (clean.isNotBlank() && !clean.equals("edge-tts", ignoreCase = true) &&
-                    !clean.startsWith("tts-", ignoreCase = true)
+                if (clean.isNotBlank() &&
+                    !clean.equals("edge-tts", ignoreCase = true) &&
+                    !clean.startsWith("tts-", ignoreCase = true) &&
+                    !clean.equals("gemini-3.8-flash-tts", ignoreCase = true)
                 ) {
                     add(clean)
                 }

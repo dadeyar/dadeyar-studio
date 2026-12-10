@@ -1137,7 +1137,7 @@ fun SettingsScreen(
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("موتور ۲ — گوینده حرفه‌ای Gemini Audio (بومی گوگل)", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "مستقیم از مدل‌های صوتی جمنای (responseModalities: [\"AUDIO\"]) روی گیت‌وی یا Endpoint اختصاصی گوگل استفاده می‌کند و با لهجه تهرانی تنظیم شده است.",
+                                "مستقیم از مدل‌های صوتی جمنای (responseModalities: [\"AUDIO\"]) روی گیت‌وی (/v1beta و /v1/relay/gemini بدون فیلترشکن) یا گوگل استفاده می‌کند و با لهجه تهرانی تنظیم شده است.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1154,14 +1154,15 @@ fun SettingsScreen(
                                     value = draft.geminiTtsBaseUrl,
                                     onValueChange = { draft = draft.copy(geminiTtsBaseUrl = it); savedToast = false },
                                     label = { Text("Endpoint مجزای Gemini Audio (پیش‌فرض: بخش ۱)") },
-                                    placeholder = { Text("https://api.dadeyarsolutions.ir/v1 یا آدرس مستقیم گوگل") },
+                                    placeholder = { Text("https://api.dadeyarsolutions.ir/v1 یا گوگل مستقیم") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 OutlinedTextField(
                                     value = draft.geminiTtsApiKey,
                                     onValueChange = { draft = draft.copy(geminiTtsApiKey = it); savedToast = false },
-                                    label = { Text("کلید API اختصاصی Gemini Audio (اختیاری)") },
+                                    label = { Text("کلید Google AI Studio / Gemini Audio (اختیاری)") },
+                                    placeholder = { Text("AIza... (خالی = استفاده از استخر گیت‌وی)") },
                                     singleLine = true,
                                     visualTransformation = if (showGeminiTtsKey) {
                                         androidx.compose.ui.text.input.VisualTransformation.None
@@ -1206,6 +1207,27 @@ fun SettingsScreen(
                                         label = { Text(m.titleFa) }
                                     )
                                 }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "عبور از رله امن گیت‌وی (/v1/relay/gemini بدون فیلترشکن)",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        "با وارد کردن کلید شخصی AIza... یا فعال‌سازی این گزینه، کلید گوگل بدون فیلترشکن از سرور داده‌یار عبور می‌کند.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = draft.geminiTtsUseGatewayRelay,
+                                    onCheckedChange = { draft = draft.copy(geminiTtsUseGatewayRelay = it); savedToast = false }
+                                )
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

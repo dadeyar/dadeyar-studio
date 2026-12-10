@@ -76,7 +76,7 @@ class MultiChannelAndVideoGenTests {
             edgeTtsModelName = "edge-tts",
             geminiTtsBaseUrl = "https://gemini.custom.ir/v1",
             geminiTtsApiKey = "sk-gem-222",
-            geminiTtsModelName = "gemini-3.8-flash-tts"
+            geminiTtsModelName = "gemini-2.5-pro-preview-tts"
         )
         val edge = ApiChannelResolver.resolveEdgeTtsChannel(base)
         assertEquals("https://edge.custom.ir/v1", edge.baseUrl)
@@ -86,7 +86,7 @@ class MultiChannelAndVideoGenTests {
         val gem = ApiChannelResolver.resolveGeminiAudioChannel(base)
         assertEquals("https://gemini.custom.ir/v1", gem.baseUrl)
         assertEquals("sk-gem-222", gem.apiKey)
-        assertEquals("gemini-3.8-flash-tts", gem.model)
+        assertEquals("gemini-2.5-pro-preview-tts", gem.model)
 
         val el = ApiChannelResolver.resolveElevenLabsChannel(
             base.copy(elevenLabsApiKey = "sk_el_999", elevenLabsBaseUrl = "https://api.elevenlabs.io")
