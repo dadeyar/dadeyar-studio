@@ -81,6 +81,18 @@ object GatewayRateLimitSupport {
     fun isRetryableStatus(code: Int): Boolean = code == 429 || code in TRANSIENT_GATEWAY_CODES
 
     /**
+     * Detects multi-hour upstream quota lockouts (like HuggingFace ZeroGPU daily quota
+     * or exhausted RPD) where short 5-20s retries cannot help and immediate fallback is better.
+     */
+    fun isLongQuotaLockout(bodyStr: String): Boolean {
+        val lower = bodyStr.lowercase()
+        return lower.contains("zerogpu") ||
+            lower.contains("resource_exhausted") ||
+            lower.contains("requests per day") ||
+            (lower.contains("huggingface") && lower.contains("quota"))
+    }
+
+    /**
      * Computes patient wait duration in milliseconds:
      * - For `rpm_limit` (429): respects server `Retry-After` + 600ms cushion up to 65s so window resets cleanly.
      * - For `concurrency_limit` / generic 429: respects `Retry-After` (or progressive 5s/8s/11s fallback) + jitter backoff.
@@ -133,6 +145,9 @@ object GatewayRateLimitSupport {
             }
 
             if (snapshot.code == 429 && retries429 < max429Retries) {
+                if (isLongQuotaLockout(snapshot.bodyText)) {
+                    return snapshot
+                }
                 val waitMs = computeRetryDelayMs(
                     code = snapshot.code,
                     retryAfterHeader = snapshot.retryAfterHeader,

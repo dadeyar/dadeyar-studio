@@ -149,7 +149,7 @@ class GeminiAudioTtsService {
         try {
             val res = synthesizeSpeech(
                 settings = settings,
-                text = "سلام، این تست صدای حرفه‌ای ایرانی جمنای است.",
+                text = "محصولات جدید استودیو داده‌یار با کیفیت حرفه‌ای و صدای طبیعی ایرانی آماده تولید هستند.",
                 voiceConfig = VoiceConfig(
                     geminiVoice = settings.defaultGeminiVoice,
                     mood = settings.defaultGeminiMood

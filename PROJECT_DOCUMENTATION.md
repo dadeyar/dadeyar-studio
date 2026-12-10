@@ -10,8 +10,8 @@
 |---|---|---|
 | `[1]` | معماری کلان، دستگاه هدف (`Xiaomi Pad 7`) و پشته فنی | فعال (فاز ۱) |
 | `[2]` | سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator` | تکمیل‌شده (فاز ۱) |
-| `[3]` | هسته «استدیو داده یار» (`Dadeyar Studio`)، مدل‌های داده، مدیریت صف/هم‌زمانی و استخر نامحدود کلید `Gemini Audio` | به‌روزرسانی‌شده (`v2.0.5`) |
-| `[4]` | استودیوهای مستقل (STT گیت‌وی، خزانه صدا و ElevenLabs، Auto-Dub همگام با زمان تصویر، کاراکتر/محیط با بینایی AI، محصول) | به‌روزرسانی‌شده (`v2.0.3`) |
+| `[3]` | هسته «استدیو داده یار» (`Dadeyar Studio`)، مدل‌های داده، مدیریت صف/هم‌زمانی و استخر نامحدود کلید `Gemini Audio` | به‌روزرسانی‌شده (`v2.0.6`) |
+| `[4]` | استودیوهای مستقل (STT گیت‌وی + فالبک ضد-ZeroGPU جمنای، خزانه صدا، Auto-Dub، کاراکتر/محیط، محصول) | به‌روزرسانی‌شده (`v2.0.6`) |
 | `[5]` | استودیوی یکپارچه «استودیو» (تبلیغات + موشن‌گرافیک، ۶ سبک Ken Burns، کنترل کیفیت ۷۲۰p و تفکیک صدای گوینده) | به‌روزرسانی‌شده (`v2.0.3`) |
 | `[6]` | استودیوی موشن‌گرافیک (۵۶ قالب + ۱۲ تم متنوع + ترنزیشن + تقویم شمسی + اینستاگرام) | تکمیل‌شده (فاز ۴) |
 | `[7]` | قوانین طلایی Google Flow و محدودیت‌های شناخته‌شده | فعال |
@@ -159,6 +159,12 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v2.0.6 — پشتیبانی کلیدهای جدید `AQ.` گوگل، محافظ اشتباه کلید در کادر نام مدل، اصلاح دستور TTS-only و فالبک ضد-ZeroGPU جمنای در دوبله/STT (2026-12-10):**
+  - **پشتیبانی از کلیدهای جدید `AQ.` گوگل (`ApiChannelResolver.kt`, `SettingsScreen.kt`):** افزودن پیشوند `AQ.` در کنار `AIza` در `resolveGeminiAudioRequest` تا کلیدهای جدید Google AI Studio نیز بدون نیاز به فیلترشکن خودکار از `/v1/relay/gemini/...` عبور کنند.
+  - **محافظ نام مدل در برابر ورود اشتباهی کلید (`AiProviderService.kt`, `ApiChannelResolver.kt`, `SettingsScreen.kt`):** افزودن `AiProviderService.looksLikeApiKey` و نادیده‌گرفتن ایمن آن در `generateText`، `generateMultimodalParts` و `resolveAudioChannel` + نمایش راهنمای خطا در [SettingsScreen.kt](app/src/main/java/com/dadeyar/studio/ui/screens/SettingsScreen.kt) هنگام قرار دادن تصادفی کلید در کادر `مدل STT`.
+  - **فالبک STT/Auto-Dub بدون وابستگی به HuggingFace ZeroGPU (`AiProviderService.kt`, `StudioAiWorkflows.kt`, `GatewayRateLimitSupport.kt`):** افزودن `GatewayRateLimitSupport.isLongQuotaLockout` (توقف فوری تکرارهای `429 ZeroGPU`)، متد `generateAudioViaGeminiKeyPool` با اولویت `gemini-3.5-flash-lite` ← `gemini-2.5-flash` و چرخش `GeminiKeyPoolTracker` به‌عنوان لایه پشتیبان در `transcribeAudio` و `transcribeAndTranslateForDubbing` (همراه با `suppressQualityReport` در لایه‌های قبل هنگام وجود استخر کلید).
+  - **اصلاح دستور TTS-only برای جلوگیری از خطای `Model tried to generate text` (`PersianSpeechNormalizer.kt`, `GeminiAudioTtsService.kt`):** شفاف‌سازی دستور `TTS Audio Generation ONLY` در `prepareForGeminiAudio` و به‌روزرسانی جمله تست گوینده در `testConnection`.
+  - **تست واحد، بیلد و تایید زنده روی `Xiaomi Pad 7` (`cc651220`):** ارتقای نسخه به `versionCode = 21` / `versionName = "2.0.6"` در [build.gradle.kts](app/build.gradle.kts)، افزودن تست `supportsModernAqGoogleKeysAndGuardsMisplacedKeysInModelFields` در [GatewayAndMultiModelTests.kt](app/src/test/java/com/dadeyar/studio/GatewayAndMultiModelTests.kt)، پاس کامل **۷۴/۷۴ تست واحد** در ۱۱ سوئیت (`0` خطا / `0` ردشده)، بیلد `DadeyarStudio.apk` (`111,092,655` بایت)، و تایید زنده کامل روی `Xiaomi Pad 7`: اصلاح جایگاه کلید `AQ...` در استخر موتور ۲، موفقیت تست زنده موتور ۲ (`موتور ۲ (Gemini Audio • دسپینا • رله گیت‌وی) فعال است ✅ (9.6s)`) و اجرای کامل هر دو مرحله دوبله ویدئو (`Tech For All` ← `DadeyarDub_1796926501452.mp4`) با `gemini-3.5-flash-lite` و صدای `Gemini Audio` حتی با وجود اتمام سهمیه ZeroGPU سرور، `quality_logs` ثابت (`63`) و **صفر کرش**.
 - **v2.0.5 — استخر نامحدود کلیدهای `Gemini Audio TTS` با چرخش خودکار و بی‌صدا هنگام اتمام سهمیه (2026-12-10):**
   - **مدل و تفکیک استخر کلیدها (`StudioModels.kt`, `ApiChannelResolver.kt`):**
     - افزودن `geminiTtsApiKeys: List<String> = emptyList()` در `AppSettings` ([`StudioModels.kt`](app/src/main/java/com/dadeyar/studio/data/StudioModels.kt)) با حفظ سازگاری کامل با نصب‌های قبلی (`geminiTtsApiKey`).

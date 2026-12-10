@@ -38,7 +38,10 @@ class AiProviderService {
         if (cleanKey.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("کلید API وارد نشده است."))
         }
-        val model = settings.aiModelName.trim().ifBlank { "gemini-4-hydrogen" }
+        val model = settings.aiModelName.trim()
+            .takeUnless { looksLikeApiKey(it) }
+            .orEmpty()
+            .ifBlank { "gemini-4-hydrogen" }
 
         val res = generateText(
             settings = settings,
@@ -104,7 +107,10 @@ class AiProviderService {
         if (cleanKey.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("کلید API هوش مصنوعی در تنظیمات وارد نشده است."))
         }
-        val model = settings.aiModelName.trim().ifBlank { "gemini-4-hydrogen" }
+        val model = settings.aiModelName.trim()
+            .takeUnless { looksLikeApiKey(it) }
+            .orEmpty()
+            .ifBlank { "gemini-4-hydrogen" }
         val effort = settings.aiThinkingEffort
 
         return@withContext when (settings.aiProviderType) {
@@ -141,17 +147,20 @@ class AiProviderService {
         settings: AppSettings,
         prompt: String,
         mimeType: String,
-        base64Data: String
+        base64Data: String,
+        suppressQualityReport: Boolean = false
     ): Result<String> = generateMultimodalParts(
         settings = settings,
         prompt = prompt,
-        mediaParts = listOf(mimeType to base64Data)
+        mediaParts = listOf(mimeType to base64Data),
+        suppressQualityReport = suppressQualityReport
     )
 
     suspend fun generateMultimodalParts(
         settings: AppSettings,
         prompt: String,
-        mediaParts: List<Pair<String, String>>
+        mediaParts: List<Pair<String, String>>,
+        suppressQualityReport: Boolean = false
     ): Result<String> = withContext(Dispatchers.IO) {
         val cleanKey = settings.aiApiKey.trim()
         if (cleanKey.isBlank()) {
@@ -168,12 +177,13 @@ class AiProviderService {
         }
         validateMultimodalParts(mediaParts).onFailure { return@withContext Result.failure(it) }
 
-        val sttCandidate = settings.aiSttModelName.trim()
-        val visionCandidate = settings.aiVisionModelName.trim()
+        val sttCandidate = settings.aiSttModelName.trim().takeUnless { looksLikeApiKey(it) }.orEmpty()
+        val visionCandidate = settings.aiVisionModelName.trim().takeUnless { looksLikeApiKey(it) }.orEmpty()
+        val defaultModel = settings.aiModelName.trim().takeUnless { looksLikeApiKey(it) }.orEmpty().ifBlank { "gemini-4-hydrogen" }
         val model = when {
             hasAudio && !hasImage && sttCandidate.isNotBlank() && !sttCandidate.contains("whisper", ignoreCase = true) -> sttCandidate
             hasImage && visionCandidate.isNotBlank() -> visionCandidate
-            else -> settings.aiModelName.trim().ifBlank { "gemini-4-hydrogen" }
+            else -> defaultModel
         }
         val effort = settings.aiThinkingEffort
 
@@ -188,7 +198,8 @@ class AiProviderService {
                     model = model,
                     customBaseUrl = settings.aiCustomBaseUrl,
                     payload = primaryPayload,
-                    fallbackPayloadWithoutEffort = fallbackPayload
+                    fallbackPayloadWithoutEffort = fallbackPayload,
+                    suppressQualityReport = suppressQualityReport
                 )
             }
             AiProviderType.OPENAI_COMPATIBLE -> {
@@ -210,17 +221,81 @@ class AiProviderService {
                     model = model,
                     customBaseUrl = settings.aiCustomBaseUrl,
                     payload = primaryPayload,
-                    fallbackPayloadWithoutEffort = fallbackPayload
+                    fallbackPayloadWithoutEffort = fallbackPayload,
+                    suppressQualityReport = suppressQualityReport
                 )
             }
         }
+    }
+
+    /**
+     * Zero-HuggingFace-dependency STT & audio understanding via user's Google AI Studio key pool
+     * (`/v1/relay/gemini/...` or direct Gemini REST) with silent `GeminiKeyPoolTracker` failover.
+     */
+    suspend fun generateAudioViaGeminiKeyPool(
+        settings: AppSettings,
+        prompt: String,
+        wavBytesBase64: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val explicitPool = ApiChannelResolver.resolveExplicitGeminiKeyPool(settings)
+        if (explicitPool.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("کلید Google AI Studio در استخر موتور ۲ ثبت نشده است."))
+        }
+        val mediaParts = listOf("audio/wav" to wavBytesBase64)
+        validateMultimodalParts(mediaParts).onFailure { return@withContext Result.failure(it) }
+
+        val orderedKeys = GeminiKeyPoolTracker.orderKeys(explicitPool)
+        val modelCandidates = listOf("gemini-3.5-flash-lite", "gemini-2.5-flash")
+        val hasMultipleKeys = orderedKeys.size > 1
+        val max429Retries = if (hasMultipleKeys) 0 else 1
+        var lastError = "سرویس رونویس Gemini Audio در دسترس نبود."
+
+        keyLoop@ for (keyOverride in orderedKeys) {
+            for (model in modelCandidates) {
+                val resolved = ApiChannelResolver.resolveGeminiAudioRequest(settings, model, explicitKeyOverride = keyOverride)
+                if (resolved.headers.isEmpty()) continue@keyLoop
+                val payload = buildGeminiMultiPartsPayload(prompt, mediaParts, effort = AiThinkingEffort.AUTO, model = model)
+                try {
+                    val snapshot = GatewayRateLimitSupport.executeWithRetry(
+                        client = client,
+                        buildRequest = {
+                            val builder = Request.Builder().url(resolved.url)
+                            resolved.headers.forEach { (k, v) -> builder.header(k, v) }
+                            builder.post(payload.toRequestBody(jsonMediaType)).build()
+                        },
+                        max429Retries = max429Retries,
+                        maxTransientRetries = 1
+                    )
+                    if (snapshot.isSuccessful) {
+                        val txt = extractGeminiCandidateText(snapshot.bodyText).trim()
+                        if (txt.isNotBlank()) {
+                            GeminiKeyPoolTracker.markSuccess(keyOverride)
+                            return@withContext Result.success(txt)
+                        }
+                    } else {
+                        val detail = friendlyHttpError(snapshot.code, snapshot.bodyText)
+                        lastError = "خطای سرویس رونویس Gemini ($model • ${snapshot.code}): $detail"
+                        if (GeminiKeyPoolTracker.isKeyOrQuotaFailure(snapshot.code, snapshot.bodyText)) {
+                            GeminiKeyPoolTracker.markFailure(keyOverride, snapshot.code, snapshot.bodyText)
+                            continue@keyLoop
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    lastError = "خطای ارتباط با سرویس رونویس Gemini: ${e.localizedMessage ?: "نامشخص"}"
+                }
+            }
+            GeminiKeyPoolTracker.markFailure(keyOverride, 503, lastError)
+        }
+        Result.failure(RuntimeException(lastError))
     }
 
     suspend fun transcribeAudioFile(
         settings: AppSettings,
         audioFile: File,
         language: String = "fa",
-        promptHint: String = ""
+        promptHint: String = "",
+        suppressQualityReport: Boolean = false
     ): Result<String> = withContext(Dispatchers.IO) {
         val channel = ApiChannelResolver.resolveAudioChannel(settings)
         val cleanKey = channel.apiKey.trim()
@@ -279,7 +354,7 @@ class AiProviderService {
                 Result.success(finalTxt)
             }
         } catch (e: Exception) {
-            if (e !is kotlinx.coroutines.CancellationException) {
+            if (!suppressQualityReport && e !is kotlinx.coroutines.CancellationException) {
                 com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
                     category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
                     component = "AiProviderService(STT:$sttModel)",
@@ -296,7 +371,8 @@ class AiProviderService {
         model: String,
         customBaseUrl: String,
         payload: String,
-        fallbackPayloadWithoutEffort: String? = null
+        fallbackPayloadWithoutEffort: String? = null,
+        suppressQualityReport: Boolean = false
     ): Result<String> = executeJsonChatRequest(
         componentLabel = "AiProviderService(Gemini:$model)",
         serverDisplayName = "Gemini",
@@ -305,6 +381,7 @@ class AiProviderService {
         authHeaderValue = apiKey.trim(),
         payload = payload,
         fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
+        suppressQualityReport = suppressQualityReport,
         extractText = { body -> extractGeminiCandidateText(body) }
     )
 
@@ -313,7 +390,8 @@ class AiProviderService {
         model: String,
         customBaseUrl: String,
         payload: String,
-        fallbackPayloadWithoutEffort: String? = null
+        fallbackPayloadWithoutEffort: String? = null,
+        suppressQualityReport: Boolean = false
     ): Result<String> = executeJsonChatRequest(
         componentLabel = "AiProviderService(OpenAI:$model)",
         serverDisplayName = "سرویس هوش مصنوعی",
@@ -322,6 +400,7 @@ class AiProviderService {
         authHeaderValue = "Bearer ${apiKey.trim()}",
         payload = payload,
         fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
+        suppressQualityReport = suppressQualityReport,
         extractText = { body -> extractOpenAiMessageText(body) }
     )
 
@@ -333,6 +412,7 @@ class AiProviderService {
         authHeaderValue: String,
         payload: String,
         fallbackPayloadWithoutEffort: String?,
+        suppressQualityReport: Boolean = false,
         extractText: (String) -> String
     ): Result<String> {
         var activePayload = payload
@@ -361,35 +441,50 @@ class AiProviderService {
                     continue
                 }
                 val friendly = friendlyHttpError(snapshot.code, snapshot.bodyText)
-                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
-                    category = if (snapshot.code in listOf(400, 401, 403)) {
-                        com.dadeyar.studio.quality.QualityReportCategory.SETTINGS_OR_API
-                    } else {
-                        com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE
-                    },
-                    component = componentLabel,
-                    title = if (serverDisplayName == "Gemini") {
-                        "خطای سرویس هوش مصنوعی Gemini (HTTP ${snapshot.code})"
-                    } else {
-                        "خطای سرویس هوش مصنوعی (${snapshot.code})"
-                    },
-                    causeSummary = friendly
-                )
+                if (!suppressQualityReport) {
+                    com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                        category = if (snapshot.code in listOf(400, 401, 403)) {
+                            com.dadeyar.studio.quality.QualityReportCategory.SETTINGS_OR_API
+                        } else {
+                            com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE
+                        },
+                        component = componentLabel,
+                        title = if (serverDisplayName == "Gemini") {
+                            "خطای سرویس هوش مصنوعی Gemini (HTTP ${snapshot.code})"
+                        } else {
+                            "خطای سرویس هوش مصنوعی (${snapshot.code})"
+                        },
+                        causeSummary = friendly
+                    )
+                }
                 return Result.failure(RuntimeException(friendly))
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
-                category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
-                component = componentLabel,
-                title = if (serverDisplayName == "Gemini") "اختلال اتصال به سرور Gemini" else "اختلال اتصال به سرویس هوش مصنوعی",
-                throwable = e
-            )
+            if (!suppressQualityReport) {
+                com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
+                    category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
+                    component = componentLabel,
+                    title = if (serverDisplayName == "Gemini") "اختلال اتصال به سرور Gemini" else "اختلال اتصال به سرویس هوش مصنوعی",
+                    throwable = e
+                )
+            }
             return Result.failure(RuntimeException("خطای ارتباط با $serverDisplayName: ${e.localizedMessage ?: "نامشخص"}", e))
         }
     }
 
     companion object {
+        fun looksLikeApiKey(raw: String): Boolean {
+            val t = raw.trim()
+            if (t.isBlank()) return false
+            if (t.startsWith("AIza") || t.startsWith("AQ.") || t.startsWith("sk-") ||
+                t.startsWith("dd_") || t.startsWith("hf_") || t.startsWith("gsk_")
+            ) return true
+            return t.length >= 44 && !t.contains(" ") && !t.contains('/') &&
+                !t.contains("gemini", true) && !t.contains("whisper", true) &&
+                !t.contains("gpt", true) && !t.contains("claude", true)
+        }
+
         const val MAX_MULTIMODAL_IMAGES = 10
         const val MAX_SINGLE_IMAGE_BYTES = 10_000_000L
         const val MAX_TOTAL_IMAGE_BYTES = 25_000_000L

@@ -550,6 +550,10 @@ fun SettingsScreen(
                                     onValueChange = { draft = draft.copy(aiSttModelName = it); savedToast = false },
                                     label = { Text("مدل تبدیل گفتار به متن STT (اختیاری)") },
                                     placeholder = { Text("مثلاً: whisper-1") },
+                                    isError = AiProviderService.looksLikeApiKey(draft.aiSttModelName),
+                                    supportingText = if (AiProviderService.looksLikeApiKey(draft.aiSttModelName)) {
+                                        { Text("اینجا نام مدل است نه کلید API! کلید AIza/AQ را در «بخش ۲ ← استخر کلیدهای شخصی Gemini Audio» بگذارید.") }
+                                    } else null,
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -1188,7 +1192,7 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.labelLarge
                             )
                             Text(
-                                "تعداد نامحدود کلید AIza... اضافه کنید (یا چند کلید را باهم در خط‌های جداگانه بچسبانید)؛ با پر شدن سهمیه هر کلید، اپ بدون اعلان خطا خودکار سراغ کلید بعدی می‌رود. (خالی = استخر سرور)",
+                                "تعداد نامحدود کلید Google AI Studio (AIza... یا AQ....) اضافه کنید (یا چند کلید را باهم در خط‌های جداگانه بچسبانید)؛ با پر شدن سهمیه هر کلید، اپ بدون اعلان خطا خودکار سراغ کلید بعدی می‌رود. (خالی = استخر سرور)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1201,7 +1205,7 @@ fun SettingsScreen(
                                         savedToast = false
                                     },
                                     label = { Text("افزودن کلید Google AI Studio جدید (یک یا چند کلید با هم)") },
-                                    placeholder = { Text("AIzaSy... (هر خط یا با کاما یک کلید)") },
+                                    placeholder = { Text("AIza... / AQ.... (هر خط یا با کاما یک کلید)") },
                                     minLines = 1,
                                     maxLines = 4,
                                     visualTransformation = if (showGeminiTtsKey) {
@@ -1362,7 +1366,7 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                     Text(
-                                        "با وارد کردن کلید شخصی AIza... یا فعال‌سازی این گزینه، کلید گوگل بدون فیلترشکن از سرور داده‌یار عبور می‌کند.",
+                                        "با وارد کردن کلید شخصی (AIza... / AQ....) یا فعال‌سازی این گزینه، کلید گوگل بدون فیلترشکن از سرور داده‌یار عبور می‌کند.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

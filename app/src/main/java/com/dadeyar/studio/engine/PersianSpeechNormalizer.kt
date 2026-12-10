@@ -109,9 +109,9 @@ DIACRITIC ACCURACY RULE:
             else -> voiceConfig.speed.ttsTag
         }
         return if (WavUtils.containsPersianOrArabic(cleaned)) {
-            "[Voice Direction: Speak strictly in standard contemporary Iranian Tehrani Persian (Iran fa-IR accent ONLY — NEVER Afghan Dari, NEVER Tajik, NEVER Arabic accent), expressive natural human flow, ${voiceConfig.mood.ttsTag}, $paceTag. Read ONLY the following text:]\n$cleaned"
+            "TTS Audio Generation ONLY (read the exact transcript aloud verbatim; do NOT reply, answer, or output text). Voice style: contemporary Iranian Tehrani Persian (Iran fa-IR accent ONLY — NEVER Afghan Dari, NEVER Tajik, NEVER Arabic accent), expressive natural human flow, ${voiceConfig.mood.ttsTag}, $paceTag.\nTranscript:\n$cleaned"
         } else {
-            "[Voice Direction: Expressive natural fluent pronunciation, ${voiceConfig.mood.ttsTag}, $paceTag. Read ONLY the following text:]\n$cleaned"
+            "TTS Audio Generation ONLY (read the exact transcript aloud verbatim; do NOT reply, answer, or output text). Voice style: expressive natural fluent pronunciation, ${voiceConfig.mood.ttsTag}, $paceTag.\nTranscript:\n$cleaned"
         }
     }
 }

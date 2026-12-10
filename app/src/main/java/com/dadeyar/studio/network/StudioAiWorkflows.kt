@@ -60,11 +60,13 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         val hint = if (addPersianDiacritics) "Standard Iranian Persian spoken speech with natural punctuation" else ""
 
         // Priority 1: Gateway /v1/audio/transcriptions (chunked for audio >48s or >1.5MB)
+        val hasGeminiKeyPool = ApiChannelResolver.resolveExplicitGeminiKeyPool(settings).isNotEmpty()
         val chunkedRes = transcribeWithGatewayChunking(
             settings = settings,
             wavFile16k = wavFile16k,
             language = lang,
-            promptHint = hint
+            promptHint = hint,
+            suppressQualityReport = hasGeminiKeyPool
         )
         if (chunkedRes.isSuccess) {
             val rawTranscript = chunkedRes.getOrThrow().joinToString(" ") { it.second.trim() }.trim()
@@ -74,7 +76,7 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         }
         val apiSttErr = chunkedRes.exceptionOrNull()
 
-        // Priority 2 (Fallback): Multimodal LLM audio for compact files <= 12MB (gateway accepts up to 25MB audio)
+        // Priority 2 (Gateway Multimodal) -> Priority 3 (ZeroGPU-free Gemini Flash key-pool relay)
         var mmErrMsg: String? = null
         if (wavFile16k.length() <= MAX_MULTIMODAL_AUDIO_BYTES) {
             val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
@@ -87,11 +89,25 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
             } else {
                 "Transcribe the speech in this audio accurately with clean punctuation. Return ONLY the transcribed text."
             }
-            val multimodalRes = aiService.generateMultimodal(settings, prompt, "audio/wav", b64)
+            val multimodalRes = aiService.generateMultimodal(
+                settings = settings,
+                prompt = prompt,
+                mimeType = "audio/wav",
+                base64Data = b64,
+                suppressQualityReport = hasGeminiKeyPool
+            )
             if (multimodalRes.isSuccess) {
                 return multimodalRes.map { PersianSpeechNormalizer.normalizePersianGlyphs(it) }
             }
-            mmErrMsg = multimodalRes.exceptionOrNull()?.localizedMessage
+            if (hasGeminiKeyPool) {
+                val gemSttRes = aiService.generateAudioViaGeminiKeyPool(settings, prompt, b64)
+                if (gemSttRes.isSuccess) {
+                    return gemSttRes.map { PersianSpeechNormalizer.normalizePersianGlyphs(it) }
+                }
+                mmErrMsg = gemSttRes.exceptionOrNull()?.localizedMessage ?: multimodalRes.exceptionOrNull()?.localizedMessage
+            } else {
+                mmErrMsg = multimodalRes.exceptionOrNull()?.localizedMessage
+            }
         }
 
         val combined = listOfNotNull(
@@ -123,11 +139,13 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         val durSec = WavUtils.getWavDurationSec(wavFile16k).coerceAtLeast(2.0f)
 
         // Priority 1: Chunked Gateway /v1/audio/transcriptions + LLM segment translation
+        val hasGeminiKeyPool = ApiChannelResolver.resolveExplicitGeminiKeyPool(settings).isNotEmpty()
         val sttChunksRes = transcribeWithGatewayChunking(
             settings = settings,
             wavFile16k = wavFile16k,
             language = "",
-            promptHint = "Accurate spoken dialogue transcript"
+            promptHint = "Accurate spoken dialogue transcript",
+            suppressQualityReport = hasGeminiKeyPool
         )
         if (sttChunksRes.isSuccess) {
             val timestampedTranscript = sttChunksRes.getOrThrow().joinToString("\n") { (window, text) ->
@@ -159,7 +177,7 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
             if (segRes.isSuccess) return segRes
         }
 
-        // Priority 2 (Fallback): Multimodal direct audio understanding for <= 12MB clips
+        // Priority 2 (Gateway Multimodal) -> Priority 3 (ZeroGPU-free Gemini Flash key-pool relay)
         if (wavFile16k.length() <= MAX_MULTIMODAL_AUDIO_BYTES) {
             val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
             val prompt = """
@@ -170,7 +188,13 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
                 Output STRICT JSON array only (no markdown):
                 [{"startSec": 0.2, "endSec": 7.6, "originalText": "...", "translatedText": "..."}]
             """.trimIndent()
-            val directRes = aiService.generateMultimodal(settings, prompt, "audio/wav", b64)
+            val directRes = aiService.generateMultimodal(
+                settings = settings,
+                prompt = prompt,
+                mimeType = "audio/wav",
+                base64Data = b64,
+                suppressQualityReport = hasGeminiKeyPool
+            )
             if (directRes.isSuccess) {
                 val parsed = runCatching {
                     val segs = parseDubSegmentsJson(directRes.getOrThrow())
@@ -179,8 +203,24 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
                 }
                 if (parsed.isSuccess) return parsed
             }
+            var poolErr: Throwable? = null
+            if (hasGeminiKeyPool) {
+                val gemDirectRes = aiService.generateAudioViaGeminiKeyPool(settings, prompt, b64)
+                if (gemDirectRes.isSuccess) {
+                    val parsedGem = runCatching {
+                        val segs = parseDubSegmentsJson(gemDirectRes.getOrThrow())
+                        if (segs.isEmpty()) throw IllegalStateException("گفتاری در صوت ویدئو تشخیص داده نشد.")
+                        segs.map { it.copy(translatedText = PersianSpeechNormalizer.normalizePersianGlyphs(it.translatedText)) }
+                    }
+                    if (parsedGem.isSuccess) return parsedGem
+                    poolErr = parsedGem.exceptionOrNull()
+                } else {
+                    poolErr = gemDirectRes.exceptionOrNull()
+                }
+            }
             return Result.failure(
-                sttChunksRes.exceptionOrNull()
+                poolErr
+                    ?: sttChunksRes.exceptionOrNull()
                     ?: directRes.exceptionOrNull()
                     ?: RuntimeException("تبدیل و بخش‌بندی صوت ناموفق بود.")
             )
@@ -195,12 +235,19 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         settings: AppSettings,
         wavFile16k: File,
         language: String,
-        promptHint: String
+        promptHint: String,
+        suppressQualityReport: Boolean = false
     ): Result<List<Pair<Pair<Float, Float>, String>>> {
         val totalDur = WavUtils.getWavDurationSec(wavFile16k).coerceAtLeast(1.0f)
         val windows = computeSttChunkWindows(totalDur, chunkSec = STT_CHUNK_SEC)
         if (windows.size <= 1 && wavFile16k.length() <= MAX_SINGLE_STT_BYTES) {
-            val singleRes = aiService.transcribeAudioFile(settings, wavFile16k, language = language, promptHint = promptHint)
+            val singleRes = aiService.transcribeAudioFile(
+                settings = settings,
+                audioFile = wavFile16k,
+                language = language,
+                promptHint = promptHint,
+                suppressQualityReport = suppressQualityReport
+            )
             return singleRes.map { txt -> listOf((0f to totalDur) to txt.trim()) }
         }
 
@@ -215,7 +262,13 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
                 val trimDur = (win.second - win.first).coerceAtLeast(1.0f)
                 val trimRes = VideoAnalyzer.trimWavFile(wavFile16k, chunkFile, startSec = win.first, durationSec = trimDur)
                 val targetFile = if (trimRes.isSuccess && chunkFile.exists()) chunkFile else continue
-                val res = aiService.transcribeAudioFile(settings, targetFile, language = language, promptHint = promptHint)
+                val res = aiService.transcribeAudioFile(
+                    settings = settings,
+                    audioFile = targetFile,
+                    language = language,
+                    promptHint = promptHint,
+                    suppressQualityReport = suppressQualityReport
+                )
                 if (res.isFailure) {
                     return Result.failure(res.exceptionOrNull() ?: RuntimeException("خطا در تبدیل بخش ${idx + 1} صوت"))
                 }

@@ -67,18 +67,22 @@ object ApiChannelResolver {
     }
 
     fun resolveAudioChannel(settings: AppSettings): ResolvedApiChannel {
+        val safeModel = settings.aiSttModelName.trim()
+            .takeUnless { AiProviderService.looksLikeApiKey(it) }
+            .orEmpty()
+            .ifBlank { "whisper-1" }
         return if (settings.useSeparateAudioApi) {
             ResolvedApiChannel(
                 baseUrl = settings.audioApiBaseUrl.trim().ifBlank { settings.aiCustomBaseUrl.trim() },
                 apiKey = settings.audioApiKey.trim().ifBlank { settings.aiApiKey.trim() },
-                model = settings.aiSttModelName.trim().ifBlank { "whisper-1" },
+                model = safeModel,
                 isSeparate = true
             )
         } else {
             ResolvedApiChannel(
                 baseUrl = settings.aiCustomBaseUrl.trim(),
                 apiKey = settings.aiApiKey.trim(),
-                model = settings.aiSttModelName.trim().ifBlank { "whisper-1" },
+                model = safeModel,
                 isSeparate = false
             )
         }
@@ -168,7 +172,8 @@ object ApiChannelResolver {
             .ifBlank { GatewayRelayConfig.extractGatewayRoot(DEFAULT_GATEWAY_ROOT) }
         val gatewayKey = rawRelayCfg.apiKey.ifBlank { settings.aiApiKey.trim() }
 
-        val isPersonalGoogleKey = explicitKey.startsWith("AIza", ignoreCase = false)
+        val isPersonalGoogleKey = explicitKey.startsWith("AIza", ignoreCase = false) ||
+            explicitKey.startsWith("AQ.", ignoreCase = false)
         val explicitPointsToGateway = explicitBase.isNotBlank() &&
             !explicitBase.contains("googleapis.com", ignoreCase = true) &&
             GatewayRelayConfig.extractGatewayRoot(explicitBase).equals(gatewayRoot, ignoreCase = true)

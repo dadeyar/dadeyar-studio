@@ -569,4 +569,42 @@ class GatewayAndMultiModelTests {
             com.dadeyar.studio.network.GeminiKeyPoolTracker.reset()
         }
     }
+
+    @Test
+    fun supportsModernAqGoogleKeysAndGuardsMisplacedKeysInModelFields() {
+        val aqReq = com.dadeyar.studio.network.ApiChannelResolver.resolveGeminiAudioRequest(
+            AppSettings(
+                aiCustomBaseUrl = "https://api.dadeyarsolutions.ir/v1",
+                aiApiKey = "dd_gateway",
+                geminiTtsApiKeys = listOf("AQ.Ab8RN6DummyUnitTestKey12345")
+            ),
+            "gemini-2.5-flash-preview-tts"
+        )
+        assertTrue(aqReq.usesGatewayRelay)
+        assertTrue(aqReq.usesPersonalUpstreamKey)
+        assertEquals("Bearer dd_gateway", aqReq.headers["Authorization"])
+        assertEquals("AQ.Ab8RN6DummyUnitTestKey12345", aqReq.headers["X-Upstream-Goog-Api-Key"])
+
+        assertTrue(AiProviderService.looksLikeApiKey("AQ.Ab8RN6DummyUnitTestKey12345"))
+        assertTrue(AiProviderService.looksLikeApiKey("AIzaSyDummyKey1234567890"))
+        assertFalse(AiProviderService.looksLikeApiKey("whisper-1"))
+        assertFalse(AiProviderService.looksLikeApiKey("gemini-4-hydrogen-high"))
+        assertFalse(AiProviderService.looksLikeApiKey("gemini-3.5-flash-lite"))
+
+        val audioChan = com.dadeyar.studio.network.ApiChannelResolver.resolveAudioChannel(
+            AppSettings(aiSttModelName = "AQ.Ab8RN6DummyUnitTestKey12345")
+        )
+        assertEquals("whisper-1", audioChan.model)
+
+        assertTrue(
+            com.dadeyar.studio.network.GatewayRateLimitSupport.isLongQuotaLockout(
+                """{"detail":"You have exceeded your ZeroGPU quota (90s requested vs. 83s left)."}"""
+            )
+        )
+        assertFalse(
+            com.dadeyar.studio.network.GatewayRateLimitSupport.isLongQuotaLockout(
+                """{"detail":"concurrency_limit","reason":"concurrency_limit","retry_after":5}"""
+            )
+        )
+    }
 }
