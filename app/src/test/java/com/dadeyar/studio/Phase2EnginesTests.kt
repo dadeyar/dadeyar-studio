@@ -40,12 +40,19 @@ class Phase2EnginesTests {
         assertTrue(audioModels.contains("gemini-2.5-flash-preview-tts"))
         assertTrue(audioModels.contains("gemini-3.8-flash-tts"))
 
-        // Normalize Arabic forms + strip robotic sukoon + keep ezafe
-        val rawText = "عَطْرِ لاكْچِري، يكي از بِهْتَرين ها در كشور است\u200C."
+        // Normalize Arabic forms + strip robotic harakat & semicolons for fluid Edge-TTS prosody
+        val rawText = "عَطْرِ لاكْچِري، يكي از بِهْتَرين\u200Cها در كشور است؛ حتماً امتحان کنید\u200C."
         val prepared = PersianSpeechNormalizer.prepareForEdgeTts(rawText)
         assertFalse(prepared.contains('\u0652')) // no sukoon
+        assertFalse(prepared.contains('\u064E')) // no fatha breaking Edge-TTS prosody
+        assertFalse(prepared.contains('\u0650')) // no kasra breaking Edge-TTS prosody
+        assertFalse(prepared.contains('\u064F')) // no damma breaking Edge-TTS prosody
+        assertFalse(prepared.contains('؛')) // smooth commas replace jarring semicolons
+        assertTrue(prepared.contains('\u064B')) // keeps natural adverbial tanwin on حتماً
         assertTrue(prepared.contains('ی'))
         assertTrue(prepared.contains('ک'))
+        val midExclaim = PersianSpeechNormalizer.prepareForEdgeTts("خبر فوری! سفرهای جهانی رونق گرفت.")
+        assertEquals("خبر فوری، سفرهای جهانی رونق گرفت.", midExclaim)
 
         val gemPrep = PersianSpeechNormalizer.prepareForGeminiAudio(rawText, VoiceConfig())
         assertTrue(gemPrep.contains("تهرانی") || gemPrep.contains("Iran"))
@@ -226,6 +233,40 @@ class Phase2EnginesTests {
             assertEquals(1, hdr?.channels)
         } finally {
             c1.delete(); c2.delete(); out.delete()
+        }
+    }
+
+    @Test
+    fun dubTrackAssemblerStrictFitNeverExceedsVideoDurationWhenSegmentsOverflow() {
+        val seg1 = File.createTempFile("strict_seg1_", ".wav")
+        val seg2 = File.createTempFile("strict_seg2_", ".wav")
+        val out = File.createTempFile("strict_dub_out_", ".wav")
+        try {
+            val sr = 44100
+            // Each segment has 0.4s leading silence + 3.8s audible tone + 0.4s trailing silence = 4.6s
+            fun makePaddedTone(): ShortArray {
+                val total = (sr * 4.6f).toInt()
+                val lead = (sr * 0.4f).toInt()
+                val speechEnd = (sr * 4.2f).toInt()
+                return ShortArray(total) { i ->
+                    if (i in lead until speechEnd) 14000 else 0
+                }
+            }
+            WavUtils.writeWav(seg1, makePaddedTone(), sampleRate = sr, channels = 1)
+            WavUtils.writeWav(seg2, makePaddedTone(), sampleRate = sr, channels = 1)
+
+            val outDur = DubTrackAssembler.assembleDubTrackFromFile(
+                totalDurationSec = 6.0f,
+                segments = listOf(0.0f to seg1, 3.0f to seg2),
+                originalWavFile = null,
+                keepAmbientBed = false,
+                outWavFile = out,
+                strictFitToTotalDuration = true
+            )
+            assertEquals(6.0f, outDur, 0.05f)
+            assertEquals(6.0f, WavUtils.getWavDurationSec(out), 0.05f)
+        } finally {
+            seg1.delete(); seg2.delete(); out.delete()
         }
     }
 }

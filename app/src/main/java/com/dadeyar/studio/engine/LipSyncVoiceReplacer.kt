@@ -126,10 +126,14 @@ class LipSyncVoiceReplacer(
         }
 
         val rawSpeechWav = File(workDir, "tts_raw_${System.currentTimeMillis()}.wav")
-        val ttsRes = geminiTtsService.synthesizeSpeech(
+        val ttsRes = geminiTtsService.synthesizeSpeechDetailed(
             settings = settings,
             text = dialogueTextDiacritized,
-            voiceConfig = VoiceConfig(),
+            voiceConfig = VoiceConfig(
+                edgeVoice = settings.defaultEdgeVoice,
+                geminiVoice = settings.defaultGeminiVoice,
+                mood = settings.defaultGeminiMood
+            ),
             outWavFile = rawSpeechWav
         )
         if (ttsRes.isFailure) {
@@ -139,6 +143,7 @@ class LipSyncVoiceReplacer(
                 ttsRes.exceptionOrNull() ?: RuntimeException("تولید صدای جایگزین ناموفق بود.")
             )
         }
+        val ttsOutcome = ttsRes.getOrThrow()
 
         val newMono = WavUtils.toMono44100(WavUtils.readWav(rawSpeechWav))
         if (origMonoOpt != null && origMonoOpt.isNotEmpty() && !useSeparateVoiceover) {
@@ -150,13 +155,18 @@ class LipSyncVoiceReplacer(
         extractedFlowWav.delete()
         rawSpeechWav.delete()
 
+        val engineTitle = if (ttsOutcome.activeEngine == com.dadeyar.studio.data.AiTtsMode.GEMINI_AUDIO) {
+            "Gemini Audio (${settings.defaultGeminiVoice.titleFa})"
+        } else {
+            "Edge-TTS (${settings.defaultEdgeVoice.titleFa})"
+        }
         Result.success(
             VoiceReplacementResult(
                 outputWavFile = outWavFile,
                 methodLabelFa = if (useSeparateVoiceover || !clipHasSpeech) {
-                    "گوینده ایرانی هوشمند (سرعت طبیعی)"
+                    "$engineTitle (سرعت طبیعی)"
                 } else {
-                    "گوینده ایرانی هوشمند + همگام‌سازی زمانی WSOLA"
+                    "$engineTitle + همگام‌سازی زمانی WSOLA"
                 }
             )
         )

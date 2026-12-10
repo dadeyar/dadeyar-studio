@@ -134,15 +134,18 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
                 "[${"%.1f".format(window.first)}s - ${"%.1f".format(window.second)}s]: $text"
             }
             val segSysPrompt = """
-                You are an expert Iranian dubbing scriptwriter and translator.
-                Split the timestamped transcript below into natural timed spoken segments within total audio duration 0.0 to ${"%.1f".format(durSec)} seconds, keeping original timing accurate.
+                You are a senior Iranian broadcast dubbing scriptwriter and voice director.
+                Transform the timestamped transcript below into natural, vivid, emotionally engaging timed segments within 0.0 to ${"%.1f".format(durSec)} seconds so a Persian voice actor can dub the video cleanly in sync.
                 Translate each segment into: ${targetLanguage.promptInstruction}.
-                Keep each translated segment concise so it fits naturally inside (endSec - startSec) when spoken aloud.
-                STRICT PERSIAN RULE (if Persian target):
-                - Use strictly contemporary standard Iranian Tehrani Persian (NEVER Afghan Dari/Tajik terms).
-                - Use light natural diacritics (فقط کسره اضافه و رفع ابهام، بدون سکون/تنوینِ غیرطبیعی) and ALWAYS write "یِک + اسمِ + صفت" instead of "اسم+ی+صفت".
+                CRITICAL TIMING & NATURAL FLOW RULES:
+                1. MERGE short adjacent fragments spoken by the same speaker into complete flowing sentences (typically 2.5s to 8.0s each) — NEVER split a 2-word lead-in like "Quick update" into its own tiny isolated segment unless there is a >0.6s pause or speaker switch.
+                2. STRICT WORD BUDGET: keep each translated segment concise — maximum ~1.9 words per second of (endSec - startSec) — so warm natural spoken dubbing finishes with comfortable breathing room before ${"%.1f".format(durSec)}s without rushing the ending syllable.
+                3. STRICT PERSIAN PROSODY (if Persian target):
+                   - Use lively, warm, expressive contemporary Iranian Tehrani Persian (NEVER Afghan Dari/Tajik terms, NEVER stiff literal word-for-word translation).
+                   - Avoid awkward transliterated English loanwords (e.g. avoid «ایرلاین‌ها», «رِزِرو», «آفر»); replace them with crisp native Iranian Persian words (e.g. «شرکت‌های هواپیمایی», «پروازها», «بلیت», «پیشنهاد ویژه») so neural voice engines pronounce every syllable smoothly.
+                   - Express natural speech cadence using flowing commas (،) between clauses and end punctuation only at the end — AVOID mid-sentence exclamation marks or semicolons (؛) and AVOID dense Arabic harakat (َ ِ ُ ْ).
                 Output STRICT JSON array ONLY:
-                [{"startSec": 0.5, "endSec": 4.2, "originalText": "...", "translatedText": "..."}]
+                [{"startSec": 0.2, "endSec": 7.6, "originalText": "...", "translatedText": "..."}]
             """.trimIndent()
             val segRes = aiService.generateText(
                 settings = settings,
@@ -160,12 +163,12 @@ class StudioAiWorkflows(private val aiService: AiProviderService) {
         if (wavFile16k.length() <= MAX_MULTIMODAL_AUDIO_BYTES) {
             val b64 = Base64.encodeToString(wavFile16k.readBytes(), Base64.NO_WRAP)
             val prompt = """
-                Listen carefully to this audio track and break all spoken dialogue into natural timed segments.
+                Listen carefully to this audio track (total ${"%.1f".format(durSec)} seconds) and break all spoken dialogue into complete natural timed sentences (merge 1-2 word fragments into flowing sentences unless separated by a >0.6s pause).
                 Translate each segment into: ${targetLanguage.promptInstruction}.
-                Keep each translated segment concise so it fits cleanly inside (endSec - startSec) when spoken aloud.
-                If target language is Persian, strictly use standard Iranian Tehrani Persian (never Afghan Dari), light natural diacritics only, and prefer "یِک + اسمِ + صفت" over "اسم+ی+صفت".
+                Keep each translated segment strictly concise (~1.9 words per second max) so spoken dubbing fits comfortably inside (endSec - startSec) and ends with breathing room before ${"%.1f".format(durSec)}s.
+                If target language is Persian, strictly use lively, warm contemporary Iranian Tehrani Persian (never Afghan Dari, never stiff literal wording, avoid transliterated English loanwords like ایرلاین/رزرو), smooth commas (،) instead of mid-sentence ! or semicolons, and NO dense harakat clutter.
                 Output STRICT JSON array only (no markdown):
-                [{"startSec": 0.5, "endSec": 4.2, "originalText": "...", "translatedText": "..."}]
+                [{"startSec": 0.2, "endSec": 7.6, "originalText": "...", "translatedText": "..."}]
             """.trimIndent()
             val directRes = aiService.generateMultimodal(settings, prompt, "audio/wav", b64)
             if (directRes.isSuccess) {

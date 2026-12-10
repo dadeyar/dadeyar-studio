@@ -78,6 +78,60 @@ object TimeSyncAudioEngine {
     }
 
     /**
+     * Trims leading/trailing dead silence while preserving smooth breathing cushion (`padMs`)
+     * and linear edge micro-fades (`fadeMs`) so concatenated segments never click or cut sharply.
+     */
+    fun trimSilenceWithMicroFades(
+        mono44k: ShortArray,
+        padMs: Int = 35,
+        fadeMs: Int = 14
+    ): ShortArray {
+        if (mono44k.isEmpty()) return mono44k
+        val (sSec, eSec) = detectSpeechWindow(mono44k)
+        val padSamples = (padMs * SAMPLE_RATE) / 1000
+        val sIdx = ((sSec * SAMPLE_RATE).roundToInt() - padSamples).coerceIn(0, mono44k.size - 1)
+        val eIdx = ((eSec * SAMPLE_RATE).roundToInt() + padSamples).coerceIn(sIdx + 1, mono44k.size)
+        val trimmed = mono44k.copyOfRange(sIdx, eIdx)
+        val fadeSamples = min((fadeMs * SAMPLE_RATE) / 1000, trimmed.size / 6)
+        if (fadeSamples > 0) {
+            for (i in 0 until fadeSamples) {
+                val gainIn = i.toFloat() / fadeSamples
+                trimmed[i] = (trimmed[i] * gainIn).roundToInt().toShort()
+                val tailIdx = trimmed.size - 1 - i
+                trimmed[tailIdx] = (trimmed[tailIdx] * gainIn).roundToInt().toShort()
+            }
+        }
+        return trimmed
+    }
+
+    /**
+     * Fits spoken WAV samples cleanly inside [maxAllowedSamples] using pitch-preserving WSOLA
+     * up to [maxSpeedupRatio] without rushing past natural human intelligibility.
+     */
+    fun fitSpeechSamplesToBudget(
+        mono44k: ShortArray,
+        maxAllowedSamples: Int,
+        maxSpeedupRatio: Float = 1.45f
+    ): ShortArray {
+        val clean = trimSilenceWithMicroFades(mono44k)
+        if (clean.isEmpty() || maxAllowedSamples <= 0) return clean
+        if (clean.size <= maxAllowedSamples) return clean
+        val minAllowedByRatio = (clean.size / maxSpeedupRatio.coerceIn(1.05f, 1.8f)).roundToInt().coerceAtLeast(SAMPLE_RATE / 4)
+        val targetLen = max(maxAllowedSamples, minAllowedByRatio).coerceAtLeast(1)
+        val stretched = timeStretchWsola(clean, targetLen)
+        val fadeSamples = min((12 * SAMPLE_RATE) / 1000, stretched.size / 6)
+        if (fadeSamples > 0) {
+            for (i in 0 until fadeSamples) {
+                val g = i.toFloat() / fadeSamples
+                stretched[i] = (stretched[i] * g).roundToInt().toShort()
+                val tailIdx = stretched.size - 1 - i
+                stretched[tailIdx] = (stretched[tailIdx] * g).roundToInt().toShort()
+            }
+        }
+        return stretched
+    }
+
+    /**
      * Pitch-preserving WSOLA (Waveform Similarity Overlap-Add) time-scale modification.
      */
     fun timeStretchWsola(samples: ShortArray, targetLength: Int): ShortArray {

@@ -47,10 +47,13 @@ class GeminiAudioTtsService {
             val res = synthesizeSpeech(
                 settings = settings,
                 text = "سلام، این تست صدای حرفه‌ای ایرانی جمنای است.",
-                voiceConfig = VoiceConfig(geminiVoice = GeminiVoice.DESPINA),
+                voiceConfig = VoiceConfig(
+                    geminiVoice = settings.defaultGeminiVoice,
+                    mood = settings.defaultGeminiMood
+                ),
                 outWavFile = tmpWav
             )
-            res.map { dur -> "موتور ۲ (Gemini Audio) فعال است ✅ (${channel.model} • ${"%.1f".format(dur)}s)" }
+            res.map { dur -> "موتور ۲ (Gemini Audio • ${settings.defaultGeminiVoice.titleFa}) فعال است ✅ (${channel.model} • ${"%.1f".format(dur)}s)" }
         } finally {
             tmpWav.delete()
         }

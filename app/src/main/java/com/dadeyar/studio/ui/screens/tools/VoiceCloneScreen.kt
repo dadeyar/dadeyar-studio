@@ -61,13 +61,16 @@ import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
+import com.dadeyar.studio.data.AiTtsMode
 import com.dadeyar.studio.data.AppSettings
+import com.dadeyar.studio.data.EdgePersianVoice
 import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.data.VoiceConfig
 import com.dadeyar.studio.data.VoiceEffectPreset
+import com.dadeyar.studio.data.VoiceMood
 import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.PreviewAudioPlayer
 import com.dadeyar.studio.engine.VideoAnalyzer
@@ -80,6 +83,7 @@ import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.StudioAiWorkflows
 import com.dadeyar.studio.ui.components.HelpInfoButton
 import com.dadeyar.studio.ui.components.HelpTopic
+import com.dadeyar.studio.ui.components.TtsEngineAndVoiceSelector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -123,7 +127,10 @@ fun VoiceCloneScreen(
     var inputTab by remember { mutableIntStateOf(0) } // 0 = Text-to-Clone, 1 = Voice-to-Voice
     var targetText by remember { mutableStateOf("") }
     var speed by remember { mutableFloatStateOf(1.0f) }
-    var selectedGeminiVoice by remember { mutableStateOf(GeminiVoice.DESPINA) }
+    var fallbackTtsEngine by remember(settings.aiTtsMode) { mutableStateOf(settings.aiTtsMode) }
+    var selectedEdgeVoice by remember(settings.defaultEdgeVoice) { mutableStateOf(settings.defaultEdgeVoice) }
+    var selectedGeminiVoice by remember(settings.defaultGeminiVoice) { mutableStateOf(settings.defaultGeminiVoice) }
+    var selectedGeminiMood by remember(settings.defaultGeminiMood) { mutableStateOf(settings.defaultGeminiMood) }
 
     var v2vSourceWav by remember { mutableStateOf<File?>(null) }
     var v2vDurationSec by remember { mutableFloatStateOf(0f) }
@@ -708,19 +715,22 @@ fun VoiceCloneScreen(
 
                 if (!hasElevenLabsKey) {
                     Text(
-                        "کلید ElevenLabs در تنظیمات (بخش ۲) خالی است — می‌توانید متن بالا را همین الان با گوینده ایرانی بخوانید:",
+                        "کلید ElevenLabs در تنظیمات (بخش ۲) خالی است — می‌توانید متن بالا را همین الان با یکی از ۲ موتور گوینده ایرانی بسازید:",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GeminiVoice.entries.forEach { gv ->
-                            FilterChip(
-                                selected = selectedGeminiVoice == gv,
-                                onClick = { selectedGeminiVoice = gv },
-                                label = { Text(gv.titleFa) }
-                            )
-                        }
-                    }
+                    TtsEngineAndVoiceSelector(
+                        showEngineToggle = true,
+                        selectedEngine = fallbackTtsEngine,
+                        onEngineSelected = { fallbackTtsEngine = it },
+                        selectedEdgeVoice = selectedEdgeVoice,
+                        onEdgeVoiceSelected = { selectedEdgeVoice = it },
+                        selectedGeminiVoice = selectedGeminiVoice,
+                        onGeminiVoiceSelected = { selectedGeminiVoice = it },
+                        selectedMood = selectedGeminiMood,
+                        onMoodSelected = { selectedGeminiMood = it },
+                        geminiFallbackToEdgeEnabled = settings.geminiTtsFallbackToEdge
+                    )
                 }
 
                 Button(
@@ -729,6 +739,7 @@ fun VoiceCloneScreen(
                         scope.launch {
                             isBusy = true
                             val out = File(storage.mediaDir("voice_clone"), "cloned_${System.currentTimeMillis()}.wav")
+                            var customDoneMsg: String? = null
                             val res = if (hasElevenLabsKey && refWavFile != null) {
                                 statusText = "ارسال به کلون تجاری ElevenLabs..."
                                 val loadedProfile = voiceProfiles.firstOrNull { it.id == selectedVaultProfileId }
@@ -758,29 +769,57 @@ fun VoiceCloneScreen(
                                     )
                                 } else if (GeminiTtsService.canUseOnlineTts(settings)) {
                                     statusText = "کلون ElevenLabs در دسترس نبود؛ تولید با گوینده ایرانی..."
-                                    geminiTtsService.synthesizeSpeech(
+                                    geminiTtsService.synthesizeSpeechDetailed(
                                         settings = settings,
                                         text = targetText,
-                                        voiceConfig = VoiceConfig(geminiVoice = selectedGeminiVoice),
-                                        outWavFile = out
-                                    )
+                                        voiceConfig = VoiceConfig(
+                                            edgeVoice = selectedEdgeVoice,
+                                            geminiVoice = selectedGeminiVoice,
+                                            mood = selectedGeminiMood,
+                                            speedMultiplierOverride = speed
+                                        ),
+                                        outWavFile = out,
+                                        preferredModeOverride = fallbackTtsEngine
+                                    ).map { outcome ->
+                                        if (outcome.fellBackToEdge) {
+                                            customDoneMsg = "ElevenLabs و Gemini Audio در دسترس نبودند؛ با Edge-TTS ساخته شد ✅ (${"%.1f".format(outcome.durationSec)} ثانیه)"
+                                        }
+                                        outcome.durationSec
+                                    }
                                 } else {
                                     Result.failure(voiceReadyRes.exceptionOrNull() ?: IllegalStateException("خطا در کلون ElevenLabs"))
                                 }
                             } else {
-                                statusText = "تولید صوت با گوینده ایرانی (edge-tts / Gemini Audio)..."
-                                geminiTtsService.synthesizeSpeech(
+                                statusText = if (fallbackTtsEngine == AiTtsMode.GEMINI_AUDIO) {
+                                    "تولید صوت با گوگل Gemini Audio (${selectedGeminiVoice.titleFa})..."
+                                } else {
+                                    "تولید صوت با مایکروسافت Edge-TTS (${selectedEdgeVoice.titleFa})..."
+                                }
+                                geminiTtsService.synthesizeSpeechDetailed(
                                     settings = settings,
                                     text = targetText,
-                                    voiceConfig = VoiceConfig(geminiVoice = selectedGeminiVoice),
-                                    outWavFile = out
-                                )
+                                    voiceConfig = VoiceConfig(
+                                        edgeVoice = selectedEdgeVoice,
+                                        geminiVoice = selectedGeminiVoice,
+                                        mood = selectedGeminiMood,
+                                        speedMultiplierOverride = speed
+                                    ),
+                                    outWavFile = out,
+                                    preferredModeOverride = fallbackTtsEngine
+                                ).map { outcome ->
+                                    customDoneMsg = when {
+                                        outcome.fellBackToEdge -> "Gemini Audio در دسترس نبود؛ با مایکروسافت Edge-TTS ساخته شد ✅ (${"%.1f".format(outcome.durationSec)} ثانیه)"
+                                        outcome.activeEngine == AiTtsMode.GEMINI_AUDIO -> "صدای Gemini Audio (${selectedGeminiVoice.titleFa}) آماده شد ✅ (${"%.1f".format(outcome.durationSec)} ثانیه)"
+                                        else -> "صدای Edge-TTS (${selectedEdgeVoice.titleFa}) آماده شد ✅ (${"%.1f".format(outcome.durationSec)} ثانیه)"
+                                    }
+                                    outcome.durationSec
+                                }
                             }
                             isBusy = false
                             statusText = null
                             res.onSuccess { dur ->
                                 clonedWavFile = out
-                                snackbar.showSnackbar("صدای کلون‌شده آماده شد ✅ (${"%.1f".format(dur)} ثانیه)")
+                                snackbar.showSnackbar(customDoneMsg ?: "صدای کلون‌شده آماده شد ✅ (${"%.1f".format(dur)} ثانیه)")
                             }.onFailure { err ->
                                 snackbar.showSnackbar(err.localizedMessage ?: "خطا در کلون صدا")
                             }

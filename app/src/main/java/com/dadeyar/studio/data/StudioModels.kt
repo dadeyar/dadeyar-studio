@@ -138,6 +138,12 @@ enum class VoiceGender(val titleFa: String) {
 }
 
 @Serializable
+enum class EdgePersianVoice(val neuralName: String, val titleFa: String, val gender: VoiceGender) {
+    DILARA("fa-IR-DilaraNeural", "دلارا (خانم • فارسی تهرانی)", VoiceGender.FEMALE),
+    FARID("fa-IR-FaridNeural", "فرید (آقا • فارسی تهرانی)", VoiceGender.MALE)
+}
+
+@Serializable
 enum class GeminiVoice(val apiName: String, val titleFa: String, val gender: VoiceGender) {
     DESPINA("Despina", "دسپینا (گرم و نرم تبلیغاتی)", VoiceGender.FEMALE),
     AOEDE("Aoede", "آئوده (پرانرژی و شفاف)", VoiceGender.FEMALE),
@@ -165,13 +171,18 @@ enum class VoiceSpeed(val titleFa: String, val multiplier: Float, val ttsTag: St
 @Serializable
 data class VoiceConfig(
     val source: VoiceSource = VoiceSource.FLOW_NATIVE,
+    val edgeVoice: EdgePersianVoice = EdgePersianVoice.DILARA,
     val geminiVoice: GeminiVoice = GeminiVoice.DESPINA,
     val mood: VoiceMood = VoiceMood.LUXURY,
     val speed: VoiceSpeed = VoiceSpeed.NORMAL,
+    val speedMultiplierOverride: Float? = null,
     val elevenLabsVoiceId: String = "",
     val refCloneAudioPath: String = "",
     val refCloneText: String = ""
-)
+) {
+    fun resolvedSpeedMultiplier(): Float =
+        (speedMultiplierOverride ?: speed.multiplier).coerceIn(0.65f, 1.8f)
+}
 
 @Serializable
 data class CharacterPreset(
@@ -425,11 +436,14 @@ data class AppSettings(
     val edgeTtsBaseUrl: String = "",
     val edgeTtsApiKey: String = "",
     val edgeTtsModelName: String = "edge-tts",
+    val defaultEdgeVoice: EdgePersianVoice = EdgePersianVoice.DILARA,
     // Engine 2: Google Gemini Native Audio TTS (responseModalities: ["AUDIO"])
     val geminiTtsBaseUrl: String = "",
     val geminiTtsApiKey: String = "",
     val geminiTtsModelName: String = "gemini-2.5-flash-preview-tts",
     val geminiTtsFallbackToEdge: Boolean = true,
+    val defaultGeminiVoice: GeminiVoice = GeminiVoice.DESPINA,
+    val defaultGeminiMood: VoiceMood = VoiceMood.LUXURY,
     // Commercial Voice Cloning & Speech-to-Speech (ElevenLabs - Future / API Key)
     val elevenLabsApiKey: String = "",
     val elevenLabsBaseUrl: String = "https://api.elevenlabs.io/v1",

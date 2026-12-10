@@ -43,7 +43,11 @@ object MotionVoiceSynthesizer {
             return Result.failure(IllegalArgumentException("متن نریشن سکانس خالی است."))
         }
 
-        val voiceConfig = VoiceConfig(geminiVoice = project.narratorVoice)
+        val voiceConfig = VoiceConfig(
+            edgeVoice = project.edgeVoice,
+            geminiVoice = project.narratorVoice,
+            mood = project.narratorMood
+        )
 
         return when (project.voiceSource) {
             MotionVoiceSource.MANUAL_MIC -> {
@@ -55,7 +59,7 @@ object MotionVoiceSynthesizer {
             }
 
             MotionVoiceSource.EDGE_TTS_IRANIAN -> {
-                val apiRes = geminiTtsService.synthesizeSpeech(
+                val apiRes = geminiTtsService.synthesizeSpeechDetailed(
                     settings = settings,
                     text = cleanText,
                     voiceConfig = voiceConfig,
@@ -63,12 +67,12 @@ object MotionVoiceSynthesizer {
                     preferredModeOverride = AiTtsMode.EDGE_TTS
                 )
                 if (apiRes.isSuccess) {
-                    val dur = apiRes.getOrThrow()
+                    val outcome = apiRes.getOrThrow()
                     return Result.success(
                         MotionVoiceResult(
-                            durationSec = dur,
+                            durationSec = outcome.durationSec,
                             usedFallback = false,
-                            statusMessageFa = "صدای سکانس با گوینده ایرانی «${project.narratorVoice.titleFa}» ساخته شد ✅ (${"%.1f".format(dur)}s)"
+                            statusMessageFa = "صدای سکانس با Edge-TTS «${project.edgeVoice.titleFa}» ساخته شد ✅ (${"%.1f".format(outcome.durationSec)}s)"
                         )
                     )
                 }
@@ -76,7 +80,7 @@ object MotionVoiceSynthesizer {
             }
 
             MotionVoiceSource.GEMINI_AUDIO_TTS -> {
-                val apiRes = geminiTtsService.synthesizeSpeech(
+                val apiRes = geminiTtsService.synthesizeSpeechDetailed(
                     settings = settings,
                     text = cleanText,
                     voiceConfig = voiceConfig,
@@ -84,12 +88,17 @@ object MotionVoiceSynthesizer {
                     preferredModeOverride = AiTtsMode.GEMINI_AUDIO
                 )
                 if (apiRes.isSuccess) {
-                    val dur = apiRes.getOrThrow()
+                    val outcome = apiRes.getOrThrow()
+                    val msg = if (outcome.fellBackToEdge) {
+                        "سرویس Gemini Audio در دسترس نبود؛ با Edge-TTS ساخته شد ✅ (${"%.1f".format(outcome.durationSec)}s)"
+                    } else {
+                        "صدای حرفه‌ای Gemini «${project.narratorVoice.titleFa} • ${project.narratorMood.titleFa}» آماده شد ✅ (${"%.1f".format(outcome.durationSec)}s)"
+                    }
                     return Result.success(
                         MotionVoiceResult(
-                            durationSec = dur,
-                            usedFallback = false,
-                            statusMessageFa = "صدای حرفه‌ای «${project.narratorVoice.titleFa}» آماده شد ✅ (${"%.1f".format(dur)}s)"
+                            durationSec = outcome.durationSec,
+                            usedFallback = outcome.fellBackToEdge,
+                            statusMessageFa = msg
                         )
                     )
                 }

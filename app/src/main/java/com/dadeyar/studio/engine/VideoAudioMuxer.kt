@@ -152,12 +152,21 @@ object VideoAudioMuxer {
             val vBufSize = maxInputHint.coerceIn(2 * 1024 * 1024, 4 * 1024 * 1024)
             val vBuf = ByteBuffer.allocate(vBufSize)
             val vInfo = MediaCodec.BufferInfo()
+            var maxVideoPtsUs = 0L
+            var prevVideoPtsUs = -1L
+            var lastVideoStepUs = 41_667L
             while (true) {
                 val sampleSize = extractor.readSampleData(vBuf, 0)
                 if (sampleSize < 0) break
+                val ptsUs = extractor.sampleTime.coerceAtLeast(0L)
+                if (prevVideoPtsUs >= 0L && ptsUs > prevVideoPtsUs) {
+                    lastVideoStepUs = (ptsUs - prevVideoPtsUs).coerceIn(10_000L, 120_000L)
+                }
+                prevVideoPtsUs = ptsUs
+                if (ptsUs > maxVideoPtsUs) maxVideoPtsUs = ptsUs
                 vInfo.offset = 0
                 vInfo.size = sampleSize
-                vInfo.presentationTimeUs = extractor.sampleTime
+                vInfo.presentationTimeUs = ptsUs
                 vInfo.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
                     MediaCodec.BUFFER_FLAG_KEY_FRAME
                 } else {
@@ -167,7 +176,14 @@ object VideoAudioMuxer {
                 extractor.advance()
             }
 
+            val formatDurationUs = if (videoFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                videoFormat.getLong(MediaFormat.KEY_DURATION).takeIf { it > 0L }
+            } else null
+            val maxAudioEndUs = maxOf(formatDurationUs ?: 0L, maxVideoPtsUs + lastVideoStepUs)
+                .takeIf { it > 0L } ?: Long.MAX_VALUE
+
             for ((bytes, aInfo) in encodedAudioPackets) {
+                if (aInfo.presentationTimeUs > maxAudioEndUs) break
                 muxer.writeSampleData(muxAudioTrack, ByteBuffer.wrap(bytes), aInfo)
             }
 

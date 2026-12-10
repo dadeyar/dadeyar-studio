@@ -42,20 +42,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.dadeyar.studio.data.AiTtsMode
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.DubSegment
 import com.dadeyar.studio.data.DubTargetLanguage
+import com.dadeyar.studio.data.EdgePersianVoice
 import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.data.VoiceConfig
+import com.dadeyar.studio.data.VoiceMood
 import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.DubTrackAssembler
 import com.dadeyar.studio.engine.VideoAnalyzer
 import com.dadeyar.studio.engine.VideoAudioMuxer
-import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.network.ElevenLabsService
 import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.StudioAiWorkflows
+import com.dadeyar.studio.ui.components.TtsEngineAndVoiceSelector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -63,7 +66,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private enum class DubVoiceMode(val titleFa: String) {
-    IR_TTS("گوینده ایرانی سریع (edge-tts / Gemini Audio)"),
+    EDGE_TTS("مایکروسافت Edge-TTS (دلارا / فرید • سریع و رایگان)"),
+    GEMINI_AUDIO("گوگل Gemini Audio (۶ گوینده با لحن قابل تنظیم)"),
     CLONE_ORIGINAL("کلون صدای گوینده اصلی (ElevenLabs)"),
     CLONE_CUSTOM("کلون با فایل صدای دلخواه (ElevenLabs)")
 }
@@ -89,10 +93,16 @@ fun AutoDubScreen(
     var targetLang by remember { mutableStateOf(DubTargetLanguage.PERSIAN) }
     var voiceMode by remember {
         mutableStateOf(
-            if (ElevenLabsService.isConfigured(settings)) DubVoiceMode.CLONE_ORIGINAL else DubVoiceMode.IR_TTS
+            when {
+                ElevenLabsService.isConfigured(settings) -> DubVoiceMode.CLONE_ORIGINAL
+                settings.aiTtsMode == AiTtsMode.GEMINI_AUDIO -> DubVoiceMode.GEMINI_AUDIO
+                else -> DubVoiceMode.EDGE_TTS
+            }
         )
     }
-    var selectedGeminiVoice by remember { mutableStateOf(GeminiVoice.DESPINA) }
+    var selectedEdgeVoice by remember(settings.defaultEdgeVoice) { mutableStateOf(settings.defaultEdgeVoice) }
+    var selectedGeminiVoice by remember(settings.defaultGeminiVoice) { mutableStateOf(settings.defaultGeminiVoice) }
+    var selectedGeminiMood by remember(settings.defaultGeminiMood) { mutableStateOf(settings.defaultGeminiMood) }
     var customRefWav by remember { mutableStateOf<File?>(null) }
     var keepAmbientBed by remember { mutableStateOf(true) }
 
@@ -189,16 +199,19 @@ fun AutoDubScreen(
                     Spacer(Modifier.width(6.dp))
                     Text(if (customRefWav == null) "انتخاب فایل نمونه صدای دلخواه" else "فایل نمونه انتخاب شد ✅")
                 }
-            } else if (voiceMode == DubVoiceMode.IR_TTS) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GeminiVoice.entries.forEach { gv ->
-                        FilterChip(
-                            selected = selectedGeminiVoice == gv,
-                            onClick = { selectedGeminiVoice = gv },
-                            label = { Text(gv.titleFa) }
-                        )
-                    }
-                }
+            } else if (voiceMode == DubVoiceMode.EDGE_TTS || voiceMode == DubVoiceMode.GEMINI_AUDIO) {
+                TtsEngineAndVoiceSelector(
+                    showEngineToggle = false,
+                    selectedEngine = if (voiceMode == DubVoiceMode.GEMINI_AUDIO) AiTtsMode.GEMINI_AUDIO else AiTtsMode.EDGE_TTS,
+                    onEngineSelected = {},
+                    selectedEdgeVoice = selectedEdgeVoice,
+                    onEdgeVoiceSelected = { selectedEdgeVoice = it },
+                    selectedGeminiVoice = selectedGeminiVoice,
+                    onGeminiVoiceSelected = { selectedGeminiVoice = it },
+                    selectedMood = selectedGeminiMood,
+                    onMoodSelected = { selectedGeminiMood = it },
+                    geminiFallbackToEdgeEnabled = settings.geminiTtsFallbackToEdge
+                )
             }
             if ((voiceMode == DubVoiceMode.CLONE_ORIGINAL || voiceMode == DubVoiceMode.CLONE_CUSTOM) &&
                 !ElevenLabsService.isConfigured(settings)
@@ -318,31 +331,67 @@ fun AutoDubScreen(
                                         sample
                                     }
                                     DubVoiceMode.CLONE_CUSTOM -> customRefWav
-                                    DubVoiceMode.IR_TTS -> null
+                                    DubVoiceMode.EDGE_TTS, DubVoiceMode.GEMINI_AUDIO -> null
                                 }
 
-                                if (voiceMode != DubVoiceMode.IR_TTS && (refFile == null || !refFile.exists())) {
+                                if ((voiceMode == DubVoiceMode.CLONE_ORIGINAL || voiceMode == DubVoiceMode.CLONE_CUSTOM) &&
+                                    (refFile == null || !refFile.exists())
+                                ) {
                                     snackbar.showSnackbar("نمونه صدای مرجع آماده نیست.")
                                     return@launch
                                 }
 
-                                var usedOnlineFallback = false
+                                var usedEdgeFallbackFromElevenLabs = false
+                                var usedEdgeFallbackFromGemini = false
                                 var clonedElevenLabsVoiceId: String? = null
+                                val chosenEngineMode = if (voiceMode == DubVoiceMode.GEMINI_AUDIO) {
+                                    AiTtsMode.GEMINI_AUDIO
+                                } else {
+                                    AiTtsMode.EDGE_TTS
+                                }
+
                                 for ((i, seg) in segments.withIndex()) {
                                     progressRatio = (i + 1).toFloat() / (segments.size + 1).toFloat()
                                     progressMessage = "تولید صدای دوبله بخش ${i + 1} از ${segments.size}..."
                                     val segWav = File(workDir, "dub_seg_${i}_${System.currentTimeMillis()}.wav")
-                                    val synthRes = if (voiceMode == DubVoiceMode.IR_TTS || usedOnlineFallback || !ElevenLabsService.isConfigured(settings)) {
-                                        if (voiceMode != DubVoiceMode.IR_TTS && !ElevenLabsService.isConfigured(settings)) {
-                                            usedOnlineFallback = true
+                                    val slotSec = (seg.endSec - seg.startSec).coerceAtLeast(0.8f)
+                                    val wordCount = seg.translatedText.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+                                    val wordsPerSec = wordCount.toFloat() / slotSec
+                                    val dynamicSpeed = when {
+                                        wordsPerSec > 3.1f -> 1.18f
+                                        wordsPerSec > 2.5f -> 1.10f
+                                        wordsPerSec < 1.2f && slotSec >= 2.8f -> 0.96f
+                                        else -> 1.0f
+                                    }
+                                    val segVoiceConfig = VoiceConfig(
+                                        edgeVoice = selectedEdgeVoice,
+                                        geminiVoice = selectedGeminiVoice,
+                                        mood = selectedGeminiMood,
+                                        speedMultiplierOverride = dynamicSpeed
+                                    )
+
+                                    val synthRes: Result<Float> = if (
+                                        voiceMode == DubVoiceMode.EDGE_TTS ||
+                                        voiceMode == DubVoiceMode.GEMINI_AUDIO ||
+                                        usedEdgeFallbackFromElevenLabs ||
+                                        !ElevenLabsService.isConfigured(settings)
+                                    ) {
+                                        if ((voiceMode == DubVoiceMode.CLONE_ORIGINAL || voiceMode == DubVoiceMode.CLONE_CUSTOM) &&
+                                            !ElevenLabsService.isConfigured(settings)
+                                        ) {
+                                            usedEdgeFallbackFromElevenLabs = true
                                         }
                                         if (i > 0) delay(250L)
-                                        geminiTtsService.synthesizeSpeech(
+                                        geminiTtsService.synthesizeSpeechDetailed(
                                             settings = settings,
                                             text = seg.translatedText,
-                                            voiceConfig = VoiceConfig(geminiVoice = selectedGeminiVoice),
-                                            outWavFile = segWav
-                                        )
+                                            voiceConfig = segVoiceConfig,
+                                            outWavFile = segWav,
+                                            preferredModeOverride = if (usedEdgeFallbackFromElevenLabs) AiTtsMode.EDGE_TTS else chosenEngineMode
+                                        ).map { outcome ->
+                                            if (outcome.fellBackToEdge) usedEdgeFallbackFromGemini = true
+                                            outcome.durationSec
+                                        }
                                     } else {
                                         if (clonedElevenLabsVoiceId == null) {
                                             progressMessage = "ایجاد کلون صوتی روی ElevenLabs برای بخش‌های دوبله..."
@@ -357,7 +406,7 @@ fun AutoDubScreen(
                                                 val cloneErr = cloneRes.exceptionOrNull()
                                                 if (GeminiTtsService.canUseOnlineTts(settings)) {
                                                     progressMessage = "کلون ElevenLabs در دسترس نبود؛ ادامه دوبله بخش ${i + 1} با گوینده ایرانی..."
-                                                    usedOnlineFallback = true
+                                                    usedEdgeFallbackFromElevenLabs = true
                                                 } else {
                                                     snackbar.showSnackbar(cloneErr?.localizedMessage ?: "خطا در کلون صدای ElevenLabs")
                                                     return@launch
@@ -365,31 +414,33 @@ fun AutoDubScreen(
                                             }
                                         }
 
-                                        if (usedOnlineFallback) {
-                                            geminiTtsService.synthesizeSpeech(
+                                        if (usedEdgeFallbackFromElevenLabs) {
+                                            geminiTtsService.synthesizeSpeechDetailed(
                                                 settings = settings,
                                                 text = seg.translatedText,
-                                                voiceConfig = VoiceConfig(geminiVoice = selectedGeminiVoice),
-                                                outWavFile = segWav
-                                            )
+                                                voiceConfig = segVoiceConfig,
+                                                outWavFile = segWav,
+                                                preferredModeOverride = AiTtsMode.EDGE_TTS
+                                            ).map { it.durationSec }
                                         } else {
                                             val elRes = elevenLabsService.synthesizeTextToSpeech(
                                                 settings = settings,
                                                 voiceId = clonedElevenLabsVoiceId!!,
                                                 text = seg.translatedText,
-                                                speed = 1.0f,
+                                                speed = dynamicSpeed,
                                                 outWavFile = segWav
                                             )
                                             if (elRes.isFailure && GeminiTtsService.canUseOnlineTts(settings)) {
                                                 progressMessage = "ادامه بخش ${i + 1} با گوینده ایرانی آنلاین..."
-                                                val fallbackRes = geminiTtsService.synthesizeSpeech(
+                                                val fallbackRes = geminiTtsService.synthesizeSpeechDetailed(
                                                     settings = settings,
                                                     text = seg.translatedText,
-                                                    voiceConfig = VoiceConfig(geminiVoice = selectedGeminiVoice),
-                                                    outWavFile = segWav
-                                                )
+                                                    voiceConfig = segVoiceConfig,
+                                                    outWavFile = segWav,
+                                                    preferredModeOverride = AiTtsMode.EDGE_TTS
+                                                ).map { it.durationSec }
                                                 if (fallbackRes.isSuccess) {
-                                                    usedOnlineFallback = true
+                                                    usedEdgeFallbackFromElevenLabs = true
                                                     fallbackRes
                                                 } else {
                                                     elRes
@@ -406,14 +457,15 @@ fun AutoDubScreen(
                                     synthesizedFiles.add(seg.startSec to segWav)
                                 }
 
-                                progressMessage = "در حال میکس صدای دوبله و ترکیب نهایی با تصویر..."
+                                progressMessage = "در حال همگام‌سازی زمانی، میکس صدای دوبله و ترکیب نهایی با تصویر..."
                                 withContext(Dispatchers.IO) {
                                     DubTrackAssembler.assembleDubTrackFromFile(
                                         totalDurationSec = videoDurationSec,
                                         segments = synthesizedFiles,
                                         originalWavFile = if (keepAmbientBed) origWav else null,
                                         keepAmbientBed = keepAmbientBed,
-                                        outWavFile = mixedWav
+                                        outWavFile = mixedWav,
+                                        strictFitToTotalDuration = true
                                     )
                                 }
 
@@ -421,10 +473,10 @@ fun AutoDubScreen(
                                 val muxRes = VideoAudioMuxer.muxVideoWithDubbedWav(context, videoUri, mixedWav, outMp4)
                                 muxRes.onSuccess { file ->
                                     outputMp4File = file
-                                    val fbMsg = if (usedOnlineFallback) {
-                                        "ویدئوی دوبله‌شده ساخته شد ✅ (تولید صوت با گوینده ایرانی آنلاین انجام شد)"
-                                    } else {
-                                        "ویدئوی دوبله‌شده با موفقیت ساخته شد ✅"
+                                    val fbMsg = when {
+                                        usedEdgeFallbackFromElevenLabs -> "ویدئوی دوبله‌شده ساخته شد ✅ (کلون ElevenLabs در دسترس نبود؛ با Edge-TTS تولید شد)"
+                                        usedEdgeFallbackFromGemini -> "ویدئوی دوبله‌شده ساخته شد ✅ (Gemini Audio در دسترس نبود؛ با Edge-TTS تولید شد)"
+                                        else -> "ویدئوی دوبله‌شده همگام با زمان تصویر ساخته شد ✅"
                                     }
                                     snackbar.showSnackbar(fbMsg)
                                 }.onFailure { err ->

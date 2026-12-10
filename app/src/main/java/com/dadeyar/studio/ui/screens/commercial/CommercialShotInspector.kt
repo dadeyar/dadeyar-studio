@@ -54,8 +54,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.dadeyar.studio.data.AiTtsMode
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.CharacterPreset
+import com.dadeyar.studio.data.EdgePersianVoice
 import com.dadeyar.studio.data.EnvironmentPreset
 import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.ProductAsset
@@ -68,6 +70,7 @@ import com.dadeyar.studio.data.StudioStorage
 import com.dadeyar.studio.data.VideoGenSource
 import com.dadeyar.studio.data.VoiceConfig
 import com.dadeyar.studio.data.VoiceEffectPreset
+import com.dadeyar.studio.data.VoiceMood
 import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.FlowDownloadsHelper
 import com.dadeyar.studio.engine.LipSyncVoiceReplacer
@@ -80,6 +83,7 @@ import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.StudioAiWorkflows
 import com.dadeyar.studio.ui.components.HelpInfoButton
 import com.dadeyar.studio.ui.components.HelpTopic
+import com.dadeyar.studio.ui.components.TtsEngineAndVoiceSelector
 import com.dadeyar.studio.ui.components.InlineVideoPreviewCard
 import com.dadeyar.studio.ui.components.StudioTooltip
 import com.dadeyar.studio.ui.components.StudioTooltipIconButton
@@ -133,7 +137,10 @@ fun CommercialShotInspector(
         )
     }
     var replacingVoice by remember { mutableStateOf(false) }
-    var directNarratorVoice by remember(selectedScene.id) { mutableStateOf(GeminiVoice.DESPINA) }
+    var directTtsEngine by remember(selectedScene.id, settings.aiTtsMode) { mutableStateOf(settings.aiTtsMode) }
+    var directEdgeVoice by remember(selectedScene.id, settings.defaultEdgeVoice) { mutableStateOf(settings.defaultEdgeVoice) }
+    var directNarratorVoice by remember(selectedScene.id, settings.defaultGeminiVoice) { mutableStateOf(settings.defaultGeminiVoice) }
+    var directNarratorMood by remember(selectedScene.id, settings.defaultGeminiMood) { mutableStateOf(settings.defaultGeminiMood) }
     val directTtsService = remember { GeminiTtsService() }
     val voicePreviewPlayer = remember { PreviewAudioPlayer() }
     var playingConvertedVoice by remember { mutableStateOf(false) }
@@ -624,40 +631,55 @@ fun CommercialShotInspector(
                     }
                 }
 
-                // Direct Persian Narrator TTS (always available even without cloned voice profiles or HF quota)
-                Text("تولید مستقیم صدای گوینده فارسی (سریع و بدون کلون):", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    GeminiVoice.entries.forEach { gv ->
-                        FilterChip(
-                            selected = directNarratorVoice == gv,
-                            onClick = { directNarratorVoice = gv },
-                            label = { Text(gv.titleFa) }
-                        )
-                    }
-                }
+                // Direct Persian Narrator TTS (cleanly separated between Edge-TTS & Gemini Audio)
+                Text("تولید مستقیم صدای گوینده فارسی (بدون کلون):", style = MaterialTheme.typography.labelLarge)
+                TtsEngineAndVoiceSelector(
+                    showEngineToggle = true,
+                    selectedEngine = directTtsEngine,
+                    onEngineSelected = { directTtsEngine = it },
+                    selectedEdgeVoice = directEdgeVoice,
+                    onEdgeVoiceSelected = { directEdgeVoice = it },
+                    selectedGeminiVoice = directNarratorVoice,
+                    onGeminiVoiceSelected = { directNarratorVoice = it },
+                    selectedMood = directNarratorMood,
+                    onMoodSelected = { directNarratorMood = it },
+                    geminiFallbackToEdgeEnabled = settings.geminiTtsFallbackToEdge
+                )
                 OutlinedButton(
                     enabled = !replacingVoice && selectedScene.dialogueFaDiacritized.isNotBlank(),
                     onClick = {
                         scope.launch {
                             replacingVoice = true
                             val outWav = File(storage.mediaDir("lip_sync_voice"), "tts_${selSceneIdx}_${System.currentTimeMillis()}.wav")
-                            val res = directTtsService.synthesizeSpeech(
+                            val res = directTtsService.synthesizeSpeechDetailed(
                                 settings = settings,
                                 text = selectedScene.dialogueFaDiacritized,
-                                voiceConfig = VoiceConfig(geminiVoice = directNarratorVoice),
-                                outWavFile = outWav
+                                voiceConfig = VoiceConfig(
+                                    edgeVoice = directEdgeVoice,
+                                    geminiVoice = directNarratorVoice,
+                                    mood = directNarratorMood
+                                ),
+                                outWavFile = outWav,
+                                preferredModeOverride = directTtsEngine
                             )
                             replacingVoice = false
-                            res.onSuccess { dur ->
+                            res.onSuccess { outcome ->
+                                val methodLabel = if (outcome.activeEngine == AiTtsMode.GEMINI_AUDIO) {
+                                    "Gemini Audio (${directNarratorVoice.titleFa} • ${directNarratorMood.titleFa})"
+                                } else if (outcome.fellBackToEdge) {
+                                    "Edge-TTS (فالبک خودکار پس از نبود Gemini Audio)"
+                                } else {
+                                    "مایکروسافت Edge-TTS (${directEdgeVoice.titleFa})"
+                                }
                                 val list = project.scenes.toMutableList()
                                 list[selSceneIdx] = selectedScene.copy(
                                     convertedVoiceWavPath = outWav.absolutePath,
-                                    convertedVoiceMethodFa = "گوینده هوشمند فارسی (${directNarratorVoice.titleFa})",
+                                    convertedVoiceMethodFa = methodLabel,
                                     audioChoice = SceneAudioChoice.CUSTOM_VOICEOVER
                                 )
                                 onUpdate(project.copy(scenes = list))
                                 onVoiceUpdated()
-                                onShowMessage("صدای گوینده شات ${selSceneIdx + 1} ساخته شد ✅ (${"%.1f".format(dur)}s)")
+                                onShowMessage("صدای شات ${selSceneIdx + 1} با $methodLabel ساخته شد ✅ (${"%.1f".format(outcome.durationSec)}s)")
                             }.onFailure { err ->
                                 onShowMessage(err.localizedMessage ?: "خطا در تولید صدای گوینده شات")
                             }
@@ -667,7 +689,13 @@ fun CommercialShotInspector(
                 ) {
                     Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("تولید صدای گوینده هوشمند فارسی (سریع و بدون کلون)")
+                    Text(
+                        if (directTtsEngine == AiTtsMode.GEMINI_AUDIO) {
+                            "تولید با گوگل Gemini Audio (${directNarratorVoice.titleFa})"
+                        } else {
+                            "تولید با مایکروسافت Edge-TTS (${directEdgeVoice.titleFa})"
+                        }
+                    )
                 }
 
                 if (hasConverted) {

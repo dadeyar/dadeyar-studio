@@ -99,11 +99,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.dadeyar.studio.data.AiTtsMode
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
-import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.SceneTransitionStyle
+import com.dadeyar.studio.ui.components.TtsEngineAndVoiceSelector
 import com.dadeyar.studio.engine.AudioDecoder
 import com.dadeyar.studio.engine.ImageTargetPreset
 import com.dadeyar.studio.engine.OfflineAndroidTtsEngine
@@ -1386,23 +1387,36 @@ private fun MotionScenesAndTemplatesTab(
             }
         }
 
-        if (project.voiceSource in listOf(
+        if (project.voiceSource == MotionVoiceSource.GEMINI_AUDIO_TTS) {
+            TtsEngineAndVoiceSelector(
+                showEngineToggle = false,
+                selectedEngine = AiTtsMode.GEMINI_AUDIO,
+                onEngineSelected = {},
+                selectedEdgeVoice = project.edgeVoice,
+                onEdgeVoiceSelected = { onUpdateProject(project.copy(edgeVoice = it)) },
+                selectedGeminiVoice = project.narratorVoice,
+                onGeminiVoiceSelected = { onUpdateProject(project.copy(narratorVoice = it)) },
+                selectedMood = project.narratorMood,
+                onMoodSelected = { onUpdateProject(project.copy(narratorMood = it)) },
+                geminiFallbackToEdgeEnabled = settings.geminiTtsFallbackToEdge
+            )
+        } else if (project.voiceSource in listOf(
                 MotionVoiceSource.EDGE_TTS_IRANIAN,
-                MotionVoiceSource.GEMINI_AUDIO_TTS,
                 MotionVoiceSource.ELEVENLABS_CLONE,
                 MotionVoiceSource.OFFLINE_ANDROID_TTS
             )
         ) {
-            Text("گوینده فارسی ایرانی (دلارا / فرید / Gemini Audio):", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GeminiVoice.entries.forEach { gv ->
-                    FilterChip(
-                        selected = project.narratorVoice == gv,
-                        onClick = { onUpdateProject(project.copy(narratorVoice = gv)) },
-                        label = { Text(gv.titleFa) }
-                    )
-                }
-            }
+            TtsEngineAndVoiceSelector(
+                showEngineToggle = false,
+                selectedEngine = AiTtsMode.EDGE_TTS,
+                onEngineSelected = {},
+                selectedEdgeVoice = project.edgeVoice,
+                onEdgeVoiceSelected = { onUpdateProject(project.copy(edgeVoice = it)) },
+                selectedGeminiVoice = project.narratorVoice,
+                onGeminiVoiceSelected = {},
+                selectedMood = project.narratorMood,
+                onMoodSelected = {}
+            )
         }
 
         val sceneWav = motionStorage.sceneAudioFile(project.id, scene.id)

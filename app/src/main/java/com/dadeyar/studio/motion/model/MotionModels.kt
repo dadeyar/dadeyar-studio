@@ -1,8 +1,10 @@
 package com.dadeyar.studio.motion.model
 
 import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.EdgePersianVoice
 import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.SceneTransitionStyle
+import com.dadeyar.studio.data.VoiceMood
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -483,7 +485,9 @@ data class MotionProject(
     val headerLabel: String = "معرفی ابزار هوش مصنوعی",
     val voiceSource: MotionVoiceSource = MotionVoiceSource.EDGE_TTS_IRANIAN,
     val selectedVoiceProfileId: String = "",
+    val edgeVoice: EdgePersianVoice = EdgePersianVoice.DILARA,
     val narratorVoice: GeminiVoice = GeminiVoice.DESPINA,
+    val narratorMood: VoiceMood = VoiceMood.LUXURY,
     val scenes: List<MotionSceneItem> = emptyList(),
     val commentCta: CommentCtaConfig = CommentCtaConfig(),
     val rawVideoFileName: String? = null,

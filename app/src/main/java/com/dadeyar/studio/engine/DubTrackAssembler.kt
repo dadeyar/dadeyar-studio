@@ -96,27 +96,72 @@ object DubTrackAssembler {
         segments: List<Pair<Float, File>>,
         originalWavFile: File?,
         keepAmbientBed: Boolean,
-        outWavFile: File
+        outWavFile: File,
+        strictFitToTotalDuration: Boolean = false
     ): Float {
-        var requiredSamples = (totalDurationSec.coerceAtLeast(1f).toDouble() * SAMPLE_RATE).roundToLong()
+        val totalTargetSamples = (totalDurationSec.coerceAtLeast(0.5f).toDouble() * SAMPLE_RATE).roundToLong()
+        var requiredSamples = totalTargetSamples
 
         data class PlacedFile(val start: Long, val end: Long, val samples: ShortArray)
         val sorted = segments.sortedBy { it.first }
+        val loadedSegments = sorted.mapNotNull { (startSec, file) ->
+            if (!file.exists()) return@mapNotNull null
+            val rawMono = WavUtils.toMono44100(WavUtils.readWav(file))
+            if (rawMono.isEmpty()) return@mapNotNull null
+            val trimmed = TimeSyncAudioEngine.trimSilenceWithMicroFades(rawMono)
+            if (trimmed.isEmpty()) null else startSec to trimmed
+        }
+
         val placements = mutableListOf<PlacedFile>()
         var cursorSample = 0L
-        val gapSamples = (0.08 * SAMPLE_RATE).roundToLong()
+        val gapSamples = (if (strictFitToTotalDuration) 0.045 * SAMPLE_RATE else 0.08 * SAMPLE_RATE).roundToLong()
 
-        for ((startSec, file) in sorted) {
-            if (!file.exists()) continue
-            val wav = WavUtils.readWav(file)
-            val mono = WavUtils.toMono44100(wav)
-            if (mono.isEmpty()) continue
+        for ((idx, pair) in loadedSegments.withIndex()) {
+            val (startSec, rawMono) = pair
             val desiredStart = (startSec.coerceAtLeast(0f).toDouble() * SAMPLE_RATE).roundToLong()
-            val actualStart = max(desiredStart, cursorSample)
-            val actualEnd = actualStart + mono.size.toLong()
-            placements.add(PlacedFile(actualStart, actualEnd, mono))
+            var actualStart = max(desiredStart, cursorSample)
+
+            val mono = if (strictFitToTotalDuration) {
+                // Leave natural room inside the video so later segments never overflow past total video duration.
+                val remainingClips = (loadedSegments.size - 1 - idx).coerceAtLeast(0)
+                val reservedTailSamples = remainingClips * ((0.85 * SAMPLE_RATE).roundToLong() + gapSamples)
+                val maxEndForCurrent = (totalTargetSamples - reservedTailSamples - (0.16 * SAMPLE_RATE).roundToLong())
+                    .coerceAtLeast(actualStart + (SAMPLE_RATE / 2))
+                    .coerceAtMost(totalTargetSamples)
+                if (actualStart + rawMono.size > maxEndForCurrent) {
+                    // Pull slightly earlier into free gap (even to startSec slightly earlier) so tail syllable isn't compressed.
+                    val overflow = (actualStart + rawMono.size) - maxEndForCurrent
+                    actualStart = max(cursorSample, actualStart - overflow)
+                }
+                val budgetSamples = (maxEndForCurrent - actualStart).coerceAtLeast((SAMPLE_RATE * 0.45).roundToLong()).toInt()
+                if (rawMono.size > budgetSamples) {
+                    TimeSyncAudioEngine.fitSpeechSamplesToBudget(mono44k = rawMono, maxAllowedSamples = budgetSamples, maxSpeedupRatio = 1.38f)
+                } else {
+                    rawMono
+                }
+            } else {
+                rawMono
+            }
+
+            if (strictFitToTotalDuration && actualStart >= totalTargetSamples - (SAMPLE_RATE / 10)) {
+                continue
+            }
+            val clampedMono = if (strictFitToTotalDuration && actualStart + mono.size > totalTargetSamples) {
+                val fitCount = (totalTargetSamples - actualStart).toInt().coerceAtLeast(1)
+                TimeSyncAudioEngine.fitSpeechSamplesToBudget(mono, fitCount, maxSpeedupRatio = 1.65f)
+                    .let { fitted ->
+                        if (fitted.size > fitCount) fitted.copyOfRange(0, fitCount) else fitted
+                    }
+            } else {
+                mono
+            }
+
+            val actualEnd = actualStart + clampedMono.size.toLong()
+            placements.add(PlacedFile(actualStart, actualEnd, clampedMono))
             cursorSample = actualEnd + gapSamples
-            requiredSamples = max(requiredSamples, actualEnd)
+            if (!strictFitToTotalDuration) {
+                requiredSamples = max(requiredSamples, actualEnd)
+            }
         }
 
         val origHdr = if (keepAmbientBed && originalWavFile != null) {
@@ -126,7 +171,11 @@ object DubTrackAssembler {
             origHdr.dataSize / (origHdr.channels.coerceAtLeast(1) * 2L)
         } else 0L
 
-        val finalLen = max(requiredSamples, max(origSamples, SAMPLE_RATE.toLong()))
+        val finalLen = if (strictFitToTotalDuration) {
+            totalTargetSamples.coerceAtLeast(SAMPLE_RATE / 2L)
+        } else {
+            max(requiredSamples, max(origSamples, SAMPLE_RATE.toLong()))
+        }
         val rawPcm = File(outWavFile.parentFile ?: File("."), "dub_raw_${System.currentTimeMillis()}.raw")
         rawPcm.parentFile?.mkdirs()
 
@@ -183,7 +232,7 @@ object DubTrackAssembler {
                         }
 
                         for (i in 0 until n) {
-                            val targetDuck = if (activeChunk[i]) 0.14f else 0.45f
+                            val targetDuck = if (activeChunk[i]) 0.06f else 0.22f
                             duckGain = if (duckGain > targetDuck) {
                                 max(targetDuck, duckGain - attackStep)
                             } else {
@@ -204,9 +253,15 @@ object DubTrackAssembler {
                                 .roundToInt()
                                 .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                                 .toShort()
-                            val a = abs(mixed.toInt())
+                            val fadeTailSamples = min(4000L, finalLen / 10L)
+                            val globalIdx = framePos + i
+                            val tailEnv = if (strictFitToTotalDuration && globalIdx >= finalLen - fadeTailSamples && fadeTailSamples > 0L) {
+                                ((finalLen - 1L - globalIdx).coerceAtLeast(0L).toFloat() / fadeTailSamples.toFloat())
+                            } else 1f
+                            val finalSample = (mixed * tailEnv).roundToInt().toShort()
+                            val a = abs(finalSample.toInt())
                             if (a > maxAbs) maxAbs = a
-                            byteBb.putShort(i * 2, mixed)
+                            byteBb.putShort(i * 2, finalSample)
                         }
                         bos.write(byteChunk, 0, n * 2)
                         framePos += n

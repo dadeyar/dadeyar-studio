@@ -73,8 +73,11 @@ import com.dadeyar.studio.data.AiThinkingEffort
 import com.dadeyar.studio.data.AiTtsMode
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
+import com.dadeyar.studio.data.EdgePersianVoice
+import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.data.VideoGenSource
+import com.dadeyar.studio.data.VoiceMood
 import com.dadeyar.studio.engine.OfflineAndroidTtsEngine
 import com.dadeyar.studio.engine.OfflineTtsStatus
 import com.dadeyar.studio.network.AiImageGeneratorService
@@ -1081,6 +1084,16 @@ fun SettingsScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
+                            Text("صدای پیش‌فرض مایکروسافت (دلارا / فرید):", style = MaterialTheme.typography.labelLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                EdgePersianVoice.entries.forEach { ev ->
+                                    FilterChip(
+                                        selected = draft.defaultEdgeVoice == ev,
+                                        onClick = { draft = draft.copy(defaultEdgeVoice = ev); savedToast = false },
+                                        label = { Text(ev.titleFa) }
+                                    )
+                                }
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedButton(
                                     enabled = !testingEdgeTts,
@@ -1174,6 +1187,26 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                            Text("صدای پیش‌فرض Gemini Audio:", style = MaterialTheme.typography.labelLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                GeminiVoice.entries.forEach { gv ->
+                                    FilterChip(
+                                        selected = draft.defaultGeminiVoice == gv,
+                                        onClick = { draft = draft.copy(defaultGeminiVoice = gv); savedToast = false },
+                                        label = { Text(gv.titleFa) }
+                                    )
+                                }
+                            }
+                            Text("لحن پیش‌فرض Gemini Audio:", style = MaterialTheme.typography.labelLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                VoiceMood.entries.forEach { m ->
+                                    FilterChip(
+                                        selected = draft.defaultGeminiMood == m,
+                                        onClick = { draft = draft.copy(defaultGeminiMood = m); savedToast = false },
+                                        label = { Text(m.titleFa) }
+                                    )
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1184,6 +1217,16 @@ fun SettingsScreen(
                                     checked = draft.geminiTtsFallbackToEdge,
                                     onCheckedChange = { draft = draft.copy(geminiTtsFallbackToEdge = it); savedToast = false }
                                 )
+                            }
+                            Text("صدای پیش‌فرض مایکروسافت (دلارا / فرید):", style = MaterialTheme.typography.labelLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                EdgePersianVoice.entries.forEach { ev ->
+                                    FilterChip(
+                                        selected = draft.defaultEdgeVoice == ev,
+                                        onClick = { draft = draft.copy(defaultEdgeVoice = ev); savedToast = false },
+                                        label = { Text(ev.titleFa) }
+                                    )
+                                }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedButton(
@@ -1276,6 +1319,16 @@ fun SettingsScreen(
                                     checked = draft.elevenLabsUseGatewayRelay,
                                     onCheckedChange = { draft = draft.copy(elevenLabsUseGatewayRelay = it); savedToast = false }
                                 )
+                            }
+                            Text("صدای پیش‌فرض مایکروسافت (دلارا / فرید):", style = MaterialTheme.typography.labelLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                EdgePersianVoice.entries.forEach { ev ->
+                                    FilterChip(
+                                        selected = draft.defaultEdgeVoice == ev,
+                                        onClick = { draft = draft.copy(defaultEdgeVoice = ev); savedToast = false },
+                                        label = { Text(ev.titleFa) }
+                                    )
+                                }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedButton(

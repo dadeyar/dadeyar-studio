@@ -1,7 +1,10 @@
 package com.dadeyar.studio
 
 import com.dadeyar.studio.data.AppSettings
+import com.dadeyar.studio.data.EdgePersianVoice
 import com.dadeyar.studio.data.GeminiVoice
+import com.dadeyar.studio.data.VoiceConfig
+import com.dadeyar.studio.data.VoiceMood
 import com.dadeyar.studio.engine.MissingPersianOfflineVoiceException
 import com.dadeyar.studio.engine.OfflineAndroidTtsEngine
 import com.dadeyar.studio.engine.WavUtils
@@ -173,5 +176,19 @@ class VoiceOverReliabilityTests {
 
         val englishCandidates = GeminiTtsService.buildOpenAiSpeechCandidates("", "Welcome to Dadeyar Studio", GeminiVoice.DESPINA)
         assertEquals("edge-tts" to "en-US-JennyNeural", englishCandidates.first())
+
+        val directFarid = com.dadeyar.studio.network.EdgeTtsService.buildEdgeTtsCandidates("", "سلام ایران", EdgePersianVoice.FARID)
+        assertEquals("edge-tts" to "fa-IR-FaridNeural", directFarid.first())
+
+        val vc = VoiceConfig(
+            edgeVoice = EdgePersianVoice.FARID,
+            geminiVoice = GeminiVoice.ORION,
+            mood = VoiceMood.EXCITED,
+            speedMultiplierOverride = 1.18f
+        )
+        assertEquals(1.18f, vc.resolvedSpeedMultiplier(), 0.001f)
+        val gemPrompt = com.dadeyar.studio.engine.PersianSpeechNormalizer.prepareForGeminiAudio("خبر فوری", vc)
+        assertTrue(gemPrompt.contains("energetic upbeat persuasive tone"))
+        assertTrue(gemPrompt.contains("brisk lively pace"))
     }
 }

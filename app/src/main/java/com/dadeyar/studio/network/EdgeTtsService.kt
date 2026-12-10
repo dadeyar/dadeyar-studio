@@ -1,6 +1,7 @@
 package com.dadeyar.studio.network
 
 import com.dadeyar.studio.data.AppSettings
+import com.dadeyar.studio.data.EdgePersianVoice
 import com.dadeyar.studio.data.GeminiVoice
 import com.dadeyar.studio.data.VoiceConfig
 import com.dadeyar.studio.data.VoiceGender
@@ -43,10 +44,10 @@ class EdgeTtsService {
             val res = synthesizeSpeech(
                 settings = settings,
                 text = "سلام، صدای ایرانی تهرانی روی موتور ادج تی‌تی‌اس آماده است.",
-                voiceConfig = VoiceConfig(geminiVoice = GeminiVoice.DESPINA),
+                voiceConfig = VoiceConfig(edgeVoice = settings.defaultEdgeVoice),
                 outWavFile = tmpWav
             )
-            res.map { dur -> "موتور ۱ (edge-tts ایران) فعال است ✅ (${"%.1f".format(dur)}s)" }
+            res.map { dur -> "موتور ۱ (edge-tts • ${settings.defaultEdgeVoice.titleFa}) فعال است ✅ (${"%.1f".format(dur)}s)" }
         } finally {
             tmpWav.delete()
         }
@@ -71,9 +72,10 @@ class EdgeTtsService {
         val candidates = buildEdgeTtsCandidates(
             customModel = channel.model,
             text = preparedText,
-            geminiVoice = voiceConfig.geminiVoice
+            edgeVoice = voiceConfig.edgeVoice
         )
         val endpoint = AiProviderService.buildOpenAiSpeechEndpoint(channel.baseUrl)
+        val targetSpeed = voiceConfig.resolvedSpeedMultiplier()
 
         var lastErrorMsg = "خطای سرویس گوینده edge-tts (/v1/audio/speech)"
         var lastErrorCode = 0
@@ -82,7 +84,7 @@ class EdgeTtsService {
                 model = ttsModel,
                 inputText = preparedText,
                 voice = targetVoice,
-                speed = voiceConfig.speed.multiplier
+                speed = targetSpeed
             )
             try {
                 val snapshot = GatewayRateLimitSupport.executeWithRetry(
@@ -152,15 +154,20 @@ class EdgeTtsService {
         fun canUse(settings: AppSettings): Boolean =
             ApiChannelResolver.resolveEdgeTtsChannel(settings).apiKey.isNotBlank()
 
+        fun mapToIranianEdgeVoice(edgeVoice: EdgePersianVoice): String = edgeVoice.neuralName
+
         fun mapToIranianEdgeVoice(geminiVoice: GeminiVoice): String = when (geminiVoice.gender) {
             VoiceGender.FEMALE -> "fa-IR-DilaraNeural"
             VoiceGender.MALE -> "fa-IR-FaridNeural"
         }
 
-        fun mapToEnglishEdgeVoice(geminiVoice: GeminiVoice): String = when (geminiVoice.gender) {
+        fun mapToEnglishEdgeVoice(gender: VoiceGender): String = when (gender) {
             VoiceGender.FEMALE -> "en-US-JennyNeural"
             VoiceGender.MALE -> "en-US-GuyNeural"
         }
+
+        fun mapToEnglishEdgeVoice(geminiVoice: GeminiVoice): String =
+            mapToEnglishEdgeVoice(geminiVoice.gender)
 
         fun mapToOpenAiFallbackVoice(geminiVoice: GeminiVoice): String = when (geminiVoice) {
             GeminiVoice.DESPINA -> "nova"
@@ -169,6 +176,31 @@ class EdgeTtsService {
             GeminiVoice.PUCK -> "echo"
             GeminiVoice.CHARON -> "onyx"
             GeminiVoice.ORION -> "fable"
+        }
+
+        fun buildEdgeTtsCandidates(
+            customModel: String,
+            text: String,
+            edgeVoice: EdgePersianVoice
+        ): List<Pair<String, String>> {
+            val cleanModel = customModel.trim().ifBlank { "edge-tts" }
+            val isPersian = WavUtils.containsPersianOrArabic(text)
+            val faIrVoice = mapToIranianEdgeVoice(edgeVoice)
+            val enVoice = mapToEnglishEdgeVoice(edgeVoice.gender)
+            val openAiVoice = if (edgeVoice.gender == VoiceGender.FEMALE) "nova" else "onyx"
+            return if (isPersian) {
+                buildList {
+                    add(cleanModel to faIrVoice)
+                    add("edge-tts" to faIrVoice)
+                    add("tts-1" to openAiVoice)
+                }.distinct()
+            } else {
+                buildList {
+                    add(cleanModel to enVoice)
+                    add("edge-tts" to enVoice)
+                    add("tts-1" to openAiVoice)
+                }.distinct()
+            }
         }
 
         fun buildEdgeTtsCandidates(

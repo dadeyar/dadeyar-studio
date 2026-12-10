@@ -25,6 +25,9 @@ DIACRITIC ACCURACY RULE:
     private val tatweelAndInvisibleRegex = Regex("[\\u0640\\u200B\\uFEFF]")
     private val heavyNonIranianTtsMarks = Regex("[\\u064B\\u064C\\u064D\\u0652]") // except keeping Fathatan via placeholder if needed
     private val overheavyKeepOnlyTanwinA = Regex("[\\u064C\\u064D\\u0652\\u0670]")
+    // Azure/Edge fa-IR neural voices handle natural Iranian prosody best with clean connected script;
+    // inline Fatha/Damma/Kasra/Shadda harakat break syllable rhythm into robotic choppy fragments.
+    private val edgeBreakingHarakatRegex = Regex("[\\u064C\\u064D\\u064E\\u064F\\u0650\\u0651\\u0652\\u0670]")
     private val multiSpaceRegex = Regex("[ \\t\\xA0]+")
     private val spaceBeforePunctRegex = Regex("\\s+([،؛؟!.])")
     private val spaceAfterPunctRegex = Regex("([،؛؟!])([^\\s\\d«»\"'])")
@@ -65,11 +68,29 @@ DIACRITIC ACCURACY RULE:
     }
 
     /**
-     * Prepares crisp, smooth Iranian Persian input for Microsoft Edge-TTS (`fa-IR-DilaraNeural` /
-     * `fa-IR-FaridNeural`) and ElevenLabs: preserves helpful vowels & tashdid while removing
-     * sukoon (`ْ`), dammatan/kasratan, and tatweel that trigger syllable clipping.
+     * Prepares crisp, smooth, natural-sounding Iranian Persian input for Microsoft Edge-TTS
+     * (`fa-IR-DilaraNeural` / `fa-IR-FaridNeural`): strips inline short-vowel harakat
+     * (`َ ُ ِ ّ ْ`) that force neural TTS into stiff syllable-by-syllable choppy rhythm,
+     * replaces jarring semicolons with flowing commas, and preserves natural Persian wording.
      */
     fun prepareForEdgeTts(raw: String): String {
+        val normalized = normalizePersianGlyphs(raw)
+        if (normalized.isBlank()) return ""
+        val stripped = edgeBreakingHarakatRegex.replace(normalized, "")
+            .replace('؛', '،')
+            .replace(';', '،')
+        // Convert mid-sentence '!' or '؟' (followed by more words on the same line) to '،'
+        // so Edge-TTS takes a natural 180ms breath instead of a jarring ~950ms dead stop.
+        val smoothFlow = stripped.replace(Regex("([!؟])(?=\\s+\\S)"), "،")
+        return smoothFlow
+            .replace(Regex("[،]{2,}"), "،")
+            .trim()
+    }
+
+    /**
+     * Keeps targeted light vowels when desired for Google Flow prompts or offline Android TTS.
+     */
+    fun prepareLightDiacritized(raw: String): String {
         val normalized = normalizePersianGlyphs(raw)
         if (normalized.isBlank()) return ""
         return overheavyKeepOnlyTanwinA.replace(normalized, "").trim()
@@ -81,10 +102,16 @@ DIACRITIC ACCURACY RULE:
      */
     fun prepareForGeminiAudio(raw: String, voiceConfig: VoiceConfig): String {
         val cleaned = normalizePersianGlyphs(raw)
+        val effSpeed = voiceConfig.resolvedSpeedMultiplier()
+        val paceTag = when {
+            voiceConfig.speedMultiplierOverride != null && effSpeed >= 1.10f -> "brisk lively pace"
+            voiceConfig.speedMultiplierOverride != null && effSpeed <= 0.92f -> "slightly slow warm pace"
+            else -> voiceConfig.speed.ttsTag
+        }
         return if (WavUtils.containsPersianOrArabic(cleaned)) {
-            "[Voice Direction: Speak strictly in standard contemporary Iranian Tehrani Persian (Iran fa-IR accent ONLY — NEVER Afghan Dari, NEVER Tajik, NEVER Arabic accent), clear natural flow, ${voiceConfig.mood.ttsTag}, ${voiceConfig.speed.ttsTag}. Read ONLY the following text:]\n$cleaned"
+            "[Voice Direction: Speak strictly in standard contemporary Iranian Tehrani Persian (Iran fa-IR accent ONLY — NEVER Afghan Dari, NEVER Tajik, NEVER Arabic accent), expressive natural human flow, ${voiceConfig.mood.ttsTag}, $paceTag. Read ONLY the following text:]\n$cleaned"
         } else {
-            "[Voice Direction: Natural fluent pronunciation, ${voiceConfig.mood.ttsTag}, ${voiceConfig.speed.ttsTag}. Read ONLY the following text:]\n$cleaned"
+            "[Voice Direction: Expressive natural fluent pronunciation, ${voiceConfig.mood.ttsTag}, $paceTag. Read ONLY the following text:]\n$cleaned"
         }
     }
 }
