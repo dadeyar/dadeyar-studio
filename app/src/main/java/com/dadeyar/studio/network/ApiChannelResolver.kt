@@ -104,9 +104,29 @@ object ApiChannelResolver {
         )
     }
 
+    fun parseMultiKeys(rawText: String): List<String> = rawText
+        .split('\n', '\r', ',', '،', ';', '؛')
+        .map { it.trim().trim('"', '\'') }
+        .filter { it.isNotBlank() }
+        .distinct()
+
+    fun resolveExplicitGeminiKeyPool(settings: AppSettings): List<String> = buildList {
+        addAll(parseMultiKeys(settings.geminiTtsApiKey))
+        settings.geminiTtsApiKeys.forEach { addAll(parseMultiKeys(it)) }
+    }.distinct()
+
+    fun maskApiKey(rawKey: String): String {
+        val clean = rawKey.trim()
+        return when {
+            clean.length <= 6 -> "••••"
+            clean.length <= 12 -> "${clean.take(3)}••••${clean.takeLast(2)}"
+            else -> "${clean.take(6)}••••••${clean.takeLast(4)}"
+        }
+    }
+
     fun resolveGeminiAudioChannel(settings: AppSettings): ResolvedApiChannel {
         val explicitBase = settings.geminiTtsBaseUrl.trim()
-        val explicitKey = settings.geminiTtsApiKey.trim()
+        val explicitKey = resolveExplicitGeminiKeyPool(settings).firstOrNull().orEmpty()
         val explicitModel = settings.geminiTtsModelName.trim()
             .ifBlank { settings.aiTtsModelName.trim() }
             .ifBlank { "gemini-2.5-flash-preview-tts" }
@@ -124,14 +144,24 @@ object ApiChannelResolver {
      * Resolves the exact URL + auth header split for native Gemini Audio TTS (`d2c66cc`):
      * - Personal Google AI Studio key (`AIza...`) routed via Dadeyar `/v1/relay/gemini/v1beta/...`
      *   sends `Authorization: Bearer <DADEYAR_KEY>` + `X-Upstream-Goog-Api-Key: <AIza...>`.
-     * - Standard Dadeyar Gateway passthrough (`.../v1beta/models/...`) sends `Authorization` + `x-goog-api-key`.
+     * - Standard Dadeyar Gateway passthrough (`.../v1beta/models/...`) sends `Authorization` only.
      * - Direct `generativelanguage.googleapis.com` sends ONLY `x-goog-api-key` (never OAuth `Bearer AIza...`).
      */
-    fun resolveGeminiAudioRequest(settings: AppSettings, model: String): ResolvedGeminiAudioRequest {
+    fun resolveGeminiAudioRequest(
+        settings: AppSettings,
+        model: String,
+        explicitKeyOverride: String? = null
+    ): ResolvedGeminiAudioRequest {
         val channel = resolveGeminiAudioChannel(settings)
         val cleanModel = model.trim().removePrefix("models/").ifBlank { "gemini-2.5-flash-preview-tts" }
         val explicitBase = settings.geminiTtsBaseUrl.trim()
-        val explicitKey = settings.geminiTtsApiKey.trim()
+        val explicitKey = explicitKeyOverride?.trim()
+            ?: resolveExplicitGeminiKeyPool(settings).firstOrNull().orEmpty()
+        val effectiveChannelKey = if (explicitKeyOverride != null) {
+            explicitKey.ifBlank { settings.aiApiKey.trim() }
+        } else {
+            channel.apiKey.trim()
+        }
         val rawRelayCfg = GatewayRelayConfig.fromSettings(settings)
         val gatewayRoot = rawRelayCfg.gatewayRoot
             .ifBlank { GatewayRelayConfig.extractGatewayRoot(explicitBase) }
@@ -162,7 +192,7 @@ object ApiChannelResolver {
             )
         }
 
-        val cleanKey = channel.apiKey.trim()
+        val cleanKey = effectiveChannelKey
         val baseForDirect = if (explicitBase.isBlank() && isPersonalGoogleKey && settings.aiCustomBaseUrl.isBlank()) {
             ""
         } else {

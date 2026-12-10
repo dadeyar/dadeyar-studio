@@ -440,6 +440,7 @@ data class AppSettings(
     // Engine 2: Google Gemini Native Audio TTS (responseModalities: ["AUDIO"])
     val geminiTtsBaseUrl: String = "",
     val geminiTtsApiKey: String = "",
+    val geminiTtsApiKeys: List<String> = emptyList(),
     val geminiTtsModelName: String = "gemini-2.5-flash-preview-tts",
     val geminiTtsUseGatewayRelay: Boolean = false,
     val geminiTtsFallbackToEdge: Boolean = true,

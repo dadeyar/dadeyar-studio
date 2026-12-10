@@ -10,7 +10,7 @@
 |---|---|---|
 | `[1]` | معماری کلان، دستگاه هدف (`Xiaomi Pad 7`) و پشته فنی | فعال (فاز ۱) |
 | `[2]` | سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator` | تکمیل‌شده (فاز ۱) |
-| `[3]` | هسته «استدیو داده یار» (`Dadeyar Studio`)، مدل‌های داده، مدیریت صف/هم‌زمانی و رله/تفکیک موتورهای صوتی (`Edge-TTS` / `Gemini Audio`) | به‌روزرسانی‌شده (`v2.0.4`) |
+| `[3]` | هسته «استدیو داده یار» (`Dadeyar Studio`)، مدل‌های داده، مدیریت صف/هم‌زمانی و استخر نامحدود کلید `Gemini Audio` | به‌روزرسانی‌شده (`v2.0.5`) |
 | `[4]` | استودیوهای مستقل (STT گیت‌وی، خزانه صدا و ElevenLabs، Auto-Dub همگام با زمان تصویر، کاراکتر/محیط با بینایی AI، محصول) | به‌روزرسانی‌شده (`v2.0.3`) |
 | `[5]` | استودیوی یکپارچه «استودیو» (تبلیغات + موشن‌گرافیک، ۶ سبک Ken Burns، کنترل کیفیت ۷۲۰p و تفکیک صدای گوینده) | به‌روزرسانی‌شده (`v2.0.3`) |
 | `[6]` | استودیوی موشن‌گرافیک (۵۶ قالب + ۱۲ تم متنوع + ترنزیشن + تقویم شمسی + اینستاگرام) | تکمیل‌شده (فاز ۴) |
@@ -71,7 +71,7 @@
 - `network/GatewayRateLimitSupport.kt`: لایه مشترک کنترل هم‌زمانی (`Semaphore(permits = 3)`) و تلاش مجدد صبورانه منطبق با صف ۲۰ثانیه‌ای و هدرهای `Retry-After` / `X-RateLimit-Reason` کامیت `3a44b8e` گیت‌وی (آزادسازی مجوز پیش از `delay` لغوپذیر، پشتیبانی مجزای `rpm_limit` و `concurrency_limit` و خطاهای موقت `502/503/504/524`).
 - `network/AiProviderService.kt`: کلاینت منعطف هوش مصنوعی با پشتیبانی از **Google Gemini REST** (`gemini-4-hydrogen`) و **OpenAI-Compatible REST**، اجرای یکپارچه چت/چندرسانه‌ای (`executeJsonChatRequest`) و رونویس صوت (`transcribeAudioFile`) روی `GatewayRateLimitSupport`، اعتبارسنجی سقف تصاویر/صوت (`validateMultimodalParts`) و پاک‌سازی خطاهای HTML/JSON گیت‌وی (`friendlyHttpError` به‌همراه راهنمای `retry_after`).
 - `network/EdgeTtsService.kt`: موتور ۱ گفتار فارسی سریع و رایگان روی `/v1/audio/speech` گیت‌وی (`fa-IR-DilaraNeural` و `fa-IR-FaridNeural`) با `readTimeout = 120s` و تلاش مجدد صبورانه از طریق `GatewayRateLimitSupport`.
-- `network/GeminiAudioTtsService.kt` و `network/ApiChannelResolver.kt` + `network/GatewayRelayConfig.kt`: موتور ۲ گفتار حرفه‌ای با مدل‌های بومی صوتی جمنای (`responseModalities: ["AUDIO"]` برای `gemini-2.5-flash-preview-tts` و `gemini-2.5-pro-preview-tts`)، نرمال‌سازی خودکار `/v1` غیرگوگلی به `/v1beta`، پشتیبانی رله بدون فیلترشکن **`/v1/relay/gemini/...`** و تفکیک امن هدرهای احراز هویت (`Authorization: Bearer` برای کلید داده‌یار و `X-Upstream-Goog-Api-Key` برای کلید شخصی `AIza...` بدون تداخل `x-goog-api-key`).
+- `network/GeminiAudioTtsService.kt` و `network/ApiChannelResolver.kt` + `network/GatewayRelayConfig.kt`: موتور ۲ گفتار حرفه‌ای با مدل‌های بومی صوتی جمنای (`responseModalities: ["AUDIO"]` برای `gemini-2.5-flash-preview-tts` و `gemini-2.5-pro-preview-tts`)، نرمال‌سازی خودکار `/v1` غیرگوگلی به `/v1beta`، پشتیبانی رله بدون فیلترشکن **`/v1/relay/gemini/...`** و تفکیک امن هدرهای احراز هویت (`Authorization: Bearer` برای کلید داده‌یار و `X-Upstream-Goog-Api-Key` برای کلید شخصی `AIza...` بدون تداخل `x-goog-api-key`) + **استخر نامحدود کلید شخصی و چرخش خودکار بی‌صدا (`GeminiKeyPoolTracker`)** بدون اعلان خطا هنگام اتمام سهمیه.
 - `network/GeminiTtsService.kt`: هماهنگ‌کننده جداسازی موتور ۱ (`EDGE_TTS`) و موتور ۲ (`GEMINI_AUDIO`) به همراه فالبک خودکار به `EdgeTtsService` هنگام خطای `Gemini Audio`.
 - `network/ElevenLabsService.kt`: کلاینت کلون تجاری آینده‌نگر (`voices`, `voices/add`, `text-to-speech`, `speech-to-speech`) با پشتیبانی مستقیم یا از طریق رله گیت‌وی (`/v1/relay/elevenlabs/...`).
 - `engine/OfflineAndroidTtsEngine.kt`: فالبک اضطراری صفرمگابایتی روی دستگاه به همراه تشخیص نصب‌نبودن بسته فارسی (`MissingPersianOfflineVoiceException`)، بررسی آماده بودن (`probePersianAvailability`) و دکمه باز کردن مستقیم تنظیمات TTS اندروید (`openAndroidTtsSettings`).
@@ -159,6 +159,17 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v2.0.5 — استخر نامحدود کلیدهای `Gemini Audio TTS` با چرخش خودکار و بی‌صدا هنگام اتمام سهمیه (2026-12-10):**
+  - **مدل و تفکیک استخر کلیدها (`StudioModels.kt`, `ApiChannelResolver.kt`):**
+    - افزودن `geminiTtsApiKeys: List<String> = emptyList()` در `AppSettings` ([`StudioModels.kt`](app/src/main/java/com/dadeyar/studio/data/StudioModels.kt)) با حفظ سازگاری کامل با نصب‌های قبلی (`geminiTtsApiKey`).
+    - پیاده‌سازی `parseMultiKeys` (تجزیه هوشمند چند کلید با Enter / کاما / سمی‌کولن)، `resolveExplicitGeminiKeyPool`، `maskApiKey` و پارامتر `explicitKeyOverride` در `resolveGeminiAudioRequest` ([`ApiChannelResolver.kt`](app/src/main/java/com/dadeyar/studio/network/ApiChannelResolver.kt)).
+  - **چرخش خودکار بدون اعلان خطا (`GeminiKeyPoolTracker` در `GeminiAudioTtsService.kt`):**
+    - پیاده‌سازی [`GeminiAudioTtsService.kt`](app/src/main/java/com/dadeyar/studio/network/GeminiAudioTtsService.kt) با `GeminiKeyPoolTracker` امن در هم‌زمانی: هنگام پر شدن سهمیه (`429` / `RESOURCE_EXHAUSTED`) یا خطای کلید (`401`/`403`/`API_KEY_INVALID`) روی یک کلید، آن کلید موقتاً در استراحت قرار گرفته (`65s` برای RPM و `15m` برای سهمیه روزانه / `30m` برای خطای کلید) و بدون ثبت خطا در کنترل کیفیت یا نمایش اخطار، فوراً و بدون معطلی (`max429Retries = 0` در حالت چندکلیدی) سراغ کلید سالم بعدی می‌رود و کلید سالم را برای سکانس‌های بعدی در اولویت اول نگه می‌دارد.
+  - **رابط مدیریت نامحدود کلیدها در تنظیمات (`SettingsScreen.kt`):**
+    - افزودن بخش مدیریت استخر کلیدهای شخصی در کارت موتور ۲ [`SettingsScreen.kt`](app/src/main/java/com/dadeyar/studio/ui/screens/SettingsScreen.kt) با قابلیت ثبت تکی یا چسباندن هم‌زمان چند کلید (`+ افزودن کلید به استخر`)، ذخیره‌سازی فوری خودکار هنگام افزودن/حذف یا زدن دکمه تست/ذخیره بالا، نمایش کلیدهای ماسک‌شده به‌همراه وضعیت لحظه‌ای هر کلید، حذف تکی یا پاک‌سازی کل استخر.
+  - **تست واحد، بیلد و تایید زنده روی `Xiaomi Pad 7` (`cc651220`):**
+    - ارتقای نسخه به `versionCode = 20` / `versionName = "2.0.5"` در [build.gradle.kts](app/build.gradle.kts)، افزودن تست `unlimitedGeminiKeyPoolParsesMasksRotatesAndSkipsExhaustedKeysSilently` در [GatewayAndMultiModelTests.kt](app/src/test/java/com/dadeyar/studio/GatewayAndMultiModelTests.kt)، پاس کامل **۷۳/۷۳ تست واحد** در ۱۱ سوئیت (`0` خطا / `0` ردشده)، و خروجی `DadeyarStudio.apk` (`111,076,271` بایت).
+    - تایید زنده UI و ذخیره‌سازی چندکلیدی روی `Xiaomi Pad 7`: افزودن هم‌زمان ۲ کلید از طریق رابط کاربری، ذخیره فوری روی دیسک (`geminiTtsApiKeys.Count = 2`)، نمایش کارت‌های `#1` و `#2` و پاک‌سازی کامل به وضعیت اولیه، `quality_logs = 58` و **صفر کرش** در `logcat`.
 - **v2.0.4 — هم‌ترازی کامل کلاینت اندروید با روتر Gemini Audio و رله امن `/v1/relay/gemini/...` در `dadeyar-api` (کامیت `d2c66cc`) (2026-12-10):**
   - **رفع باگ برخورد هدرهای دوگانه و هم‌ترازی مسیریابی (`ApiChannelResolver.kt`, `AiProviderService.kt`, `GatewayRelayConfig.kt`):**
     - نرمال‌سازی مسیرهای `/v1` غیرگوگلی به `/v1beta` در `normalizeGeminiApiBase` در [`AiProviderService.kt`](app/src/main/java/com/dadeyar/studio/network/AiProviderService.kt) با حفظ `/v1` رسمی گوگل.

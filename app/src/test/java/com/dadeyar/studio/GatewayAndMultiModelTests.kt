@@ -500,4 +500,73 @@ class GatewayAndMultiModelTests {
         assertFalse(gatewayDirect.headers.containsKey("x-goog-api-key"))
         assertFalse(gatewayDirect.headers.containsKey("X-Upstream-Goog-Api-Key"))
     }
+
+    @Test
+    fun unlimitedGeminiKeyPoolParsesMasksRotatesAndSkipsExhaustedKeysSilently() {
+        com.dadeyar.studio.network.GeminiKeyPoolTracker.reset()
+        try {
+            val parsed = com.dadeyar.studio.network.ApiChannelResolver.parseMultiKeys(
+                " \"AIzaSyKeyOne1111\"\n AIzaSyKeyTwo2222 , AIzaSyKeyThree3333;AIzaSyKeyOne1111،AIzaSyKeyFour4444 "
+            )
+            assertEquals(
+                listOf("AIzaSyKeyOne1111", "AIzaSyKeyTwo2222", "AIzaSyKeyThree3333", "AIzaSyKeyFour4444"),
+                parsed
+            )
+
+            assertEquals("AIzaSy••••••1111", com.dadeyar.studio.network.ApiChannelResolver.maskApiKey("AIzaSyKeyOne1111"))
+
+            val settings = AppSettings(
+                aiCustomBaseUrl = "https://api.dadeyarsolutions.ir/v1",
+                aiApiKey = "dd_gateway",
+                geminiTtsApiKey = "AIzaSyKeyOne1111",
+                geminiTtsApiKeys = listOf("AIzaSyKeyOne1111", "AIzaSyKeyTwo2222", "AIzaSyKeyThree3333")
+            )
+            val pool = com.dadeyar.studio.network.ApiChannelResolver.resolveExplicitGeminiKeyPool(settings)
+            assertEquals(listOf("AIzaSyKeyOne1111", "AIzaSyKeyTwo2222", "AIzaSyKeyThree3333"), pool)
+
+            // Per-key override cleanly updates X-Upstream-Goog-Api-Key without mutating Settings
+            val secondReq = com.dadeyar.studio.network.ApiChannelResolver.resolveGeminiAudioRequest(
+                settings,
+                "gemini-2.5-flash-preview-tts",
+                explicitKeyOverride = "AIzaSyKeyTwo2222"
+            )
+            assertTrue(secondReq.usesGatewayRelay)
+            assertEquals("Bearer dd_gateway", secondReq.headers["Authorization"])
+            assertEquals("AIzaSyKeyTwo2222", secondReq.headers["X-Upstream-Goog-Api-Key"])
+
+            // Exhaust Key1 (RPM 429) -> tracker promotes Key2 first silently without dropping Key1 permanently
+            val t0 = 1_000_000L
+            com.dadeyar.studio.network.GeminiKeyPoolTracker.markFailure(
+                "AIzaSyKeyOne1111",
+                httpCode = 429,
+                responseBody = """{"error":{"status":"RESOURCE_EXHAUSTED","message":"Rate limit per minute"}}""",
+                nowMs = t0
+            )
+            assertTrue(com.dadeyar.studio.network.GeminiKeyPoolTracker.isKeyInCooldown("AIzaSyKeyOne1111", t0 + 1_000L))
+            val afterFirstFail = com.dadeyar.studio.network.GeminiKeyPoolTracker.orderKeys(pool, t0 + 1_000L)
+            assertEquals(listOf("AIzaSyKeyTwo2222", "AIzaSyKeyThree3333", "AIzaSyKeyOne1111"), afterFirstFail)
+
+            // Key3 succeeds after Key2 hits daily quota -> sticky rotation starts on healthy Key3 next time
+            com.dadeyar.studio.network.GeminiKeyPoolTracker.markFailure(
+                "AIzaSyKeyTwo2222",
+                httpCode = 429,
+                responseBody = """{"error":{"message":"Quota exceeded for requests per day"}}""",
+                nowMs = t0 + 2_000L
+            )
+            com.dadeyar.studio.network.GeminiKeyPoolTracker.markSuccess("AIzaSyKeyThree3333")
+            val nextOrder = com.dadeyar.studio.network.GeminiKeyPoolTracker.orderKeys(pool, t0 + 10_000L)
+            assertEquals("AIzaSyKeyThree3333", nextOrder.first())
+            // RPM cooldown on Key1 (65s) expires while daily cooldown on Key2 (15m) stays active
+            val afterRpmExpiry = com.dadeyar.studio.network.GeminiKeyPoolTracker.orderKeys(pool, t0 + 70_000L)
+            assertFalse(com.dadeyar.studio.network.GeminiKeyPoolTracker.isKeyInCooldown("AIzaSyKeyOne1111", t0 + 70_000L))
+            assertTrue(com.dadeyar.studio.network.GeminiKeyPoolTracker.isKeyInCooldown("AIzaSyKeyTwo2222", t0 + 70_000L))
+            assertEquals(listOf("AIzaSyKeyThree3333", "AIzaSyKeyOne1111", "AIzaSyKeyTwo2222"), afterRpmExpiry)
+
+            assertTrue(com.dadeyar.studio.network.GeminiKeyPoolTracker.isKeyOrQuotaFailure(429, "{}"))
+            assertTrue(com.dadeyar.studio.network.GeminiKeyPoolTracker.isKeyOrQuotaFailure(400, "API_KEY_INVALID"))
+            assertFalse(com.dadeyar.studio.network.GeminiKeyPoolTracker.isKeyOrQuotaFailure(404, "Model not found"))
+        } finally {
+            com.dadeyar.studio.network.GeminiKeyPoolTracker.reset()
+        }
+    }
 }

@@ -21,10 +21,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.OpenInBrowser
@@ -82,9 +84,11 @@ import com.dadeyar.studio.engine.OfflineAndroidTtsEngine
 import com.dadeyar.studio.engine.OfflineTtsStatus
 import com.dadeyar.studio.network.AiImageGeneratorService
 import com.dadeyar.studio.network.AiProviderService
+import com.dadeyar.studio.network.ApiChannelResolver
 import com.dadeyar.studio.network.ElevenLabsService
 import com.dadeyar.studio.network.GatewayRelayConfig
 import com.dadeyar.studio.network.GeminiAudioTtsService
+import com.dadeyar.studio.network.GeminiKeyPoolTracker
 import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.MultiSourceVideoGenerator
 import com.dadeyar.studio.quality.BaleAndEmailReporter
@@ -129,6 +133,8 @@ fun SettingsScreen(
     var geminiTestMsg by remember { mutableStateOf<String?>(null) }
     var geminiTestOk by remember { mutableStateOf(false) }
     var showGeminiTtsKey by remember { mutableStateOf(false) }
+    var newGeminiKeysInput by remember { mutableStateOf("") }
+    var geminiKeyPoolNotice by remember { mutableStateOf<String?>(null) }
 
     var testingElevenLabs by remember { mutableStateOf(false) }
     var elevenLabsTestMsg by remember { mutableStateOf<String?>(null) }
@@ -169,6 +175,21 @@ fun SettingsScreen(
 
     var savedToast by remember { mutableStateOf(false) }
 
+    fun absorbPendingGeminiKeys(source: AppSettings): Pair<AppSettings, Int> {
+        val parsedNew = ApiChannelResolver.parseMultiKeys(newGeminiKeysInput)
+        if (parsedNew.isEmpty()) return source to 0
+        val existing = ApiChannelResolver.resolveExplicitGeminiKeyPool(source)
+        val merged = (existing + parsedNew).distinct()
+        val addedCount = merged.size - existing.size
+        GeminiKeyPoolTracker.reset()
+        val updated = source.copy(
+            geminiTtsApiKeys = merged,
+            geminiTtsApiKey = merged.firstOrNull().orEmpty()
+        )
+        newGeminiKeysInput = ""
+        return updated to addedCount
+    }
+
     val quickModels = listOf(
         "gemini-4-hydrogen",
         "gemini-2.5-flash",
@@ -198,7 +219,9 @@ fun SettingsScreen(
                 Text("تنظیمات هسته و اتصال API", style = MaterialTheme.typography.headlineMedium)
                 StudioTooltip("ذخیره دائمی تمام تغییرات تنظیمات در حافظه امن دستگاه") {
                     Button(onClick = {
-                        onSaveSettings(draft)
+                        val (updated, _) = absorbPendingGeminiKeys(draft)
+                        draft = updated
+                        onSaveSettings(updated)
                         savedToast = true
                     }) {
                         Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1158,12 +1181,29 @@ fun SettingsScreen(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                            }
+                            val currentGeminiPool = ApiChannelResolver.resolveExplicitGeminiKeyPool(draft)
+                            Text(
+                                "استخر کلیدهای شخصی Gemini Audio (${currentGeminiPool.size} کلید ثبت‌شده — چرخش خودکار بدون خطا)",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                "تعداد نامحدود کلید AIza... اضافه کنید (یا چند کلید را باهم در خط‌های جداگانه بچسبانید)؛ با پر شدن سهمیه هر کلید، اپ بدون اعلان خطا خودکار سراغ کلید بعدی می‌رود. (خالی = استخر سرور)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 OutlinedTextField(
-                                    value = draft.geminiTtsApiKey,
-                                    onValueChange = { draft = draft.copy(geminiTtsApiKey = it); savedToast = false },
-                                    label = { Text("کلید Google AI Studio / Gemini Audio (اختیاری)") },
-                                    placeholder = { Text("AIza... (خالی = استفاده از استخر گیت‌وی)") },
-                                    singleLine = true,
+                                    value = newGeminiKeysInput,
+                                    onValueChange = {
+                                        newGeminiKeysInput = it
+                                        geminiKeyPoolNotice = null
+                                        savedToast = false
+                                    },
+                                    label = { Text("افزودن کلید Google AI Studio جدید (یک یا چند کلید با هم)") },
+                                    placeholder = { Text("AIzaSy... (هر خط یا با کاما یک کلید)") },
+                                    minLines = 1,
+                                    maxLines = 4,
                                     visualTransformation = if (showGeminiTtsKey) {
                                         androidx.compose.ui.text.input.VisualTransformation.None
                                     } else {
@@ -1180,6 +1220,109 @@ fun SettingsScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        enabled = newGeminiKeysInput.isNotBlank(),
+                                        onClick = {
+                                            val (updated, added) = absorbPendingGeminiKeys(draft)
+                                            draft = updated
+                                            onSaveSettings(updated)
+                                            val total = ApiChannelResolver.resolveExplicitGeminiKeyPool(updated).size
+                                            geminiKeyPoolNotice = if (added > 0) {
+                                                "$added کلید جدید به استخر اضافه و ذخیره شد ✅ (مجموع: $total کلید)"
+                                            } else {
+                                                "این کلید از قبل در استخر ثبت شده است (مجموع: $total کلید)"
+                                            }
+                                            savedToast = false
+                                        }
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("افزودن کلید به استخر")
+                                    }
+                                    if (currentGeminiPool.isNotEmpty()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                GeminiKeyPoolTracker.reset()
+                                                val updated = draft.copy(
+                                                    geminiTtsApiKey = "",
+                                                    geminiTtsApiKeys = emptyList()
+                                                )
+                                                draft = updated
+                                                onSaveSettings(updated)
+                                                geminiKeyPoolNotice = "تمام کلیدهای شخصی پاک شدند (استفاده از استخر سرور)."
+                                                savedToast = false
+                                            }
+                                        ) {
+                                            Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("پاک‌سازی استخر (${currentGeminiPool.size})")
+                                        }
+                                    }
+                                }
+                                geminiKeyPoolNotice?.let { msg ->
+                                    Text(
+                                        msg,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color(0xFF34D399)
+                                    )
+                                }
+                                if (currentGeminiPool.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        currentGeminiPool.forEachIndexed { idx, keyItem ->
+                                            val inCooldown = GeminiKeyPoolTracker.isKeyInCooldown(keyItem)
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                                                border = BorderStroke(
+                                                    1.dp,
+                                                    if (inCooldown) Color(0xFFF59E0B).copy(alpha = 0.55f)
+                                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                                ),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            "#${idx + 1} • ${if (showGeminiTtsKey) keyItem else ApiChannelResolver.maskApiKey(keyItem)}",
+                                                            style = MaterialTheme.typography.bodyMedium
+                                                        )
+                                                        Text(
+                                                            if (inCooldown) "سهمیه موقت پر — سوییچ خودکار روی کلید بعدی" else "آماده برای تولید صوت ✅",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = if (inCooldown) Color(0xFFFBBF24) else Color(0xFF34D399)
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = {
+                                                            val nextList = currentGeminiPool.filterIndexed { i, _ -> i != idx }
+                                                            GeminiKeyPoolTracker.reset()
+                                                            val updated = draft.copy(
+                                                                geminiTtsApiKeys = nextList,
+                                                                geminiTtsApiKey = nextList.firstOrNull().orEmpty()
+                                                            )
+                                                            draft = updated
+                                                            onSaveSettings(updated)
+                                                            geminiKeyPoolNotice = "کلید #${idx + 1} حذف شد (باقی‌مانده: ${nextList.size} کلید)"
+                                                        }
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.Delete,
+                                                            contentDescription = "حذف کلید",
+                                                            tint = MaterialTheme.colorScheme.error
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 GeminiAudioTtsService.DEFAULT_AUDIO_MODELS.forEach { m ->
                                     AssistChip(
@@ -1254,11 +1397,13 @@ fun SettingsScreen(
                                 OutlinedButton(
                                     enabled = !testingGeminiAudio,
                                     onClick = {
-                                        onSaveSettings(draft)
+                                        val (updated, _) = absorbPendingGeminiKeys(draft)
+                                        draft = updated
+                                        onSaveSettings(updated)
                                         testingGeminiAudio = true
                                         geminiTestMsg = null
                                         scope.launch {
-                                            val r = geminiTtsService.testGeminiAudio(draft)
+                                            val r = geminiTtsService.testGeminiAudio(updated)
                                             testingGeminiAudio = false
                                             geminiTestOk = r.isSuccess
                                             geminiTestMsg = r.getOrElse { it.localizedMessage ?: "خطا در تست Gemini Audio" }
