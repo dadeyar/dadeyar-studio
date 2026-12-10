@@ -46,19 +46,20 @@ class InstagramScheduleWorker(
         motionStorage.saveScheduledPosts(posts)
 
         val settings = studioStorage.getSettings()
-        val brandOutro = BrandOutroConfig(
-            enabled = true,
+        val fallbackOutro = BrandOutroConfig(
+            enabled = false,
             brandTitle = settings.defaultBrandName.ifBlank { "راهکار های داده یار" },
             pageHandle = settings.defaultBrandHandle.ifBlank { "www.dadeyarsolutions.ir" },
             customImagePath = settings.defaultBrandLogoPath
         )
+        val brandOutro = project.resolveBrandOutro(fallbackOutro)
 
         val exporter = MotionVideoExporter(applicationContext)
         val audioMap = project.scenes.associate { it.id to motionStorage.sceneAudioFile(project.id, it.id) }.toMutableMap()
         audioMap[ProjectSceneAssembler.CTA_SCENE_ID] =
             motionStorage.sceneAudioFile(project.id, ProjectSceneAssembler.CTA_SCENE_ID)
         audioMap[ProjectSceneAssembler.BRAND_OUTRO_SCENE_ID] =
-            motionStorage.brandOutroAudioFile()
+            motionStorage.brandOutroAudioFile(project.id)
 
         val rawMap = motionStorage.collectRawVideoFiles(project)
         val overlayImgMap = motionStorage.collectSceneOverlayImageFiles(project)

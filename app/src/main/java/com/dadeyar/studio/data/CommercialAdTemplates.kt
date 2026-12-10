@@ -46,8 +46,10 @@ data class CommercialAdTemplate(
             introEnabled = introEnabled,
             introTextFa = introTextFa,
             briefGoalFa = briefGoalFa,
+            ctaEnabled = ctaMessageFa.isNotBlank() || ctaKeywordOrPhone.isNotBlank(),
             ctaMessageFa = ctaMessageFa,
             ctaKeywordOrPhone = ctaKeywordOrPhone,
+            outroEnabled = project.outroEnabled ?: false,
             scenes = freshScenes,
             stage = ProjectStage.SCENARIO_READY
         )

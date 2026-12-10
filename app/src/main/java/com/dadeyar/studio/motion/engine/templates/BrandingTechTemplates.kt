@@ -9,7 +9,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.text.Layout
 import com.dadeyar.studio.motion.engine.templates.TemplateDrawPrimitives.Companion.W
-import com.dadeyar.studio.motion.model.ColorTheme
+import com.dadeyar.studio.motion.model.MotionThemeColors
 import com.dadeyar.studio.motion.model.MotionSceneCardItem
 import com.dadeyar.studio.motion.model.MotionSceneItem
 import com.dadeyar.studio.motion.model.SceneTemplate
@@ -18,7 +18,7 @@ import kotlin.math.sin
 
 class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
 
-    fun render(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float): Boolean {
+    fun render(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float): Boolean {
         when (sc.template) {
             SceneTemplate.HERO_LOGO -> heroLogo(canvas, sc, theme, lt)
             SceneTemplate.CINEMATIC_TITLE -> cinematicTitle(canvas, sc, theme, lt)
@@ -39,7 +39,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         return true
     }
 
-    private fun heroLogo(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun heroLogo(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val logoP = p.animSpring(lt, 0.05f, 0.55f)
         val cx = W / 2f
         val cy = 530f + (1f - logoP) * 45f
@@ -81,7 +81,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun cinematicTitle(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun cinematicTitle(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val barP = p.easeOutCubic(p.animLinear(lt, 0.1f, 0.7f))
         val lineW = 780f * barP
         val cy = 760f
@@ -99,7 +99,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun neonGlitchReveal(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun neonGlitchReveal(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val jitter = if ((lt * 10f).toInt() % 7 == 0) sin(lt * 70f) * 14f else 2f
         val box = RectF(84f, 440f, W - 84f, 940f)
         p.drawGlassRect(canvas, box, 34f, theme, borderCol = theme.accentSecondary.toInt(), strokeWidth = 3f)
@@ -111,7 +111,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         p.drawPill(canvas, W / 2f, 830f, 540f, 82f, sc.subheadline.ifBlank { "نسل جدید ⚡" }, p.withAlpha(theme.accentPrimary.toInt(), if (theme.isLight) 36 else 55), theme.accentPrimary.toInt(), theme.textPrimary.toInt(), 30f)
     }
 
-    private fun minimalBadgeIntro(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun minimalBadgeIntro(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val sp = p.animSpring(lt, 0.1f, 0.55f)
         val rect = RectF(100f, 410f + (1f - sp) * 50f, W - 100f, 1120f + (1f - sp) * 50f)
         p.drawGlassRect(canvas, rect, 44f, theme)
@@ -125,7 +125,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, sc.subheadline, rect.left + 56f, rect.top + 435f, rect.width() - 112f, 32f, p.tfBold, theme.textSecondary.toInt())
     }
 
-    private fun splitCurtainReveal(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun splitCurtainReveal(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val openP = p.easeOutCubic(p.animLinear(lt, 0.1f, 0.75f))
         val cx = W / 2f
         val gap = openP * 410f
@@ -139,7 +139,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, sc.subheadline, centerBox.left + 36f, centerBox.top + 260f, centerBox.width() - 72f, 34f, p.tfBold, theme.accentPrimary.toInt())
     }
 
-    private fun gradientWaveTitle(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun gradientWaveTitle(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val waveRect = RectF(72f, 430f, W - 72f, 1080f)
         p.drawGradientRect(canvas, waveRect, 48f, theme.orb1.toInt(), theme.accentPrimary.toInt(), theme.accentSecondary.toInt())
         val onGrad = p.contrastOnSolid(theme.accentPrimary.toInt())
@@ -158,7 +158,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, sc.subheadline, waveRect.left + 44f, waveRect.top + 320f, waveRect.width() - 88f, 34f, p.tfBold, p.withAlpha(onGrad, 230))
     }
 
-    private fun spotlightEmblem(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun spotlightEmblem(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val sx = W / 2f + cos(lt * 1.5f) * 180f
         val sy = 620f + sin(lt * 1.2f) * 90f
         p.accentPaint.shader = RadialGradient(sx, sy, 360f, intArrayOf(p.withAlpha(theme.accentPrimary.toInt(), 130), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
@@ -171,7 +171,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, sc.subheadline, 160f, 800f, W - 320f, 34f, p.tfBold, theme.accentPrimary.toInt())
     }
 
-    private fun chatBots(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun chatBots(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val hookP = p.animSpring(lt, 0.05f, 0.45f)
         if (sc.headline.isNotBlank()) {
             val y = 290f + (1f - hookP) * 34f
@@ -204,7 +204,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun hubConnect(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun hubConnect(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val titleP = p.animSpring(lt, 0.05f)
         p.drawWrappedText(canvas, sc.headline, 80f, 265f + (1f - titleP) * 35f, W - 160f, 46f, p.tfBlack, theme.accentPrimary.toInt())
 
@@ -238,7 +238,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun dualSync(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun dualSync(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val cards = p.safeCards(sc, 2, listOf(MotionSceneCardItem(title = "موبایل", subtitle = "دستور ارسال شد", iconText = "📱"), MotionSceneCardItem(title = "تبلت/سیستم", subtitle = "اجرا شد ✅", iconText = "💻")))
         val p1 = p.animSpring(lt, 0.1f)
         val p2 = p.animSpring(lt, 0.4f)
@@ -264,7 +264,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, sc.subheadline, card.left + 40f, card.top + 185f, card.width() - 80f, 32f, p.tfBold, theme.accentPrimary.toInt())
     }
 
-    private fun codeTerminalTyping(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun codeTerminalTyping(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val term = RectF(76f, 340f, W - 76f, 1120f)
         p.cardPaint.shader = null
         p.cardPaint.color = 0xEE0B1020.toInt()
@@ -295,7 +295,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun neuralNodesFlow(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun neuralNodesFlow(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 270f, W - 160f, 48f, p.tfBlack, theme.textPrimary.toInt())
         val nodes = listOf(280f to 560f, 800f to 560f, 540f to 800f, 260f to 1050f, 820f to 1050f)
         val edges = listOf(0 to 2, 1 to 2, 2 to 3, 2 to 4, 0 to 1, 3 to 4)
@@ -312,7 +312,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun apiPipelineSteps(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun apiPipelineSteps(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 280f, W - 160f, 48f, p.tfBlack, theme.textPrimary.toInt())
         val steps = p.safeCards(sc, 3, listOf(
             MotionSceneCardItem(title = "ورودی ایده", subtitle = "دریافت موضوع و پرامپت", iconText = "۱"),
@@ -334,7 +334,7 @@ class BrandingTechTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun hudScannerCard(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun hudScannerCard(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val box = RectF(90f, 380f, W - 90f, 1140f)
         p.drawGlassRect(canvas, box, 36f, theme, borderCol = theme.accentPrimary.toInt(), strokeWidth = 3f)
         val scanY = box.top + 60f + ((sin(lt * 2.5f) * 0.5f + 0.5f) * (box.height() - 120f))

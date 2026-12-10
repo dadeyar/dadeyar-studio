@@ -126,21 +126,21 @@ enum class MotionBackgroundPattern(val titleFa: String) {
  */
 @Serializable
 enum class ColorTheme(
-    val titleFa: String,
-    val styleBadgeFa: String,
-    val bgTop: Long,
-    val bgMid: Long,
-    val bgBottom: Long,
-    val orb1: Long,
-    val orb2: Long,
-    val accentPrimary: Long,
-    val accentSecondary: Long,
-    val cardBg: Long,
-    val textPrimary: Long,
-    val textSecondary: Long,
-    val isLight: Boolean = false,
-    val pattern: MotionBackgroundPattern = MotionBackgroundPattern.CYBER_GRID
-) {
+    override val titleFa: String,
+    override val styleBadgeFa: String,
+    override val bgTop: Long,
+    override val bgMid: Long,
+    override val bgBottom: Long,
+    override val orb1: Long,
+    override val orb2: Long,
+    override val accentPrimary: Long,
+    override val accentSecondary: Long,
+    override val cardBg: Long,
+    override val textPrimary: Long,
+    override val textSecondary: Long,
+    override val isLight: Boolean = false,
+    override val pattern: MotionBackgroundPattern = MotionBackgroundPattern.CYBER_GRID
+) : MotionThemeColors {
     WARM_EDITORIAL_CREAM(
         titleFa = "کرم ادیتوریال و طلایی",
         styleBadgeFa = "روشن مجله‌ای",
@@ -477,6 +477,9 @@ data class MotionProject(
     val topic: String = "",
     val aspectRatio: AspectRatio = AspectRatio.PORTRAIT_9_16,
     val theme: ColorTheme = ColorTheme.CYBER_NEON,
+    val customTheme: CustomThemeSpec? = null,
+    val appliedSkillId: String? = null,
+    val customMusicRecipe: CustomMusicRecipe? = null,
     val transitionStyle: SceneTransitionStyle = SceneTransitionStyle.CROSS_FADE,
     val bgmStyle: MotionBgmStyle = MotionBgmStyle.UPBEAT_REELS,
     val bgmVolume: Float = 0.18f,
@@ -490,13 +493,19 @@ data class MotionProject(
     val narratorMood: VoiceMood = VoiceMood.LUXURY,
     val scenes: List<MotionSceneItem> = emptyList(),
     val commentCta: CommentCtaConfig = CommentCtaConfig(),
+    val brandOutro: BrandOutroConfig? = null,
     val rawVideoFileName: String? = null,
     val rawVideoDim: Float = 0.45f,
     val rawVideoStartSec: Float = 0f,
     val rawVideoAudioVolume: Float = 0.25f,
     val instagramCaption: String = "",
+    val linkedAgentSessionId: String? = null,
     val updatedAtMillis: Long = System.currentTimeMillis()
-)
+) {
+    fun resolveBrandOutro(fallback: BrandOutroConfig): BrandOutroConfig = brandOutro ?: fallback
+
+    fun resolvedTheme(): MotionThemeColors = customTheme ?: theme
+}
 
 @Serializable
 enum class InstagramPublishMode(val titleFa: String) {
@@ -552,13 +561,18 @@ data class MotionTimeline(
         const val PAUSE_AFTER_SCENE_SEC = 0.35f
         const val OUTRO_HOLD_SEC = 1.00f
 
-        fun build(scenes: List<MotionSceneItem>): MotionTimeline {
+        fun build(
+            scenes: List<MotionSceneItem>,
+            audioDurationBySceneIdSec: Map<String, Float> = emptyMap()
+        ): MotionTimeline {
             if (scenes.isEmpty()) {
-                return MotionTimeline(emptyList(), 5.0f)
+                return MotionTimeline(emptyList(), 2.0f)
             }
             var cursor = INTRO_DELAY_SEC
             val entries = scenes.mapIndexed { index, sc ->
-                val voiceDur = sc.durationSec.coerceAtLeast(2.0f)
+                val actualAudioDur = audioDurationBySceneIdSec[sc.id]?.takeIf { it > 0.25f } ?: 0f
+                val requiredFromAudio = if (actualAudioDur > 0f) actualAudioDur + 0.35f else 0f
+                val voiceDur = maxOf(sc.durationSec.coerceAtLeast(2.0f), requiredFromAudio)
                 val pause = if (index == scenes.lastIndex) OUTRO_HOLD_SEC else PAUSE_AFTER_SCENE_SEC
                 val start = cursor
                 val voiceEnd = start + voiceDur
@@ -640,6 +654,39 @@ object SampleMotionProjects {
                     durationSec = 7.2f
                 )
             )
+        )
+    }
+
+    fun createBlankMotionProject(
+        title: String = "پروژه موشن جدید",
+        ratio: AspectRatio = AspectRatio.PORTRAIT_9_16,
+        transition: SceneTransitionStyle = SceneTransitionStyle.CROSS_FADE
+    ): MotionProject {
+        return MotionProject(
+            title = title,
+            topic = "",
+            aspectRatio = ratio,
+            theme = ColorTheme.MINIMAL_APPLE_LIGHT,
+            transitionStyle = transition,
+            bgmStyle = MotionBgmStyle.NONE,
+            showCaptions = true,
+            showHeaderPill = false,
+            headerLabel = "",
+            voiceSource = MotionVoiceSource.EDGE_TTS_IRANIAN,
+            scenes = emptyList(),
+            commentCta = CommentCtaConfig(
+                enabled = false,
+                keyword = "",
+                headline = "",
+                messageTemplate = "کلمه «{keyword}» رو توی کامنت بنویس تا لینک بفرستم 👇"
+            ),
+            brandOutro = BrandOutroConfig(
+                enabled = false,
+                brandTitle = "",
+                pageHandle = "",
+                tagline = ""
+            ),
+            instagramCaption = ""
         )
     }
 

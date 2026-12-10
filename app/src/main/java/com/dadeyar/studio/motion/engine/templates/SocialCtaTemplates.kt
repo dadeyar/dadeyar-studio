@@ -9,7 +9,7 @@ import android.graphics.RectF
 import com.dadeyar.studio.motion.engine.ProjectSceneAssembler
 import com.dadeyar.studio.motion.engine.templates.TemplateDrawPrimitives.Companion.PALETTE
 import com.dadeyar.studio.motion.engine.templates.TemplateDrawPrimitives.Companion.W
-import com.dadeyar.studio.motion.model.ColorTheme
+import com.dadeyar.studio.motion.model.MotionThemeColors
 import com.dadeyar.studio.motion.model.MotionSceneCardItem
 import com.dadeyar.studio.motion.model.MotionSceneItem
 import com.dadeyar.studio.motion.model.SceneTemplate
@@ -20,7 +20,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
 
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    fun render(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float, brandLogo: Bitmap? = null): Boolean {
+    fun render(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float, brandLogo: Bitmap? = null): Boolean {
         when (sc.template) {
             SceneTemplate.NOTIFICATION_POPUPS -> notificationPopups(canvas, sc, theme, lt)
             SceneTemplate.SOCIAL_COMMENT_CARD -> socialCommentCard(canvas, sc, theme, lt)
@@ -41,7 +41,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         return true
     }
 
-    private fun notificationPopups(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun notificationPopups(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 270f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val items = p.safeCards(sc, 3, listOf(
             MotionSceneCardItem(title = "پیام جدید", subtitle = "سفارش جدید ثبت شد! 🎉", badge = "الان", iconText = "🔔"),
@@ -60,7 +60,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun socialCommentCard(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun socialCommentCard(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val sp = p.animSpring(lt, 0.1f)
         val box = RectF(84f, 410f + (1f - sp) * 45f, W - 84f, 1080f + (1f - sp) * 45f)
         p.drawGlassRect(canvas, box, 36f, theme)
@@ -71,7 +71,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, sc.subheadline, box.left + 44f, box.top + 485f, box.width() - 88f, 34f, p.tfBold, theme.accentPrimary.toInt())
     }
 
-    private fun productShowcaseTag(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun productShowcaseTag(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val card = RectF(100f, 350f, W - 100f, 1150f)
         p.drawGlassRect(canvas, card, 42f, theme, borderCol = theme.accentPrimary.toInt())
         val hero = RectF(card.left + 40f, card.top + 40f, card.right - 40f, card.top + 440f)
@@ -82,7 +82,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         p.drawPill(canvas, card.centerX(), card.bottom - 95f, card.width() - 120f, 88f, sc.subheadline.ifBlank { "ویژه و باکیفیت ⭐" }, pillBg, p.contrastOnSolid(pillBg), p.contrastOnSolid(pillBg), 32f)
     }
 
-    private fun storyPollInteractive(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun storyPollInteractive(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val box = RectF(90f, 390f, W - 90f, 1100f)
         p.drawGlassRect(canvas, box, 40f, theme)
         p.drawWrappedText(canvas, sc.headline, box.left + 44f, box.top + 74f, box.width() - 88f, 44f, p.tfBlack, theme.textPrimary.toInt())
@@ -99,7 +99,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun appMockupHighlight(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun appMockupHighlight(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val phone = RectF(230f, 290f, W - 230f, 1210f)
         p.drawGlassRect(canvas, phone, 52f, theme, borderCol = p.withAlpha(theme.textPrimary.toInt(), 110), strokeWidth = 4f)
         p.drawGradientRect(canvas, RectF(phone.centerX() - 90f, phone.top + 22f, phone.centerX() + 90f, phone.top + 42f), 10f, 0xFF1E293B.toInt(), 0xFF334155.toInt())
@@ -112,7 +112,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun testimonialBubble(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun testimonialBubble(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val box = RectF(90f, 410f, W - 90f, 1100f)
         p.drawGlassRect(canvas, box, 40f, theme, borderCol = theme.accentPrimary.toInt())
         p.drawSingleText(canvas, "★★★★★  تجربه واقعی کاربر", box.centerX(), box.top + 96f, 32f, p.tfBlack, 0xFFF59E0B.toInt(), Paint.Align.CENTER)
@@ -120,7 +120,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         p.drawPill(canvas, box.centerX(), box.bottom - 100f, 460f, 74f, sc.subheadline.ifBlank { "✓ تایید شده" }, p.withAlpha(theme.accentPrimary.toInt(), 45), theme.accentPrimary.toInt(), theme.textPrimary.toInt(), 28f)
     }
 
-    private fun flashOfferCountdown(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun flashOfferCountdown(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val box = RectF(90f, 380f, W - 90f, 1140f)
         p.drawGradientRect(canvas, box, 42f, 0xFF7C3AED.toInt(), 0xFFEC4899.toInt())
         p.drawSingleText(canvas, "⏳ فرصت محدود", box.centerX(), box.top + 96f, 34f, p.tfBlack, 0xFFFDE047.toInt(), Paint.Align.CENTER)
@@ -129,7 +129,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         p.drawPill(canvas, box.centerX(), box.bottom - 150f, 560f, 110f, sc.subheadline.ifBlank { "فقط $secs ساعت باقی‌مانده!" }, Color.argb(95, 0, 0, 0), Color.WHITE, Color.WHITE, 34f)
     }
 
-    private fun boldCta(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun boldCta(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val ctaP = p.animSpring(lt, 0.2f, 0.55f)
         val rect = RectF(90f, 450f + (1f - ctaP) * 50f, W - 90f, 1080f + (1f - ctaP) * 50f)
         p.drawGlassRect(canvas, rect, 42f, theme, borderCol = theme.accentSecondary.toInt(), strokeWidth = 3f)
@@ -143,7 +143,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         canvas.restore()
     }
 
-    private fun commentKeywordPulse(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun commentKeywordPulse(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 340f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val pulse = 1f + 0.06f * sin(lt * 6f)
         canvas.save()
@@ -155,7 +155,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         p.drawSingleText(canvas, "👇 همین کلمه رو توی کامنت بنویس 👇", W / 2f, 1020f, 30f, p.tfBold, theme.textSecondary.toInt(), Paint.Align.CENTER)
     }
 
-    private fun saveShareReminder(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun saveShareReminder(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 340f, W - 160f, 48f, p.tfBlack, theme.textPrimary.toInt())
         val icons = listOf("❤️" to "لایک", "🔖" to "ذخیره", "✈️" to "ارسال")
         icons.forEachIndexed { i, (ic, lbl) ->
@@ -168,7 +168,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun followProfileCard(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun followProfileCard(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val box = RectF(100f, 400f, W - 100f, 1120f)
         p.drawGlassRect(canvas, box, 42f, theme)
         p.drawGradientRect(canvas, RectF(W / 2f - 85f, box.top + 60f, W / 2f + 85f, box.top + 230f), 85f, theme.accentPrimary.toInt(), theme.accentSecondary.toInt())
@@ -178,14 +178,14 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         p.drawPill(canvas, W / 2f, box.bottom - 120f, 460f, 92f, sc.subheadline.ifBlank { "فالو کن + 🔔" }, btnBg, theme.textPrimary.toInt(), p.contrastOnSolid(btnBg), 34f)
     }
 
-    private fun linkInBioArrow(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun linkInBioArrow(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val bounce = sin(lt * 6f) * 24f
         p.drawSingleText(canvas, "☝️", W / 2f, 480f + bounce, 140f, p.tfBold, theme.textPrimary.toInt(), Paint.Align.CENTER)
         p.drawWrappedText(canvas, sc.headline, 84f, 600f, W - 168f, 52f, p.tfBlack, theme.textPrimary.toInt())
         p.drawPill(canvas, W / 2f, 940f, 520f, 90f, sc.subheadline.ifBlank { "لینک در بیو 🔗" }, p.withAlpha(theme.accentPrimary.toInt(), 50), theme.accentPrimary.toInt(), theme.textPrimary.toInt(), 34f)
     }
 
-    private fun partTwoTeaser(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun partTwoTeaser(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val box = RectF(90f, 410f, W - 90f, 1100f)
         p.drawGlassRect(canvas, box, 40f, theme, borderCol = theme.accentSecondary.toInt())
         p.drawPill(canvas, W / 2f, box.top + 86f, 360f, 64f, "ادامه دارد... ⏭️", p.withAlpha(theme.accentPrimary.toInt(), 48), theme.accentPrimary.toInt(), theme.textPrimary.toInt(), 28f)
@@ -193,7 +193,7 @@ class SocialCtaTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, sc.subheadline, box.left + 44f, box.top + 430f, box.width() - 88f, 34f, p.tfBold, theme.accentPrimary.toInt())
     }
 
-    private fun outroBrandSignOff(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float, brandLogo: Bitmap?) {
+    private fun outroBrandSignOff(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float, brandLogo: Bitmap?) {
         val sp = p.animSpring(lt, 0.1f)
         canvas.save()
         canvas.scale(0.9f + 0.1f * sp, 0.9f + 0.1f * sp, W / 2f, 760f)

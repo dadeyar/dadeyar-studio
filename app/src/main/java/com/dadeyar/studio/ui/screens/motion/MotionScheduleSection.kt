@@ -154,12 +154,51 @@ fun MotionCtaAndScheduleTab(
     }
 
     ToolSectionCard {
-        Text("معرفی پایانی برند (Brand Outro)", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "نام برند فعلی: ${settings.defaultBrandName.ifBlank { "راهکار های داده یار" }} (${settings.defaultBrandHandle.ifBlank { "www.dadeyarsolutions.ir" }}) — قابل ویرایش از بخش «تنظیمات».",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        val currentOutro = project.resolveBrandOutro(
+            com.dadeyar.studio.motion.model.BrandOutroConfig(
+                enabled = false,
+                brandTitle = settings.defaultBrandName,
+                pageHandle = settings.defaultBrandHandle,
+                customImagePath = settings.defaultBrandLogoPath
+            )
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("معرفی پایانی برند (Brand Outro)", style = MaterialTheme.typography.titleMedium)
+            Switch(
+                checked = currentOutro.enabled,
+                onCheckedChange = { enabled ->
+                    onUpdateProject(
+                        project.copy(
+                            brandOutro = currentOutro.copy(
+                                enabled = enabled,
+                                brandTitle = if (enabled && currentOutro.brandTitle.isBlank()) settings.defaultBrandName else currentOutro.brandTitle,
+                                pageHandle = if (enabled && currentOutro.pageHandle.isBlank()) settings.defaultBrandHandle else currentOutro.pageHandle
+                            )
+                        )
+                    )
+                }
+            )
+        }
+        if (currentOutro.enabled) {
+            OutlinedTextField(
+                value = currentOutro.brandTitle,
+                onValueChange = { onUpdateProject(project.copy(brandOutro = currentOutro.copy(brandTitle = it))) },
+                label = { Text("نام برند پایانی") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = currentOutro.pageHandle,
+                onValueChange = { onUpdateProject(project.copy(brandOutro = currentOutro.copy(pageHandle = it))) },
+                label = { Text("آدرس پیج / وب‌سایت برند") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         OutlinedTextField(
             value = project.instagramCaption,
             onValueChange = { onUpdateProject(project.copy(instagramCaption = it)) },

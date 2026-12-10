@@ -1,6 +1,8 @@
 package com.dadeyar.studio.motion.engine
 
+import com.dadeyar.studio.engine.ParametricMusicEngine
 import com.dadeyar.studio.engine.WavUtils
+import com.dadeyar.studio.motion.model.CustomMusicRecipe
 import com.dadeyar.studio.motion.model.MotionBgmStyle
 import com.dadeyar.studio.motion.model.MotionTimeline
 import java.io.File
@@ -133,7 +135,8 @@ object MotionAudioMixer {
         bgmVolume: Float,
         sceneAudioFiles: Map<String, File>,
         rawVideoAudioFile: File? = null,
-        rawVideoAudioVolume: Float = 0.25f
+        rawVideoAudioVolume: Float = 0.25f,
+        customMusicRecipe: CustomMusicRecipe? = null
     ): ShortArray {
         val sampleRate = 44100
         val totalFrames = (timeline.totalDurationSec * sampleRate).roundToInt().coerceAtLeast(sampleRate)
@@ -166,7 +169,11 @@ object MotionAudioMixer {
             runCatching { WavUtils.toMono44100(WavUtils.readWav(rawVideoAudioFile)) }.getOrNull()
         } else null
 
-        val bgmStereo = MotionBgmSynthesizer.generateStereo44100(bgmStyle, timeline.totalDurationSec)
+        val bgmStereo = if (customMusicRecipe != null) {
+            ParametricMusicEngine.generateStereo44100(customMusicRecipe, timeline.totalDurationSec)
+        } else {
+            MotionBgmSynthesizer.generateStereo44100(bgmStyle, timeline.totalDurationSec)
+        }
         val out = ShortArray(totalFrames * 2)
         val safeBgmVol = bgmVolume.coerceIn(0f, 1f)
         val safeRawVol = rawVideoAudioVolume.coerceIn(0f, 1f)

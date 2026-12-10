@@ -122,10 +122,15 @@ ORTHOGRAPHY & NATURAL PRONUNCIATION RULE:
         smooth = smooth.replace(Regex("([!؟])(?=\\s+\\S)"), "،")
 
         // Insert a gentle breath comma before Persian subordinating conjunctions in long comma-less stretches
-        val conjunctions = Regex("(?<=\\S{2,})\\s+(اما|ولی|چون|زیرا|بنابراین|همچنین)\\s+")
+        // (Avoid unbounded lookbehind syntax because Android ICU regex requires bounded lookbehinds.)
+        val conjunctions = Regex("(\\S{2,})\\s+(اما|ولی|چون|زیرا|بنابراین|همچنین)\\s+")
         smooth = smooth.replace(conjunctions) { m ->
-            if (m.range.first > 24 && !smooth.substring((m.range.first - 24).coerceAtLeast(0), m.range.first).contains('،')) {
-                "، ${m.groupValues[1]} "
+            val wordBefore = m.groupValues[1]
+            val conj = m.groupValues[2]
+            val conjPos = m.range.first + wordBefore.length
+            val recentSlice = smooth.substring((conjPos - 24).coerceAtLeast(0), conjPos)
+            if (conjPos > 24 && !recentSlice.contains('،')) {
+                "$wordBefore، $conj "
             } else {
                 m.value
             }

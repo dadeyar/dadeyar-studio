@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -165,6 +166,7 @@ fun CommercialTimelineStudio(
     }
 
     var clipDurations by remember(project.id) { mutableStateOf<Map<String, Float>>(emptyMap()) }
+    var voiceDurations by remember(project.id) { mutableStateOf<Map<String, Float>>(emptyMap()) }
     var blockThumbnails by remember(project.id) { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
     var preparedBgmFile by remember(project.id) { mutableStateOf<File?>(null) }
 
@@ -172,15 +174,20 @@ fun CommercialTimelineStudio(
     var mergeProgress by remember { mutableFloatStateOf(0f) }
     var mergeMessage by remember { mutableStateOf<String?>(null) }
 
-    // Pre-synthesize preview BGM whenever BgmStyle changes
-    LaunchedEffect(project.id, project.bgmStyle) {
-        preparedBgmFile = audioController.ensureCommercialBgmWav(project.bgmStyle)
+    // Pre-synthesize preview BGM whenever BgmStyle or customBgmRecipe changes
+    LaunchedEffect(project.id, project.bgmStyle, project.customBgmRecipe) {
+        preparedBgmFile = if (project.customBgmRecipe != null) {
+            audioController.ensureCustomRecipeBgmWav(project.customBgmRecipe)
+        } else {
+            audioController.ensureCommercialBgmWav(project.bgmStyle)
+        }
     }
 
-    // Probe video durations and extract thumbnail frames cleanly in background IO
-    LaunchedEffect(project.id, project.scenes) {
+    // Probe video & voiceover durations and extract thumbnail frames cleanly in background IO
+    LaunchedEffect(project.id, project.scenes, audioVersion) {
         withContext(Dispatchers.IO) {
             val durMap = mutableMapOf<String, Float>()
+            val voiceMap = mutableMapOf<String, Float>()
             val thumbMap = mutableMapOf<String, Bitmap>()
             project.scenes.forEach { sc ->
                 if (sc.renderedClipPath.isNotBlank()) {
@@ -196,14 +203,32 @@ fun CommercialTimelineStudio(
                         runCatching { mmr.release() }
                     }
                 }
+                val chosenVoicePath = when (sc.audioChoice) {
+                    SceneAudioChoice.CLONED_SYNCED -> sc.convertedVoiceWavPath
+                    SceneAudioChoice.CUSTOM_VOICEOVER -> sc.convertedVoiceWavPath.ifBlank { sc.narrationAudioPath }
+                    SceneAudioChoice.FLOW_ORIGINAL -> ""
+                }
+                if (chosenVoicePath.isNotBlank()) {
+                    val vf = File(chosenVoicePath)
+                    if (vf.exists()) {
+                        val vDur = WavUtils.readDurationSec(vf)
+                        if (vDur > 0.25f) voiceMap[sc.id] = vDur
+                    }
+                }
             }
             clipDurations = durMap
+            voiceDurations = voiceMap
             blockThumbnails = thumbMap
         }
     }
 
-    val snapshot = remember(project, product, clipDurations) {
-        TimelineLayoutEngine.fromCommercialProject(project, product, clipDurations)
+    val snapshot = remember(project, product, clipDurations, voiceDurations) {
+        TimelineLayoutEngine.fromCommercialProject(
+            project = project,
+            product = product,
+            clipDurationsSec = clipDurations,
+            voiceDurationsSec = voiceDurations
+        )
     }
 
     LaunchedEffect(isPlaying, snapshot.totalDurationSec) {
@@ -270,7 +295,11 @@ fun CommercialTimelineStudio(
             voiceBlockKey = "${playingBlock?.id.orEmpty()}|${resolvedVoicePath.orEmpty()}|$audioVersion",
             voiceOffsetSec = (playTimeSec - blockStart + trimStart).coerceAtLeast(0f),
             bgmFile = preparedBgmFile,
-            bgmKey = if (project.bgmStyle == BgmStyle.NONE) "" else project.bgmStyle.name,
+            bgmKey = when {
+                project.customBgmRecipe != null -> "custom_${project.customBgmRecipe.id}"
+                project.bgmStyle != BgmStyle.NONE -> project.bgmStyle.name
+                else -> ""
+            },
             baseBgmVolume = 0.42f
         )
     }
@@ -613,53 +642,84 @@ fun CommercialTimelineStudio(
                 }
 
                 TimelineBlockKind.CTA_PACKSHOT, TimelineBlockKind.BRAND_OUTRO -> ToolSectionCard {
-                    Text("کارت محصول و امضای پایان برند (CTA / Outro)", style = MaterialTheme.typography.titleMedium)
+                    val prodImgPath = product?.enhancedPhotoPath?.ifBlank { product.rawPhotoPaths.firstOrNull().orEmpty() }.orEmpty()
+                    val ctaActive = project.resolveCtaEnabled(prodImgPath)
+                    val outroActive = project.resolveOutroEnabled()
+                    Text("کارت فراخوان کامنت و امضای پایان برند (CTA / Outro)", style = MaterialTheme.typography.titleMedium)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("کارت عنوان آغازین (Intro) فعال باشد:")
+                        Text("درج فراخوان کامنت و کارت محصول (CTA):")
                         Switch(
-                            checked = project.introEnabled,
-                            onCheckedChange = { onUpdate(project.copy(introEnabled = it)) }
+                            checked = ctaActive,
+                            onCheckedChange = { enabled ->
+                                onUpdate(project.copy(ctaEnabled = enabled))
+                            }
                         )
                     }
-                    OutlinedTextField(
-                        value = project.ctaMessageFa,
-                        onValueChange = { onUpdate(project.copy(ctaMessageFa = it)) },
-                        label = { Text("متن فراخوان اقدام روی عکس محصول (CTA)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = project.ctaKeywordOrPhone,
-                        onValueChange = { onUpdate(project.copy(ctaKeywordOrPhone = it)) },
-                        label = { Text("شماره تماس / آیدی / کلمه کلیدی کامنت") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = project.outroBrandName,
-                        onValueChange = { onUpdate(project.copy(outroBrandName = it)) },
-                        label = { Text("نام برند پایانی (Outro)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = project.outroBrandHandle,
-                        onValueChange = { onUpdate(project.copy(outroBrandHandle = it)) },
-                        label = { Text("آدرس پیج / وب‌سایت برند") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (ctaActive) {
+                        OutlinedTextField(
+                            value = project.ctaMessageFa,
+                            onValueChange = { onUpdate(project.copy(ctaEnabled = true, ctaMessageFa = it)) },
+                            label = { Text("متن فراخوان اقدام / کامنت (CTA)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = project.ctaKeywordOrPhone,
+                            onValueChange = { onUpdate(project.copy(ctaEnabled = true, ctaKeywordOrPhone = it)) },
+                            label = { Text("شماره تماس / آیدی / کلمه کلیدی کامنت") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("درج امضای پایانی برند (Brand Outro):")
+                        Switch(
+                            checked = outroActive,
+                            onCheckedChange = { enabled ->
+                                onUpdate(
+                                    project.copy(
+                                        outroEnabled = enabled,
+                                        outroBrandName = if (enabled && project.outroBrandName.isBlank()) settings.defaultBrandName else project.outroBrandName,
+                                        outroBrandHandle = if (enabled && project.outroBrandHandle.isBlank()) settings.defaultBrandHandle else project.outroBrandHandle
+                                    )
+                                )
+                            }
+                        )
+                    }
+                    if (outroActive) {
+                        OutlinedTextField(
+                            value = project.outroBrandName,
+                            onValueChange = { onUpdate(project.copy(outroEnabled = true, outroBrandName = it)) },
+                            label = { Text("نام برند پایانی (Outro)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = project.outroBrandHandle,
+                            onValueChange = { onUpdate(project.copy(outroEnabled = true, outroBrandHandle = it)) },
+                            label = { Text("آدرس پیج / وب‌سایت برند") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }
 
-        // 4. Bottom 1-Tap Render, BGM/Transition Shortcuts & Save to Gallery
+        // 4. Bottom 1-Tap Render, Optional Brand/CTA/BGM/Transition Shortcuts & Save to Gallery
         ToolSectionCard(accent = Color(0xFF10B981).copy(alpha = 0.25f)) {
             val readyClips = project.scenes.count { it.renderedClipPath.isNotBlank() && File(it.renderedClipPath).exists() }
+            val prodImgPath = product?.enhancedPhotoPath?.ifBlank { product.rawPhotoPaths.firstOrNull().orEmpty() }.orEmpty()
+            val ctaActive = project.resolveCtaEnabled(prodImgPath)
+            val outroActive = project.resolveOutroEnabled()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -674,6 +734,27 @@ fun CommercialTimelineStudio(
                         onCheckedChange = { onUpdate(project.copy(subtitlesEnabled = it)) }
                     )
                 }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = ctaActive,
+                    onClick = { onUpdate(project.copy(ctaEnabled = !ctaActive)) },
+                    label = { Text(if (ctaActive) "فراخوان کامنت: فعال ✓" else "فراخوان کامنت (خاموش)") }
+                )
+                FilterChip(
+                    selected = outroActive,
+                    onClick = {
+                        val nextOn = !outroActive
+                        onUpdate(
+                            project.copy(
+                                outroEnabled = nextOn,
+                                outroBrandName = if (nextOn && project.outroBrandName.isBlank()) settings.defaultBrandName else project.outroBrandName,
+                                outroBrandHandle = if (nextOn && project.outroBrandHandle.isBlank()) settings.defaultBrandHandle else project.outroBrandHandle
+                            )
+                        )
+                    },
+                    label = { Text(if (outroActive) "امضای برند: فعال ✓" else "امضای برند (خاموش)") }
+                )
             }
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

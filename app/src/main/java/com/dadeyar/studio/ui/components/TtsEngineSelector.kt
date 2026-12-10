@@ -8,17 +8,69 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AiTtsMode
 import com.dadeyar.studio.data.EdgePersianVoice
 import com.dadeyar.studio.data.GeminiVoice
+import com.dadeyar.studio.data.VoiceGender
 import com.dadeyar.studio.data.VoiceMood
 
 /**
+ * Shared gender-first picker for Google Gemini Native Audio voices so users first select
+ * Female/Male (`زن` / `مرد`) and only see characters matching that gender.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun GeminiGenderAndVoiceSelector(
+    selectedGeminiVoice: GeminiVoice,
+    onGeminiVoiceSelected: (GeminiVoice) -> Unit,
+    voiceSectionLabel: String = "انتخاب شخصیت گوینده:"
+) {
+    var selectedGender by remember(selectedGeminiVoice.gender) { mutableStateOf(selectedGeminiVoice.gender) }
+    val matchingVoices = remember(selectedGender) {
+        GeminiVoice.entries.filter { it.gender == selectedGender }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("جنسیت گوینده بومی گوگل:", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            VoiceGender.entries.forEach { gender ->
+                val count = GeminiVoice.entries.count { it.gender == gender }
+                val genderLabel = if (gender == VoiceGender.FEMALE) "خانم (زن • $count شخصیت)" else "آقا (مرد • $count شخصیت)"
+                FilterChip(
+                    selected = selectedGender == gender,
+                    onClick = {
+                        selectedGender = gender
+                        if (selectedGeminiVoice.gender != gender) {
+                            GeminiVoice.entries.firstOrNull { it.gender == gender }?.let(onGeminiVoiceSelected)
+                        }
+                    },
+                    label = { Text(genderLabel) }
+                )
+            }
+        }
+        Text(voiceSectionLabel, style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            matchingVoices.forEach { gv ->
+                FilterChip(
+                    selected = selectedGeminiVoice == gv,
+                    onClick = { onGeminiVoiceSelected(gv) },
+                    label = { Text(gv.titleFa) }
+                )
+            }
+        }
+    }
+}
+
+/**
  * Shared, strictly separated voice & tone selector across Auto-Dub, Voice Clone,
- * Commercial Studio, and Motion Studio:
+ * Commercial Studio, Motion Studio, and Agent Studio:
  * - Engine 1 (Microsoft Edge-TTS): shows ONLY real `fa-IR-DilaraNeural` / `fa-IR-FaridNeural` voices.
- * - Engine 2 (Google Gemini Audio): shows ALL 6 native Gemini voices + 4 emotional tone moods (`VoiceMood`).
+ * - Engine 2 (Google Gemini Audio): lets user choose Female/Male gender first and filters Gemini characters accordingly + 4 moods.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -63,21 +115,16 @@ fun TtsEngineAndVoiceSelector(
                 }
             }
             Text(
-                "گویندگان رسمی مایکروسافت فقط شامل «دلارا» و «فرید» هستند و لحن چندگانه ندارند (برای تغییر لحن و ۶ صدای متنوع، موتور گوگل Gemini Audio را انتخاب کنید).",
+                "گویندگان رسمی مایکروسافت فقط شامل «دلارا» و «فرید» هستند و لحن چندگانه ندارند (برای تغییر لحن و انتخاب شخصیت زن/مرد گوگل، موتور گوگل Gemini Audio را انتخاب کنید).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            Text("انتخاب گوینده بومی گوگل (Gemini Audio):", style = MaterialTheme.typography.labelMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                GeminiVoice.entries.forEach { gv ->
-                    FilterChip(
-                        selected = selectedGeminiVoice == gv,
-                        onClick = { onGeminiVoiceSelected(gv) },
-                        label = { Text(gv.titleFa) }
-                    )
-                }
-            }
+            GeminiGenderAndVoiceSelector(
+                selectedGeminiVoice = selectedGeminiVoice,
+                onGeminiVoiceSelected = onGeminiVoiceSelected,
+                voiceSectionLabel = "انتخاب گوینده بومی گوگل (Gemini Audio):"
+            )
             Text("لحن و حس بیان (فقط مخصوص Gemini Audio):", style = MaterialTheme.typography.labelMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 VoiceMood.entries.forEach { mood ->

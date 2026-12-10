@@ -54,7 +54,7 @@ class MotionStorage(private val context: Context) {
     @Synchronized
     fun deleteProject(id: String): List<MotionProject> {
         val next = loadProjects().filterNot { it.id == id }
-        val final = next.ifEmpty { listOf(SampleMotionProjects.createEmptyManualProject()) }
+        val final = next.ifEmpty { listOf(SampleMotionProjects.createBlankMotionProject()) }
         saveProjects(final)
         return final
     }
@@ -79,6 +79,24 @@ class MotionStorage(private val context: Context) {
     }
 
     fun brandOutroAudioFile(): File = File(audioDir, "brand_outro_voice.wav")
+
+    fun brandOutroAudioFile(projectId: String): File =
+        if (projectId.isBlank()) brandOutroAudioFile() else File(audioDir, "${projectId}_brand_outro.wav")
+
+    fun collectAudioDurationMap(project: MotionProject): Map<String, Float> {
+        val map = mutableMapOf<String, Float>()
+        project.scenes.forEach { sc ->
+            val dur = com.dadeyar.studio.engine.WavUtils.readDurationSec(sceneAudioFile(project.id, sc.id))
+            if (dur > 0.25f) map[sc.id] = dur
+        }
+        val ctaDur = com.dadeyar.studio.engine.WavUtils.readDurationSec(
+            sceneAudioFile(project.id, com.dadeyar.studio.motion.engine.ProjectSceneAssembler.CTA_SCENE_ID)
+        )
+        if (ctaDur > 0.25f) map[com.dadeyar.studio.motion.engine.ProjectSceneAssembler.CTA_SCENE_ID] = ctaDur
+        val outroDur = com.dadeyar.studio.engine.WavUtils.readDurationSec(brandOutroAudioFile(project.id))
+        if (outroDur > 0.25f) map[com.dadeyar.studio.motion.engine.ProjectSceneAssembler.BRAND_OUTRO_SCENE_ID] = outroDur
+        return map
+    }
 
     fun rawVideoFile(name: String): File = File(videoDir, name)
 

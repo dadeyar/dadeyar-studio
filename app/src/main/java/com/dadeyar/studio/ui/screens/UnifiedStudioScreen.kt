@@ -99,7 +99,8 @@ fun UnifiedStudioScreen(
     onEnvironmentsChanged: (List<EnvironmentPreset>) -> Unit,
     onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit,
     onSettingsAutoUpdated: (AppSettings) -> Unit,
-    onOpenDirectTool: (ToolRoute) -> Unit
+    onOpenDirectTool: (ToolRoute) -> Unit,
+    onReturnToAgent: ((String) -> Unit)? = null
 ) {
     var showProjectPicker by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -113,6 +114,11 @@ fun UnifiedStudioScreen(
         activeCommercialProject?.name ?: "بدون پروژه فعال"
     } else {
         activeMotionProject.title
+    }
+    val linkedAgentId = if (studioMode == StudioMode.COMMERCIAL) {
+        activeCommercialProject?.linkedAgentSessionId
+    } else {
+        activeMotionProject.linkedAgentSessionId
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -173,6 +179,17 @@ fun UnifiedStudioScreen(
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("پروژه جدید")
+                        }
+                    }
+                    if (!linkedAgentId.isNullOrBlank() && onReturnToAgent != null) {
+                        StudioTooltip("بازگشت مستقیم به محیط طراحی ایجنت و همگام‌سازی تغییرات این پروژه") {
+                            AssistChip(
+                                onClick = { onReturnToAgent(linkedAgentId) },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text("بازگشت به ایجنت") }
+                            )
                         }
                     }
                 }

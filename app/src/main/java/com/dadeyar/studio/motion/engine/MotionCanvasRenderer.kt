@@ -22,7 +22,7 @@ import com.dadeyar.studio.motion.engine.templates.EduDataTemplates
 import com.dadeyar.studio.motion.engine.templates.SocialCtaTemplates
 import com.dadeyar.studio.motion.engine.templates.TemplateDrawPrimitives
 import com.dadeyar.studio.motion.engine.templates.TypoCompareTemplates
-import com.dadeyar.studio.motion.model.ColorTheme
+import com.dadeyar.studio.motion.model.MotionThemeColors
 import com.dadeyar.studio.motion.model.MediaPlacement
 import com.dadeyar.studio.motion.model.MotionBackgroundPattern
 import com.dadeyar.studio.motion.model.MotionProject
@@ -98,7 +98,7 @@ class MotionCanvasRenderer(context: Context) {
     ) {
         val w = width.toFloat().coerceAtLeast(1f)
         val h = height.toFloat().coerceAtLeast(1f)
-        val theme = project.theme
+        val theme = project.resolvedTheme()
 
         // 1. Draw edge-to-edge full canvas background (fits both 9:16 and 16:9 cleanly without black bars)
         if (backgroundFrame != null && !backgroundFrame.isRecycled) {
@@ -255,7 +255,7 @@ class MotionCanvasRenderer(context: Context) {
         w: Float,
         h: Float,
         bmp: Bitmap,
-        theme: ColorTheme,
+        theme: MotionThemeColors,
         dim: Float
     ) {
         val bw = bmp.width.toFloat().coerceAtLeast(1f)
@@ -286,7 +286,7 @@ class MotionCanvasRenderer(context: Context) {
         canvas: Canvas,
         w: Float,
         h: Float,
-        theme: ColorTheme,
+        theme: MotionThemeColors,
         t: Float
     ) {
         bgPaint.shader = LinearGradient(
@@ -507,7 +507,7 @@ class MotionCanvasRenderer(context: Context) {
         }
     }
 
-    private fun drawParticles(canvas: Canvas, theme: ColorTheme, t: Float) {
+    private fun drawParticles(canvas: Canvas, theme: MotionThemeColors, t: Float) {
         val colors = intArrayOf(theme.accentPrimary.toInt(), theme.accentSecondary.toInt(), theme.orb1.toInt())
         for (pt in particles) {
             val y = ((pt.y - t * pt.speed) % LOGICAL_H + LOGICAL_H) % LOGICAL_H
@@ -521,7 +521,7 @@ class MotionCanvasRenderer(context: Context) {
     private fun drawTopBar(
         canvas: Canvas,
         project: MotionProject,
-        theme: ColorTheme,
+        theme: MotionThemeColors,
         progress: Float,
         index: Int,
         total: Int
@@ -562,10 +562,10 @@ class MotionCanvasRenderer(context: Context) {
         }
     }
 
-    private fun drawCaptionBar(canvas: Canvas, entry: MotionTimelineEntry, theme: ColorTheme, lt: Float) {
+    private fun drawCaptionBar(canvas: Canvas, entry: MotionTimelineEntry, theme: MotionThemeColors, lt: Float) {
         val caps = entry.scene.captions.ifEmpty { listOf(entry.scene.narrationText).filter { it.isNotBlank() } }
         if (caps.isEmpty()) return
-        val vDur = entry.scene.durationSec.coerceAtLeast(1f)
+        val vDur = (entry.voiceEndSec - entry.startSec).coerceAtLeast(entry.scene.durationSec).coerceAtLeast(1f)
         val idx = ((lt / vDur) * caps.size).toInt().coerceIn(0, caps.lastIndex)
         val segLen = vDur / caps.size
         val segT = (lt - idx * segLen).coerceAtLeast(0f)

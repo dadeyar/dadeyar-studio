@@ -220,13 +220,17 @@ class AiProviderService {
                 val fallbackPayload = if (effort != AiThinkingEffort.AUTO) {
                     buildOpenAiMultiPartsPayload(model, prompt, mediaParts, effort = AiThinkingEffort.AUTO, temperature = temperature)
                 } else null
+                val upstreamGoogleKey = if (hasAudio && !settings.aiCustomBaseUrl.contains("googleapis.com", ignoreCase = true)) {
+                    resolveHealthyPersonalGoogleKey(settings, excludeKey = cleanKey)
+                } else null
                 callOpenAiCompatible(
                     apiKey = cleanKey,
                     model = model,
                     customBaseUrl = settings.aiCustomBaseUrl,
                     payload = primaryPayload,
                     fallbackPayloadWithoutEffort = fallbackPayload,
-                    suppressQualityReport = suppressQualityReport
+                    suppressQualityReport = suppressQualityReport,
+                    upstreamGoogApiKey = upstreamGoogleKey
                 )
             }
         }
@@ -326,45 +330,77 @@ class AiProviderService {
             else -> "audio/wav"
         }
 
-        val reqBuilder = {
-            val multipart = MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart("file", audioFile.name, audioFile.asRequestBody(mime.toMediaType()))
-                .addFormDataPart("model", sttModel)
-                .apply {
-                    if (language.isNotBlank()) addFormDataPart("language", language.trim())
-                    if (promptHint.isNotBlank()) addFormDataPart("prompt", promptHint.trim())
-                }
-                .build()
-            Request.Builder()
-                .url(endpoint)
-                .header("Authorization", "Bearer $cleanKey")
-                .post(multipart)
-                .build()
+        // Fast path per dadeyar-api (commit 559cac8): if pointing at Dadeyar Gateway and user has
+        // healthy Google AI Studio keys, try X-Upstream-Goog-Api-Key first, then automatically
+        // fall back without upstream key to server-side faster-whisper CPU.
+        val isGatewayStt = !endpoint.contains("googleapis.com", ignoreCase = true) &&
+            !endpoint.contains("api.openai.com", ignoreCase = true)
+        val upstreamKeyCandidate = if (isGatewayStt) {
+            resolveHealthyPersonalGoogleKey(settings, excludeKey = cleanKey)
+        } else null
+        val upstreamAttempts: List<String?> = if (upstreamKeyCandidate != null) {
+            listOf(upstreamKeyCandidate, null)
+        } else {
+            listOf(null)
         }
 
+        var lastError: String? = null
+        var lastException: Exception? = null
         try {
-            val snapshot = GatewayRateLimitSupport.executeWithRetry(
-                client = client,
-                buildRequest = reqBuilder,
-                max429Retries = 3,
-                maxTransientRetries = 2
-            )
-            if (!snapshot.isSuccessful) {
-                return@withContext Result.failure(
-                    RuntimeException(friendlyHttpError(snapshot.code, snapshot.bodyText))
+            for (upstreamKey in upstreamAttempts) {
+                val reqBuilder = {
+                    val multipart = MultipartBody.Builder()
+                        .setType(MultipartBody.FORM)
+                        .addFormDataPart("file", audioFile.name, audioFile.asRequestBody(mime.toMediaType()))
+                        .addFormDataPart("model", sttModel)
+                        .apply {
+                            if (language.isNotBlank()) addFormDataPart("language", language.trim())
+                            if (promptHint.isNotBlank()) addFormDataPart("prompt", promptHint.trim())
+                        }
+                        .build()
+                    Request.Builder()
+                        .url(endpoint)
+                        .header("Authorization", "Bearer $cleanKey")
+                        .apply {
+                            if (!upstreamKey.isNullOrBlank()) {
+                                header("X-Upstream-Goog-Api-Key", upstreamKey)
+                            }
+                        }
+                        .post(multipart)
+                        .build()
+                }
+
+                val snapshot = GatewayRateLimitSupport.executeWithRetry(
+                    client = client,
+                    buildRequest = reqBuilder,
+                    max429Retries = if (upstreamKey != null) 1 else 3,
+                    maxTransientRetries = if (upstreamKey != null) 0 else 2
                 )
+                if (!snapshot.isSuccessful) {
+                    if (upstreamKey != null &&
+                        (GeminiKeyPoolTracker.isKeyOrQuotaFailure(snapshot.code, snapshot.bodyText) || snapshot.code >= 500)
+                    ) {
+                        GeminiKeyPoolTracker.markFailure(upstreamKey, snapshot.code, snapshot.bodyText)
+                        lastError = friendlyHttpError(snapshot.code, snapshot.bodyText)
+                        continue
+                    }
+                    return@withContext Result.failure(
+                        RuntimeException(friendlyHttpError(snapshot.code, snapshot.bodyText))
+                    )
+                }
+                val parsed = runCatching {
+                    json.parseToJsonElement(snapshot.bodyText).jsonObject["text"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull()
+                val finalTxt = (parsed ?: snapshot.bodyText).trim()
+                if (finalTxt.isNotBlank()) {
+                    if (upstreamKey != null) GeminiKeyPoolTracker.markSuccess(upstreamKey)
+                    return@withContext Result.success(finalTxt)
+                }
+                lastError = "متنی از فایل صوتی استخراج نشد."
             }
-            val parsed = runCatching {
-                json.parseToJsonElement(snapshot.bodyText).jsonObject["text"]?.jsonPrimitive?.contentOrNull
-            }.getOrNull()
-            val finalTxt = (parsed ?: snapshot.bodyText).trim()
-            if (finalTxt.isBlank()) {
-                Result.failure(IllegalStateException("متنی از فایل صوتی استخراج نشد."))
-            } else {
-                Result.success(finalTxt)
-            }
+            Result.failure(IllegalStateException(lastError ?: "متنی از فایل صوتی استخراج نشد."))
         } catch (e: Exception) {
+            lastException = e
             if (!suppressQualityReport && e !is kotlinx.coroutines.CancellationException) {
                 com.dadeyar.studio.quality.StudioQualityMonitor.reportError(
                     category = com.dadeyar.studio.quality.QualityReportCategory.SERVICE_UNAVAILABLE,
@@ -373,7 +409,7 @@ class AiProviderService {
                     throwable = e
                 )
             }
-            Result.failure(RuntimeException("خطای ارتباط با سرویس STT: ${e.localizedMessage ?: "نامشخص"}", e))
+            Result.failure(RuntimeException("خطای ارتباط با سرویس STT: ${lastException.localizedMessage ?: "نامشخص"}", e))
         }
     }
 
@@ -396,24 +432,53 @@ class AiProviderService {
         extractText = { body -> extractGeminiCandidateText(body) }
     )
 
+    private fun resolveHealthyPersonalGoogleKey(settings: AppSettings, excludeKey: String): String? {
+        val pool = ApiChannelResolver.resolveExplicitGeminiKeyPool(settings)
+            .filter { it.isNotBlank() && it != excludeKey && (it.startsWith("AIza") || it.startsWith("AQ.")) }
+        if (pool.isEmpty()) return null
+        return GeminiKeyPoolTracker.orderKeys(pool).firstOrNull { !GeminiKeyPoolTracker.isKeyInCooldown(it) }
+    }
+
     private suspend fun callOpenAiCompatible(
         apiKey: String,
         model: String,
         customBaseUrl: String,
         payload: String,
         fallbackPayloadWithoutEffort: String? = null,
-        suppressQualityReport: Boolean = false
-    ): Result<String> = executeJsonChatRequest(
-        componentLabel = "AiProviderService(OpenAI:$model)",
-        serverDisplayName = "سرویس هوش مصنوعی",
-        endpointUrl = buildOpenAiEndpoint(customBaseUrl),
-        authHeaderName = "Authorization",
-        authHeaderValue = "Bearer ${apiKey.trim()}",
-        payload = payload,
-        fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
-        suppressQualityReport = suppressQualityReport,
-        extractText = { body -> extractOpenAiMessageText(body) }
-    )
+        suppressQualityReport: Boolean = false,
+        upstreamGoogApiKey: String? = null
+    ): Result<String> {
+        if (!upstreamGoogApiKey.isNullOrBlank()) {
+            val primaryRes = executeJsonChatRequest(
+                componentLabel = "AiProviderService(OpenAI:$model)",
+                serverDisplayName = "سرویس هوش مصنوعی",
+                endpointUrl = buildOpenAiEndpoint(customBaseUrl),
+                authHeaderName = "Authorization",
+                authHeaderValue = "Bearer ${apiKey.trim()}",
+                extraHeaders = mapOf("X-Upstream-Goog-Api-Key" to upstreamGoogApiKey),
+                payload = payload,
+                fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
+                suppressQualityReport = true,
+                extractText = { body -> extractOpenAiMessageText(body) }
+            )
+            if (primaryRes.isSuccess) {
+                GeminiKeyPoolTracker.markSuccess(upstreamGoogApiKey)
+                return primaryRes
+            }
+            GeminiKeyPoolTracker.markFailure(upstreamGoogApiKey, 429, primaryRes.exceptionOrNull()?.message.orEmpty())
+        }
+        return executeJsonChatRequest(
+            componentLabel = "AiProviderService(OpenAI:$model)",
+            serverDisplayName = "سرویس هوش مصنوعی",
+            endpointUrl = buildOpenAiEndpoint(customBaseUrl),
+            authHeaderName = "Authorization",
+            authHeaderValue = "Bearer ${apiKey.trim()}",
+            payload = payload,
+            fallbackPayloadWithoutEffort = fallbackPayloadWithoutEffort,
+            suppressQualityReport = suppressQualityReport,
+            extractText = { body -> extractOpenAiMessageText(body) }
+        )
+    }
 
     private suspend fun executeJsonChatRequest(
         componentLabel: String,
@@ -424,6 +489,7 @@ class AiProviderService {
         payload: String,
         fallbackPayloadWithoutEffort: String?,
         suppressQualityReport: Boolean = false,
+        extraHeaders: Map<String, String> = emptyMap(),
         extractText: (String) -> String
     ): Result<String> {
         var activePayload = payload
@@ -437,6 +503,9 @@ class AiProviderService {
                         Request.Builder()
                             .url(endpointUrl)
                             .header(authHeaderName, authHeaderValue)
+                            .apply {
+                                extraHeaders.forEach { (k, v) -> header(k, v) }
+                            }
                             .post(bodyToSend.toRequestBody(jsonMediaType))
                             .build()
                     },

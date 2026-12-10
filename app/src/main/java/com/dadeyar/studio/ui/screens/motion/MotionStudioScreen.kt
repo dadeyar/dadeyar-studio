@@ -205,23 +205,33 @@ fun MotionStudioScreen(
         }
     }
 
-    LaunchedEffect(activeProject.id, activeProject.bgmStyle) {
-        preparedBgmFile = timelineAudioController.ensureMotionBgmWav(activeProject.bgmStyle)
+    LaunchedEffect(activeProject.id, activeProject.bgmStyle, activeProject.customMusicRecipe) {
+        preparedBgmFile = if (activeProject.customMusicRecipe != null) {
+            timelineAudioController.ensureCustomRecipeBgmWav(activeProject.customMusicRecipe)
+        } else {
+            timelineAudioController.ensureMotionBgmWav(activeProject.bgmStyle)
+        }
     }
 
-    val brandOutro = remember(settings) {
+    val fallbackBrandOutro = remember(settings) {
         BrandOutroConfig(
-            enabled = true,
+            enabled = false,
             brandTitle = settings.defaultBrandName.ifBlank { "راهکار های داده یار" },
             pageHandle = settings.defaultBrandHandle.ifBlank { "www.dadeyarsolutions.ir" },
             customImagePath = settings.defaultBrandLogoPath
         )
     }
+    val brandOutro = remember(activeProject, fallbackBrandOutro) {
+        activeProject.resolveBrandOutro(fallbackBrandOutro)
+    }
     val brandLogoBitmap = remember(brandOutro) { motionStorage.loadBrandLogoBitmap(brandOutro) }
     val renderScenes = remember(activeProject, brandOutro) {
         ProjectSceneAssembler.assembleRenderScenes(activeProject, brandOutro)
     }
-    val timeline = remember(renderScenes) { MotionTimeline.build(renderScenes) }
+    val audioDurations = remember(activeProject.id, activeProject.scenes, activeProject.commentCta.enabled, brandOutro.enabled, audioRefreshTick) {
+        motionStorage.collectAudioDurationMap(activeProject)
+    }
+    val timeline = remember(renderScenes, audioDurations) { MotionTimeline.build(renderScenes, audioDurations) }
 
     val overlayImageCache = remember(activeProject.id, activeProject.scenes) {
         val map = mutableMapOf<String, Bitmap>()
@@ -261,7 +271,7 @@ fun MotionStudioScreen(
         if (playingEntry == null) null
         else {
             val f = if (playingEntry.scene.id == ProjectSceneAssembler.BRAND_OUTRO_SCENE_ID) {
-                motionStorage.brandOutroAudioFile()
+                motionStorage.brandOutroAudioFile(activeProject.id)
             } else {
                 motionStorage.sceneAudioFile(activeProject.id, playingEntry.scene.id)
             }
@@ -290,7 +300,11 @@ fun MotionStudioScreen(
             voiceBlockKey = "${playingEntry?.scene?.id.orEmpty()}|${playingSceneAudioPath.orEmpty()}|$audioRefreshTick",
             voiceOffsetSec = (playTimeSec - entryStart).coerceAtLeast(0f),
             bgmFile = preparedBgmFile,
-            bgmKey = if (activeProject.bgmStyle == com.dadeyar.studio.motion.model.MotionBgmStyle.NONE) "" else activeProject.bgmStyle.name,
+            bgmKey = when {
+                activeProject.customMusicRecipe != null -> "custom_${activeProject.customMusicRecipe.id}"
+                activeProject.bgmStyle != com.dadeyar.studio.motion.model.MotionBgmStyle.NONE -> activeProject.bgmStyle.name
+                else -> ""
+            },
             baseBgmVolume = activeProject.bgmVolume.coerceIn(0.15f, 0.65f)
         )
     }
@@ -306,7 +320,7 @@ fun MotionStudioScreen(
             audioMap[ProjectSceneAssembler.CTA_SCENE_ID] =
                 motionStorage.sceneAudioFile(activeProject.id, ProjectSceneAssembler.CTA_SCENE_ID)
             audioMap[ProjectSceneAssembler.BRAND_OUTRO_SCENE_ID] =
-                motionStorage.brandOutroAudioFile()
+                motionStorage.brandOutroAudioFile(activeProject.id)
 
             val outCopy = File(
                 motionStorage.scheduledExportFile("manual_${System.currentTimeMillis()}").parentFile,
@@ -460,13 +474,17 @@ fun MotionStudioScreen(
                                     seekNonce++
                                 },
                                 onCreateBlankProject = {
-                                    val fresh = SampleMotionProjects.createEmptyManualProject("پروژه موشن ${projects.size + 1}")
+                                    val fresh = SampleMotionProjects.createBlankMotionProject(
+                                        title = "پروژه موشن ${projects.size + 1}",
+                                        ratio = settings.defaultAspectRatio,
+                                        transition = settings.defaultTransitionStyle
+                                    )
                                     onProjectsChanged(motionStorage.upsertProject(fresh))
                                     onSelectProject(fresh)
                                     selectedSceneIdx = 0
                                     playTimeSec = 0f
                                     seekNonce++
-                                    showMsg("پروژه جدید ساخته شد ✅")
+                                    showMsg("پروژه جدید کاملاً خام ساخته شد ✅")
                                 },
                                 onDeleteProject = { id ->
                                     val next = motionStorage.deleteProject(id)
@@ -595,7 +613,11 @@ fun MotionStudioScreen(
                                 seekNonce++
                             },
                             onCreateBlankProject = {
-                                val fresh = SampleMotionProjects.createEmptyManualProject("پروژه موشن ${projects.size + 1}")
+                                val fresh = SampleMotionProjects.createBlankMotionProject(
+                                    title = "پروژه موشن ${projects.size + 1}",
+                                    ratio = settings.defaultAspectRatio,
+                                    transition = settings.defaultTransitionStyle
+                                )
                                 onProjectsChanged(motionStorage.upsertProject(fresh))
                                 onSelectProject(fresh)
                                 selectedSceneIdx = 0
@@ -1030,6 +1052,58 @@ private fun MotionThemesAndTransitionsTab(
     project: MotionProject,
     onUpdateProject: (MotionProject) -> Unit
 ) {
+    val context = LocalContext.current
+    val customThemes = remember(context) { com.dadeyar.studio.motion.storage.CreativeLibraryStorage(context).loadCustomThemes() }
+    if (customThemes.isNotEmpty()) {
+        ToolSectionCard(accent = Color(0xFF06B6D4).copy(alpha = 0.4f)) {
+            Text("تم‌های سفارشی ساخته‌شده در کارگاه مهارت و ایجنت (${customThemes.size})", style = MaterialTheme.typography.titleMedium)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                customThemes.forEach { ct ->
+                    val selected = project.customTheme?.id == ct.id
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                        modifier = Modifier
+                            .width(195.dp)
+                            .border(
+                                width = if (selected) 2.5.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onUpdateProject(project.copy(customTheme = ct)) }
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .background(Brush.linearGradient(listOf(Color(ct.bgTop), Color(ct.bgMid), Color(ct.bgBottom))))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(Color(ct.accentPrimary)))
+                                    Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(Color(ct.accentSecondary)))
+                                }
+                                if (selected) {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(ct.accentPrimary), modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            Text(ct.titleFa, style = MaterialTheme.typography.labelLarge, color = Color(ct.textPrimary), maxLines = 1)
+                            Text("${ct.styleBadgeFa} • ${ct.pattern.titleFa}", style = MaterialTheme.typography.bodySmall, color = Color(ct.textSecondary), maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -1046,7 +1120,7 @@ private fun MotionThemesAndTransitionsTab(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             ColorTheme.entries.forEach { t ->
-                val selected = project.theme == t
+                val selected = project.customTheme == null && project.theme == t
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent),
@@ -1058,7 +1132,7 @@ private fun MotionThemesAndTransitionsTab(
                             shape = RoundedCornerShape(16.dp)
                         )
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable { onUpdateProject(project.copy(theme = t)) }
+                        .clickable { onUpdateProject(project.copy(theme = t, customTheme = null)) }
                 ) {
                     Column(
                         modifier = Modifier
@@ -1157,7 +1231,7 @@ private fun MotionScenesAndTemplatesTab(
             val outWav = motionStorage.sceneAudioFile(project.id, scene.id)
             AudioDecoder.decodeUriToMono44100Wav(context, uri, outWav).onSuccess { dur ->
                 val list = project.scenes.toMutableList()
-                list[safeIdx] = scene.copy(audioFileName = outWav.name, durationSec = dur.coerceIn(2.5f, 20f))
+                list[safeIdx] = scene.copy(audioFileName = outWav.name, durationSec = (dur + 0.35f).coerceIn(2.5f, 180f))
                 onUpdateProject(project.copy(scenes = list))
                 onAudioUpdated()
                 onShowMessage("فایل صوتی برای سکانس تنظیم شد ✅")
@@ -1191,15 +1265,30 @@ private fun MotionScenesAndTemplatesTab(
             Text("سکانس‌های پروژه (${project.scenes.size})", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = {
+                    val blank = MotionSceneItem(
+                        orderIndex = project.scenes.size,
+                        template = com.dadeyar.studio.motion.model.SceneTemplate.HERO_LOGO,
+                        headline = "",
+                        subheadline = "",
+                        narrationText = "",
+                        durationSec = 5.0f
+                    )
+                    val nextList = project.scenes + blank
+                    onUpdateProject(project.copy(scenes = nextList))
+                    onSelectScene(nextList.lastIndex)
+                }) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("سکانس خام")
+                }
+                OutlinedButton(onClick = {
                     val sample = TemplatePreviewCatalog.sampleSceneFor(com.dadeyar.studio.motion.model.SceneTemplate.FEATURE_GRID)
                         .copy(id = UUID.randomUUID().toString(), orderIndex = project.scenes.size, durationSec = 5.5f)
                     val nextList = project.scenes + sample
                     onUpdateProject(project.copy(scenes = nextList))
                     onSelectScene(nextList.lastIndex)
                 }) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("افزودن سکانس")
+                    Text("با قالب آماده")
                 }
                 if (project.scenes.size > 1 && scene != null) {
                     IconButton(onClick = {
@@ -1277,7 +1366,7 @@ private fun MotionScenesAndTemplatesTab(
         )
         Text("مدت‌زمان سکانس: ${"%.1f".format(scene.durationSec)} ثانیه")
         Slider(
-            value = scene.durationSec.coerceIn(2f, 20f),
+            value = scene.durationSec.coerceIn(2f, 60f),
             onValueChange = { updateScene(scene.copy(durationSec = it)) },
             valueRange = 2f..20f
         )
@@ -1471,7 +1560,7 @@ private fun MotionScenesAndTemplatesTab(
                                 val list = project.scenes.toMutableList()
                                 list[safeIdx] = scene.copy(
                                     audioFileName = sceneWav.name,
-                                    durationSec = (vRes.durationSec + 0.4f).coerceIn(3f, 20f)
+                                    durationSec = (vRes.durationSec + 0.35f).coerceIn(2.5f, 180f)
                                 )
                                 onUpdateProject(project.copy(scenes = list))
                                 onAudioUpdated()
@@ -1528,7 +1617,7 @@ private fun MotionScenesAndTemplatesTab(
                                     if (vr.usedFallback) usedFallbackAny = true
                                     list[i] = sc.copy(
                                         audioFileName = outF.name,
-                                        durationSec = (vr.durationSec + 0.4f).coerceIn(3f, 20f)
+                                        durationSec = (vr.durationSec + 0.35f).coerceIn(2.5f, 180f)
                                     )
                                     okCount++
                                 } else {

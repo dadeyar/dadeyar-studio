@@ -366,6 +366,7 @@ data class StudioProject(
     val stage: ProjectStage = ProjectStage.BRIEF,
     val subtitlesEnabled: Boolean = true,
     val bgmStyle: BgmStyle = BgmStyle.NONE,
+    val customBgmRecipe: com.dadeyar.studio.motion.model.CustomMusicRecipe? = null,
     val transitionStyle: SceneTransitionStyle = SceneTransitionStyle.CROSS_FADE,
     val templateId: String = "",
     val voiceModeIsFlowLipSync: Boolean = true,
@@ -378,14 +379,23 @@ data class StudioProject(
     val scenes: List<SceneItem> = emptyList(),
     val introEnabled: Boolean = false,
     val introTextFa: String = "",
+    val ctaEnabled: Boolean? = null,
     val ctaKeywordOrPhone: String = "",
     val ctaMessageFa: String = "",
+    val outroEnabled: Boolean? = null,
     val outroBrandName: String = "",
     val outroBrandHandle: String = "",
     val outroLogoPath: String = "",
+    val linkedAgentSessionId: String? = null,
     val finalOutputPath: String = "",
     val updatedAtEpochSec: Long = System.currentTimeMillis() / 1000L
-)
+) {
+    fun resolveCtaEnabled(productImagePath: String = ""): Boolean =
+        ctaEnabled ?: (ctaMessageFa.isNotBlank() || ctaKeywordOrPhone.isNotBlank() || productImagePath.isNotBlank())
+
+    fun resolveOutroEnabled(): Boolean =
+        outroEnabled ?: (outroBrandName.isNotBlank() || outroBrandHandle.isNotBlank())
+}
 
 @Serializable
 enum class DubTargetLanguage(val titleFa: String, val promptInstruction: String) {

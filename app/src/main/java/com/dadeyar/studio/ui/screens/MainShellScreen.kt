@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
@@ -53,9 +54,15 @@ import com.dadeyar.studio.data.ProjectType
 import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.data.StudioStorage
+import com.dadeyar.studio.motion.model.AgentOutputKind
+import com.dadeyar.studio.motion.model.AgentSceneDraft
+import com.dadeyar.studio.motion.model.AgentSession
 import com.dadeyar.studio.motion.model.MotionProject
 import com.dadeyar.studio.motion.model.SampleMotionProjects
+import com.dadeyar.studio.motion.storage.AgentStorage
+import com.dadeyar.studio.motion.storage.CreativeLibraryStorage
 import com.dadeyar.studio.motion.storage.MotionStorage
+import com.dadeyar.studio.network.AgentOrchestrator
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.ElevenLabsService
 import com.dadeyar.studio.network.GeminiTtsService
@@ -64,8 +71,9 @@ import com.dadeyar.studio.ui.components.StudioTooltip
 
 enum class StudioDestination(val labelFa: String, val icon: ImageVector, val tooltipFa: String) {
     HOME("خانه", Icons.Rounded.Home, "نمای کلی پروژه‌ها، قالب‌های آماده و شروع سریع"),
+    AGENT("ایجنت", Icons.Rounded.AutoAwesome, "طراحی هوشمند ویدئو و موشن‌گرافیک با پرامپت + آهنگ‌سازی و ویرایش زنده"),
     STUDIO("استودیو", Icons.Rounded.MovieCreation, "استودیوی یکپارچه ویدئو، تبلیغات و موشن‌گرافیک"),
-    TOOLS("ابزارها", Icons.Rounded.Build, "دوبله، کلون صدا، گفتار به متن، کاراکتر، محصول و محیط"),
+    TOOLS("ابزارها", Icons.Rounded.Build, "کارگاه مهارت ویدئو، دوبله، کلون صدا، گفتار به متن، کاراکتر و محیط"),
     SETTINGS("تنظیمات", Icons.Rounded.Settings, "کلیدهای API، موتورهای صدای ایرانی و گزارش‌ها"),
     ABOUT("درباره ما", Icons.Rounded.Info, "معرفی راهکار های داده یار و سازنده برنامه")
 }
@@ -81,6 +89,9 @@ fun MainShellScreen(
 ) {
     val context = LocalContext.current
     val motionStorage = remember(context) { MotionStorage(context) }
+    val agentStorage = remember(context) { AgentStorage(context) }
+    val creativeLibrary = remember(context) { CreativeLibraryStorage(context) }
+    val agentOrchestrator = remember(aiService, geminiTtsService) { AgentOrchestrator(aiService, geminiTtsService) }
 
     var destination by remember { mutableStateOf(StudioDestination.HOME) }
     var studioMode by remember { mutableStateOf(StudioMode.COMMERCIAL) }
@@ -90,6 +101,16 @@ fun MainShellScreen(
     var settings by remember { mutableStateOf(storage.getSettings()) }
     var projects by remember { mutableStateOf(storage.getProjects()) }
     var motionProjects by remember { mutableStateOf(motionStorage.loadProjects()) }
+    var agentSessions by remember {
+        val loaded = agentStorage.loadSessions()
+        mutableStateOf(
+            loaded.ifEmpty {
+                val init = AgentSession(title = "ایده جدید")
+                agentStorage.upsertSession(init)
+            }
+        )
+    }
+    var activeAgentSessionId by remember { mutableStateOf(agentSessions.first().id) }
     var characters by remember { mutableStateOf(storage.getCharacters()) }
     var environments by remember { mutableStateOf(storage.getEnvironments()) }
     var products by remember { mutableStateOf(storage.getProducts()) }
@@ -117,6 +138,89 @@ fun MainShellScreen(
         ?: commercialProjects.firstOrNull()
     val activeMotionProject = motionProjects.firstOrNull { it.id == activeMotionProjectId }
         ?: motionProjects.first()
+    val activeAgentSession = agentSessions.firstOrNull { it.id == activeAgentSessionId }
+        ?: agentSessions.first()
+
+    val onSendAgentSessionToStudio: (AgentSession) -> Unit = { session ->
+        if (session.outputKind == AgentOutputKind.MOTION_GRAPHICS) {
+            val converted = agentOrchestrator.toMotionProject(session, session.linkedMotionProjectId)
+            motionProjects = motionStorage.upsertProject(converted)
+            agentOrchestrator.copySessionAudiosToMotionProject(session, converted.id, agentStorage, motionStorage)
+            val savedSession = session.copy(linkedMotionProjectId = converted.id)
+            agentSessions = agentStorage.upsertSession(savedSession)
+            activeAgentSessionId = savedSession.id
+            activeMotionProjectId = converted.id
+            studioMode = StudioMode.MOTION
+            destination = StudioDestination.STUDIO
+        } else {
+            val converted = agentOrchestrator.toCommercialDraftProject(session, agentStorage, session.linkedCommercialProjectId)
+            projects = storage.upsertProject(converted)
+            val savedSession = session.copy(linkedCommercialProjectId = converted.id)
+            agentSessions = agentStorage.upsertSession(savedSession)
+            activeAgentSessionId = savedSession.id
+            activeCommercialProjectId = converted.id
+            studioMode = StudioMode.COMMERCIAL
+            destination = StudioDestination.STUDIO
+        }
+    }
+
+    val onReturnToAgentFromStudio: (String) -> Unit = { sessionId ->
+        val existing = agentSessions.firstOrNull { it.id == sessionId }
+        if (existing != null) {
+            val synced = if (studioMode == StudioMode.COMMERCIAL && activeCommercialProject != null) {
+                agentOrchestrator.syncBackFromCommercialProject(existing, activeCommercialProject)
+            } else {
+                agentOrchestrator.copyMotionAudiosToSession(activeMotionProject, existing.id, motionStorage, agentStorage)
+                agentOrchestrator.syncBackFromMotionProject(existing, activeMotionProject)
+            }
+            agentSessions = agentStorage.upsertSession(synced)
+            activeAgentSessionId = synced.id
+        }
+        destination = StudioDestination.AGENT
+    }
+
+    val onCreateMotionProjectFromSkill: (com.dadeyar.studio.motion.model.LearnedVideoSkill, Boolean, Boolean) -> Unit = { skill, applyTheme, applyTemplate ->
+        val created = com.dadeyar.studio.engine.VideoSkillLearner.createMotionProjectFromSkill(skill, applyTheme, applyTemplate)
+        motionProjects = motionStorage.upsertProject(created)
+        activeMotionProjectId = created.id
+        studioMode = StudioMode.MOTION
+        directToolRoute = null
+        returnDestinationAfterTool = null
+        destination = StudioDestination.STUDIO
+    }
+
+    val onSendSkillToAgent: (com.dadeyar.studio.motion.model.LearnedVideoSkill) -> Unit = { skill ->
+        val bp = skill.templateBlueprint
+        val preScenes = bp.slots.mapIndexed { idx, slot ->
+            AgentSceneDraft(
+                orderIndex = idx,
+                headline = slot.headlineHintFa.ifBlank { slot.roleNameFa },
+                subheadline = slot.subheadlineHintFa,
+                narrationText = slot.narrationPacingHintFa,
+                captions = listOfNotNull(slot.headlineHintFa.takeIf { it.isNotBlank() }),
+                template = slot.template,
+                durationSec = slot.recommendedDurationSec
+            )
+        }
+        val nextSession = AgentSession(
+            title = "ساخت با «${skill.nameFa}»",
+            aspectRatio = bp.aspectRatio,
+            transitionStyle = bp.transitionStyle,
+            useCustomTheme = true,
+            customTheme = skill.themeSpec,
+            appliedSkillId = skill.id,
+            templateBlueprintNameFa = bp.nameFa,
+            builtInBgmStyle = bp.preferredBgmStyle,
+            customMusicRecipe = skill.musicRecipe,
+            voiceMood = bp.preferredMood,
+            scenes = preScenes
+        )
+        agentSessions = agentStorage.upsertSession(nextSession)
+        activeAgentSessionId = nextSession.id
+        directToolRoute = null
+        returnDestinationAfterTool = null
+        destination = StudioDestination.AGENT
+    }
 
     val onCreateProject: (String, String, ProjectType, AspectRatio) -> Unit = { name, client, type, ratio ->
         if (type == ProjectType.COMMERCIAL_AD) {
@@ -127,8 +231,13 @@ fun MainShellScreen(
                 aspectRatio = ratio,
                 subtitlesEnabled = settings.defaultSubtitlesEnabled,
                 transitionStyle = settings.defaultTransitionStyle,
-                outroBrandName = settings.defaultBrandName,
-                outroBrandHandle = settings.defaultBrandHandle,
+                introEnabled = false,
+                ctaEnabled = false,
+                ctaKeywordOrPhone = "",
+                ctaMessageFa = "",
+                outroEnabled = false,
+                outroBrandName = "",
+                outroBrandHandle = "",
                 scenes = emptyList()
             )
             projects = storage.upsertProject(created)
@@ -136,9 +245,10 @@ fun MainShellScreen(
             studioMode = StudioMode.COMMERCIAL
             destination = StudioDestination.STUDIO
         } else {
-            val createdMotion = SampleMotionProjects.createEmptyManualProject(title = name).copy(
-                aspectRatio = ratio,
-                transitionStyle = settings.defaultTransitionStyle
+            val createdMotion = SampleMotionProjects.createBlankMotionProject(
+                title = name,
+                ratio = ratio,
+                transition = settings.defaultTransitionStyle
             )
             motionProjects = motionStorage.upsertProject(createdMotion)
             activeMotionProjectId = createdMotion.id
@@ -243,6 +353,8 @@ fun MainShellScreen(
                         onChangeStudioMode = { studioMode = it },
                         storage = storage,
                         motionStorage = motionStorage,
+                        agentStorage = agentStorage,
+                        creativeLibrary = creativeLibrary,
                         settings = settings,
                         deviceId = deviceId,
                         licenseStatus = licenseStatus,
@@ -251,6 +363,33 @@ fun MainShellScreen(
                         activeCommercialProject = activeCommercialProject,
                         motionProjects = motionProjects,
                         activeMotionProject = activeMotionProject,
+                        agentSessions = agentSessions,
+                        activeAgentSession = activeAgentSession,
+                        onSelectAgentSession = { activeAgentSessionId = it.id },
+                        onAgentSessionsChanged = { agentSessions = it },
+                        onCreateBlankAgentSession = {
+                            val fresh = AgentSession(
+                                title = "ایده ${agentSessions.size + 1}",
+                                aspectRatio = settings.defaultAspectRatio,
+                                transitionStyle = settings.defaultTransitionStyle,
+                                ttsEngine = settings.aiTtsMode,
+                                edgeVoice = settings.defaultEdgeVoice,
+                                geminiVoice = settings.defaultGeminiVoice,
+                                voiceMood = settings.defaultGeminiMood
+                            )
+                            agentSessions = agentStorage.upsertSession(fresh)
+                            activeAgentSessionId = fresh.id
+                        },
+                        onDeleteAgentSession = { id ->
+                            val next = agentStorage.deleteSession(id)
+                            val ensured = next.ifEmpty { agentStorage.upsertSession(AgentSession(title = "ایده جدید")) }
+                            agentSessions = ensured
+                            if (activeAgentSessionId == id) activeAgentSessionId = ensured.first().id
+                        },
+                        onSendAgentSessionToStudio = onSendAgentSessionToStudio,
+                        onReturnToAgentFromStudio = onReturnToAgentFromStudio,
+                        onCreateMotionProjectFromSkill = onCreateMotionProjectFromSkill,
+                        onSendSkillToAgent = onSendSkillToAgent,
                         characters = characters,
                         environments = environments,
                         products = products,
@@ -325,6 +464,8 @@ fun MainShellScreen(
                         onChangeStudioMode = { studioMode = it },
                         storage = storage,
                         motionStorage = motionStorage,
+                        agentStorage = agentStorage,
+                        creativeLibrary = creativeLibrary,
                         settings = settings,
                         deviceId = deviceId,
                         licenseStatus = licenseStatus,
@@ -333,6 +474,33 @@ fun MainShellScreen(
                         activeCommercialProject = activeCommercialProject,
                         motionProjects = motionProjects,
                         activeMotionProject = activeMotionProject,
+                        agentSessions = agentSessions,
+                        activeAgentSession = activeAgentSession,
+                        onSelectAgentSession = { activeAgentSessionId = it.id },
+                        onAgentSessionsChanged = { agentSessions = it },
+                        onCreateBlankAgentSession = {
+                            val fresh = AgentSession(
+                                title = "ایده ${agentSessions.size + 1}",
+                                aspectRatio = settings.defaultAspectRatio,
+                                transitionStyle = settings.defaultTransitionStyle,
+                                ttsEngine = settings.aiTtsMode,
+                                edgeVoice = settings.defaultEdgeVoice,
+                                geminiVoice = settings.defaultGeminiVoice,
+                                voiceMood = settings.defaultGeminiMood
+                            )
+                            agentSessions = agentStorage.upsertSession(fresh)
+                            activeAgentSessionId = fresh.id
+                        },
+                        onDeleteAgentSession = { id ->
+                            val next = agentStorage.deleteSession(id)
+                            val ensured = next.ifEmpty { agentStorage.upsertSession(AgentSession(title = "ایده جدید")) }
+                            agentSessions = ensured
+                            if (activeAgentSessionId == id) activeAgentSessionId = ensured.first().id
+                        },
+                        onSendAgentSessionToStudio = onSendAgentSessionToStudio,
+                        onReturnToAgentFromStudio = onReturnToAgentFromStudio,
+                        onCreateMotionProjectFromSkill = onCreateMotionProjectFromSkill,
+                        onSendSkillToAgent = onSendSkillToAgent,
                         characters = characters,
                         environments = environments,
                         products = products,
@@ -387,6 +555,8 @@ private fun DestinationContent(
     onChangeStudioMode: (StudioMode) -> Unit,
     storage: StudioStorage,
     motionStorage: MotionStorage,
+    agentStorage: AgentStorage,
+    creativeLibrary: CreativeLibraryStorage,
     settings: AppSettings,
     deviceId: String,
     licenseStatus: LicenseStatus,
@@ -395,6 +565,16 @@ private fun DestinationContent(
     activeCommercialProject: StudioProject?,
     motionProjects: List<MotionProject>,
     activeMotionProject: MotionProject,
+    agentSessions: List<AgentSession>,
+    activeAgentSession: AgentSession,
+    onSelectAgentSession: (AgentSession) -> Unit,
+    onAgentSessionsChanged: (List<AgentSession>) -> Unit,
+    onCreateBlankAgentSession: () -> Unit,
+    onDeleteAgentSession: (String) -> Unit,
+    onSendAgentSessionToStudio: (AgentSession) -> Unit,
+    onReturnToAgentFromStudio: (String) -> Unit,
+    onCreateMotionProjectFromSkill: (com.dadeyar.studio.motion.model.LearnedVideoSkill, Boolean, Boolean) -> Unit,
+    onSendSkillToAgent: (com.dadeyar.studio.motion.model.LearnedVideoSkill) -> Unit,
     characters: List<CharacterPreset>,
     environments: List<EnvironmentPreset>,
     products: List<ProductAsset>,
@@ -435,6 +615,21 @@ private fun DestinationContent(
             onGoSettings = { onNavigate(StudioDestination.SETTINGS) },
             onGoTools = { onNavigate(StudioDestination.TOOLS) }
         )
+        StudioDestination.AGENT -> AgentScreen(
+            settings = settings,
+            agentStorage = agentStorage,
+            creativeLibrary = creativeLibrary,
+            motionStorage = motionStorage,
+            aiService = aiService,
+            geminiTtsService = geminiTtsService,
+            sessions = agentSessions,
+            activeSession = activeAgentSession,
+            onSelectSession = onSelectAgentSession,
+            onSessionsChanged = onAgentSessionsChanged,
+            onCreateBlankSession = onCreateBlankAgentSession,
+            onDeleteSession = onDeleteAgentSession,
+            onSendSessionToStudio = onSendAgentSessionToStudio
+        )
         StudioDestination.STUDIO -> UnifiedStudioScreen(
             studioMode = studioMode,
             onChangeStudioMode = onChangeStudioMode,
@@ -463,7 +658,8 @@ private fun DestinationContent(
             onEnvironmentsChanged = onEnvironmentsChanged,
             onVoiceProfilesChanged = onVoiceProfilesChanged,
             onSettingsAutoUpdated = onSaveSettings,
-            onOpenDirectTool = onOpenDirectTool
+            onOpenDirectTool = onOpenDirectTool,
+            onReturnToAgent = onReturnToAgentFromStudio
         )
         StudioDestination.TOOLS -> ToolsHubScreen(
             storage = storage,
@@ -483,7 +679,9 @@ private fun DestinationContent(
             onCharactersChanged = onCharactersChanged,
             onEnvironmentsChanged = onEnvironmentsChanged,
             onProductsChanged = onProductsChanged,
-            onVoiceProfilesChanged = onVoiceProfilesChanged
+            onVoiceProfilesChanged = onVoiceProfilesChanged,
+            onCreateMotionProjectFromSkill = onCreateMotionProjectFromSkill,
+            onSendSkillToAgent = onSendSkillToAgent
         )
         StudioDestination.SETTINGS -> SettingsScreen(
             settings = settings,

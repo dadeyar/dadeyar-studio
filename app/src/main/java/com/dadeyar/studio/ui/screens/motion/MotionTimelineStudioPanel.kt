@@ -133,15 +133,18 @@ fun MotionTimelineStudioPanel(
             if (ctaFile.exists() && ctaFile.length() > 44) {
                 add(com.dadeyar.studio.motion.engine.ProjectSceneAssembler.CTA_SCENE_ID)
             }
-            val outroFile = motionStorage.brandOutroAudioFile()
+            val outroFile = motionStorage.brandOutroAudioFile(project.id)
             if (outroFile.exists() && outroFile.length() > 44) {
                 add(com.dadeyar.studio.motion.engine.ProjectSceneAssembler.BRAND_OUTRO_SCENE_ID)
             }
         }
     }
+    val audioDurations = remember(project.id, project.scenes, project.commentCta.enabled, brandOutro.enabled, audioRefreshTick) {
+        motionStorage.collectAudioDurationMap(project)
+    }
 
-    val snapshot = remember(project, brandOutro, existingAudioIds) {
-        TimelineLayoutEngine.fromMotionProject(project, brandOutro, existingAudioIds)
+    val snapshot = remember(project, brandOutro, existingAudioIds, audioDurations) {
+        TimelineLayoutEngine.fromMotionProject(project, brandOutro, existingAudioIds, audioDurations)
     }
 
     val activeBlock = snapshot.blocks.firstOrNull { it.id == selectedBlockId }
@@ -167,11 +170,11 @@ fun MotionTimelineStudioPanel(
                     Text("سناریوساز هوشمند AI / پروژه‌ها")
                 }
             }
-            StudioTooltip("انتخاب از ۱۲ تم رنگی متنوع و افکت تغییر صحنه") {
+            StudioTooltip("انتخاب از ۱۲ تم رنگی متنوع و تم‌های سفارشی کارگاه مهارت/ایجنت") {
                 OutlinedButton(onClick = { onOpenClassicTab(1) }) {
                     Icon(Icons.Rounded.ColorLens, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("تم: ${project.theme.titleFa}")
+                    Text("تم: ${project.resolvedTheme().titleFa}")
                 }
             }
         }
@@ -194,17 +197,19 @@ fun MotionTimelineStudioPanel(
             onTogglePlay = onTogglePlay,
             onSeek = onSeek,
             onAddScene = {
-                val added = TemplatePreviewCatalog.sampleSceneFor(SceneTemplate.FEATURE_GRID)
-                    .copy(
-                        id = UUID.randomUUID().toString(),
-                        orderIndex = project.scenes.size,
-                        durationSec = 5.5f
-                    )
+                val added = com.dadeyar.studio.motion.model.MotionSceneItem(
+                    orderIndex = project.scenes.size,
+                    template = SceneTemplate.HERO_LOGO,
+                    headline = "",
+                    subheadline = "",
+                    narrationText = "",
+                    durationSec = 5.0f
+                )
                 val next = project.scenes + added
                 onUpdateProject(project.copy(scenes = next))
                 selectedBlockId = added.id
                 onSelectScene(next.lastIndex)
-                onShowMessage("سکانس جدید به انتهای تایم‌لاین اضافه شد ✅")
+                onShowMessage("سکانس خام جدید به انتهای تایم‌لاین اضافه شد ✅")
             },
             onMoveSelectedBackward = {
                 if (selSceneIdx > 0) {
@@ -257,6 +262,37 @@ fun MotionTimelineStudioPanel(
             onClickBgmTrack = { showBgmDialog = true }
         )
 
+        if (project.scenes.isEmpty()) {
+            ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)) {
+                Text("پروژه موشن جدید: «${project.title}»", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "این پروژه کاملاً خام ساخته شده و هیچ متن، تصویر یا سناریوی کپی‌شده‌ای ندارد. برای شروع می‌توانید سکانس خام بسازید یا از AI استفاده کنید:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = {
+                        val added = com.dadeyar.studio.motion.model.MotionSceneItem(
+                            orderIndex = 0,
+                            template = SceneTemplate.HERO_LOGO,
+                            headline = "",
+                            subheadline = "",
+                            narrationText = "",
+                            durationSec = 5.0f
+                        )
+                        onUpdateProject(project.copy(scenes = listOf(added)))
+                        selectedBlockId = added.id
+                        onSelectScene(0)
+                    }) {
+                        Text("افزودن سکانس خام", color = Color.Black)
+                    }
+                    OutlinedButton(onClick = { onOpenClassicTab(0) }) {
+                        Text("تولید خودکار با هوش مصنوعی")
+                    }
+                }
+            }
+        }
+
         // Contextual Quick Inspector for the selected Timeline block
         if (activeBlock != null) {
             when (activeBlock.kind) {
@@ -294,13 +330,13 @@ fun MotionTimelineStudioPanel(
 
                         Text("مدت‌زمان سکانس: ${"%.1f".format(selectedScene.durationSec)} ثانیه")
                         Slider(
-                            value = selectedScene.durationSec.coerceIn(2.5f, 15f),
+                            value = selectedScene.durationSec.coerceIn(2.5f, 60f),
                             onValueChange = { dur ->
                                 val list = project.scenes.toMutableList()
                                 list[selSceneIdx] = selectedScene.copy(durationSec = dur)
                                 onUpdateProject(project.copy(scenes = list))
                             },
-                            valueRange = 2.5f..15f
+                            valueRange = 2.5f..60f
                         )
 
                         OutlinedTextField(
@@ -475,7 +511,7 @@ fun MotionTimelineStudioPanel(
                                             val list = project.scenes.toMutableList()
                                             list[selSceneIdx] = selectedScene.copy(
                                                 audioFileName = wavOut.name,
-                                                durationSec = (vRes.durationSec + 0.4f).coerceIn(2.5f, 20f)
+                                                durationSec = (vRes.durationSec + 0.35f).coerceIn(2.5f, 180f)
                                             )
                                             onUpdateProject(project.copy(scenes = list))
                                             onAudioUpdated()
@@ -532,7 +568,7 @@ fun MotionTimelineStudioPanel(
                                                 if (vr.usedFallback) usedFallbackAny = true
                                                 updatedList[i] = sc.copy(
                                                     audioFileName = out.name,
-                                                    durationSec = (vr.durationSec + 0.4f).coerceIn(2.5f, 20f)
+                                                    durationSec = (vr.durationSec + 0.35f).coerceIn(2.5f, 180f)
                                                 )
                                                 successCount++
                                             } else {
@@ -596,38 +632,105 @@ fun MotionTimelineStudioPanel(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("کارت فراخوان کامنت (CTA)", style = MaterialTheme.typography.titleMedium)
-                            TextButton(onClick = { onOpenClassicTab(3) }) { Text("زمان‌بندی اینستاگرام") }
+                            Switch(
+                                checked = project.commentCta.enabled,
+                                onCheckedChange = {
+                                    onUpdateProject(project.copy(commentCta = project.commentCta.copy(enabled = it)))
+                                }
+                            )
                         }
-                        OutlinedTextField(
-                            value = project.commentCta.keyword,
-                            onValueChange = { kw ->
-                                onUpdateProject(project.copy(commentCta = project.commentCta.copy(keyword = kw)))
-                            },
-                            label = { Text("کلمه کلیدی کامنت") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = project.commentCta.headline,
-                            onValueChange = { hl ->
-                                onUpdateProject(project.copy(commentCta = project.commentCta.copy(headline = hl)))
-                            },
-                            label = { Text("متن کارت CTA") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        if (project.commentCta.enabled) {
+                            OutlinedTextField(
+                                value = project.commentCta.keyword,
+                                onValueChange = { kw ->
+                                    onUpdateProject(project.copy(commentCta = project.commentCta.copy(keyword = kw)))
+                                },
+                                label = { Text("کلمه کلیدی کامنت") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = project.commentCta.headline,
+                                onValueChange = { hl ->
+                                    onUpdateProject(project.copy(commentCta = project.commentCta.copy(headline = hl)))
+                                },
+                                label = { Text("متن کارت CTA") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
                 else -> {
                     ToolSectionCard {
-                        Text("امضای پایانی برند (Brand Outro)", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "نام برند: ${brandOutro.brandTitle} (${brandOutro.pageHandle}) — قابل ویرایش از بخش ۳ تنظیمات.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        val effectiveOutro = project.resolveBrandOutro(brandOutro)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("امضای پایانی برند (Brand Outro)", style = MaterialTheme.typography.titleMedium)
+                            Switch(
+                                checked = effectiveOutro.enabled,
+                                onCheckedChange = { enabled ->
+                                    val nextOutro = effectiveOutro.copy(
+                                        enabled = enabled,
+                                        brandTitle = if (enabled && effectiveOutro.brandTitle.isBlank()) settings.defaultBrandName else effectiveOutro.brandTitle,
+                                        pageHandle = if (enabled && effectiveOutro.pageHandle.isBlank()) settings.defaultBrandHandle else effectiveOutro.pageHandle
+                                    )
+                                    onUpdateProject(project.copy(brandOutro = nextOutro))
+                                }
+                            )
+                        }
+                        if (effectiveOutro.enabled) {
+                            OutlinedTextField(
+                                value = effectiveOutro.brandTitle,
+                                onValueChange = { t -> onUpdateProject(project.copy(brandOutro = effectiveOutro.copy(brandTitle = t))) },
+                                label = { Text("نام برند") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = effectiveOutro.pageHandle,
+                                onValueChange = { h -> onUpdateProject(project.copy(brandOutro = effectiveOutro.copy(pageHandle = h))) },
+                                label = { Text("آدرس پیج / وب‌سایت") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
+            }
+        }
+
+        // Permanent optional toggles for Comment CTA & Brand Outro in Timeline Studio
+        ToolSectionCard {
+            val effectiveOutro = project.resolveBrandOutro(brandOutro)
+            Text("کارت‌های پایانی اختیاری (فراخوان کامنت و امضای برند)", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = project.commentCta.enabled,
+                    onClick = {
+                        onUpdateProject(project.copy(commentCta = project.commentCta.copy(enabled = !project.commentCta.enabled)))
+                    },
+                    label = { Text(if (project.commentCta.enabled) "فراخوان کامنت: فعال ✓" else "فراخوان کامنت (خاموش)") }
+                )
+                FilterChip(
+                    selected = effectiveOutro.enabled,
+                    onClick = {
+                        val nextOn = !effectiveOutro.enabled
+                        onUpdateProject(
+                            project.copy(
+                                brandOutro = effectiveOutro.copy(
+                                    enabled = nextOn,
+                                    brandTitle = if (nextOn && effectiveOutro.brandTitle.isBlank()) settings.defaultBrandName else effectiveOutro.brandTitle,
+                                    pageHandle = if (nextOn && effectiveOutro.pageHandle.isBlank()) settings.defaultBrandHandle else effectiveOutro.pageHandle
+                                )
+                            )
+                        )
+                    },
+                    label = { Text(if (effectiveOutro.enabled) "امضای برند: فعال ✓" else "امضای برند (خاموش)") }
+                )
             }
         }
 

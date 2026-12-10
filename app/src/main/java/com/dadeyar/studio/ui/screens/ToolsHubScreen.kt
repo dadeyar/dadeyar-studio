@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.FaceRetouchingNatural
@@ -63,9 +64,11 @@ import com.dadeyar.studio.ui.screens.tools.EnvironmentStudioScreen
 import com.dadeyar.studio.ui.screens.tools.ImageUpscaleStudioScreen
 import com.dadeyar.studio.ui.screens.tools.ProductStudioScreen
 import com.dadeyar.studio.ui.screens.tools.SpeechToTextScreen
+import com.dadeyar.studio.ui.screens.tools.VideoSkillWorkshopScreen
 import com.dadeyar.studio.ui.screens.tools.VoiceCloneScreen
 
 enum class ToolRoute {
+    VIDEO_SKILL_WORKSHOP,
     IMAGE_UPSCALE,
     AUTO_DUB,
     VOICE_CLONE,
@@ -105,7 +108,9 @@ fun ToolsHubScreen(
     onCharactersChanged: (List<CharacterPreset>) -> Unit,
     onEnvironmentsChanged: (List<EnvironmentPreset>) -> Unit,
     onProductsChanged: (List<ProductAsset>) -> Unit,
-    onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit = {}
+    onVoiceProfilesChanged: (List<SavedVoiceProfile>) -> Unit = {},
+    onCreateMotionProjectFromSkill: (skill: com.dadeyar.studio.motion.model.LearnedVideoSkill, applyTheme: Boolean, applyTemplate: Boolean) -> Unit = { _, _, _ -> },
+    onSendSkillToAgent: (skill: com.dadeyar.studio.motion.model.LearnedVideoSkill) -> Unit = {}
 ) {
     var activeRoute by remember(initialRoute) { mutableStateOf<ToolRoute?>(initialRoute) }
     val workflows = remember(aiService) { StudioAiWorkflows(aiService) }
@@ -118,6 +123,17 @@ fun ToolsHubScreen(
     }
 
     when (activeRoute) {
+        ToolRoute.VIDEO_SKILL_WORKSHOP -> {
+            VideoSkillWorkshopScreen(
+                settings = settings,
+                storage = storage,
+                aiService = aiService,
+                onCreateMotionProjectFromSkill = onCreateMotionProjectFromSkill,
+                onSendSkillToAgent = onSendSkillToAgent,
+                onBack = handleChildBack
+            )
+            return
+        }
         ToolRoute.IMAGE_UPSCALE -> {
             ImageUpscaleStudioScreen(
                 storage = storage,
@@ -212,6 +228,14 @@ fun ToolsHubScreen(
     }
 
     val modules = listOf(
+        ToolModuleSpec(
+            route = ToolRoute.VIDEO_SKILL_WORKSHOP,
+            title = "کارگاه مهارت‌آموزی از ویدئو (Skill Workshop)",
+            description = "یادگیری خودکار سبک ساخت، تم رنگی، تایپوگرافی، ترنزیشن، آهنگ و قالب از ویدئوی نمونه + Import/Export و Share.",
+            statusBadge = "جدید ✨",
+            icon = Icons.Rounded.AutoAwesome,
+            accent = Color(0xFFA855F7)
+        ),
         ToolModuleSpec(
             route = ToolRoute.IMAGE_UPSCALE,
             title = "ارتقای کیفیت، آپ‌اسکیل و ابعاد استاندارد تصویر",

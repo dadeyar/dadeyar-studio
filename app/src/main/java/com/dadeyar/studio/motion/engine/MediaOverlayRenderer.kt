@@ -11,7 +11,7 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import com.dadeyar.studio.motion.model.ColorTheme
+import com.dadeyar.studio.motion.model.MotionThemeColors
 import com.dadeyar.studio.motion.model.MediaEnterAnim
 import com.dadeyar.studio.motion.model.MediaExitAnim
 import com.dadeyar.studio.motion.model.MediaPlacement
@@ -151,7 +151,7 @@ object MediaOverlayRenderer {
         canvas: Canvas,
         bitmap: Bitmap,
         overlay: SceneMediaOverlay,
-        theme: ColorTheme,
+        theme: MotionThemeColors,
         localT: Float,
         sceneDurationSec: Float
     ) {

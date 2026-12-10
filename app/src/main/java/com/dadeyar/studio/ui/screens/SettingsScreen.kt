@@ -1335,16 +1335,11 @@ fun SettingsScreen(
                                     )
                                 }
                             }
-                            Text("صدای پیش‌فرض Gemini Audio:", style = MaterialTheme.typography.labelLarge)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                GeminiVoice.entries.forEach { gv ->
-                                    FilterChip(
-                                        selected = draft.defaultGeminiVoice == gv,
-                                        onClick = { draft = draft.copy(defaultGeminiVoice = gv); savedToast = false },
-                                        label = { Text(gv.titleFa) }
-                                    )
-                                }
-                            }
+                            com.dadeyar.studio.ui.components.GeminiGenderAndVoiceSelector(
+                                selectedGeminiVoice = draft.defaultGeminiVoice,
+                                onGeminiVoiceSelected = { draft = draft.copy(defaultGeminiVoice = it); savedToast = false },
+                                voiceSectionLabel = "صدای پیش‌فرض Gemini Audio:"
+                            )
                             Text("لحن پیش‌فرض Gemini Audio:", style = MaterialTheme.typography.labelLarge)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 VoiceMood.entries.forEach { m ->

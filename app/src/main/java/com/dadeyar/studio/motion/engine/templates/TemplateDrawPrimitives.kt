@@ -12,7 +12,7 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import com.dadeyar.studio.motion.model.ColorTheme
+import com.dadeyar.studio.motion.model.MotionThemeColors
 import com.dadeyar.studio.motion.model.MotionBackgroundPattern
 import com.dadeyar.studio.motion.model.MotionSceneCardItem
 import com.dadeyar.studio.motion.model.MotionSceneItem
@@ -37,7 +37,7 @@ class TemplateDrawPrimitives(
         canvas: Canvas,
         rect: RectF,
         radius: Float,
-        theme: ColorTheme,
+        theme: MotionThemeColors,
         borderCol: Int? = null,
         strokeWidth: Float = 2f
     ) {

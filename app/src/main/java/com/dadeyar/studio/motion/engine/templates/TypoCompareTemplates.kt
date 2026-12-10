@@ -6,7 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import com.dadeyar.studio.motion.engine.templates.TemplateDrawPrimitives.Companion.PALETTE
 import com.dadeyar.studio.motion.engine.templates.TemplateDrawPrimitives.Companion.W
-import com.dadeyar.studio.motion.model.ColorTheme
+import com.dadeyar.studio.motion.model.MotionThemeColors
 import com.dadeyar.studio.motion.model.MotionSceneCardItem
 import com.dadeyar.studio.motion.model.MotionSceneItem
 import com.dadeyar.studio.motion.model.SceneTemplate
@@ -14,7 +14,7 @@ import kotlin.math.sin
 
 class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
 
-    fun render(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float): Boolean {
+    fun render(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float): Boolean {
         when (sc.template) {
             SceneTemplate.KINETIC_BIG_HOOK -> kineticBigHook(canvas, sc, theme, lt)
             SceneTemplate.WORD_BY_WORD_POP -> wordByWordPop(canvas, sc, theme, lt)
@@ -35,7 +35,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         return true
     }
 
-    private fun kineticBigHook(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun kineticBigHook(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val sp = p.animSpring(lt, 0.05f, 0.5f)
         canvas.save()
         canvas.scale(0.85f + 0.15f * sp, 0.85f + 0.15f * sp, W / 2f, 750f)
@@ -46,7 +46,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun wordByWordPop(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun wordByWordPop(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val words = sc.headline.split(" ").filter { it.isNotBlank() }.take(6)
         val startY = 420f
         words.forEachIndexed { idx, w ->
@@ -56,7 +56,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun warningMythBuster(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun warningMythBuster(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val sp = p.animSpring(lt, 0.1f)
         val box = RectF(84f, 380f + (1f - sp) * 40f, W - 84f, 1140f + (1f - sp) * 40f)
         p.drawGlassRect(canvas, box, 38f, theme, borderCol = 0xFFF43F5E.toInt(), strokeWidth = 3.5f)
@@ -67,7 +67,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         p.drawPill(canvas, box.centerX(), box.bottom - 140f, box.width() - 90f, 110f, sc.subheadline.ifBlank { "راه‌حل درستش اینه ✓" }, Color.argb(55, 16, 185, 129), 0xFF10B981.toInt(), okTxt, 30f)
     }
 
-    private fun questionMarkHook(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun questionMarkHook(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val pulse = 1f + 0.08f * sin(lt * 5f)
         canvas.save()
         canvas.scale(pulse, pulse, W / 2f, 680f)
@@ -77,7 +77,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, sc.subheadline, 100f, 940f, W - 200f, 34f, p.tfBold, theme.accentPrimary.toInt())
     }
 
-    private fun quoteEditorial(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun quoteEditorial(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val box = RectF(90f, 400f, W - 90f, 1120f)
         p.drawGlassRect(canvas, box, 40f, theme)
         p.drawSingleText(canvas, "«", box.right - 56f, box.top + 135f, 140f, p.tfBlack, theme.accentPrimary.toInt(), Paint.Align.RIGHT)
@@ -86,7 +86,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         p.drawSingleText(canvas, sc.subheadline, box.centerX(), box.bottom - 52f, 28f, p.tfBold, theme.textSecondary.toInt(), Paint.Align.CENTER)
     }
 
-    private fun highlightMarkerText(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun highlightMarkerText(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val sweep = p.easeOutCubic(p.animLinear(lt, 0.25f, 0.9f))
         val mark = RectF(130f, 630f, 130f + (W - 260f) * sweep, 760f)
         p.drawGradientRect(canvas, mark, 20f, theme.accentPrimary.toInt(), theme.accentSecondary.toInt())
@@ -94,7 +94,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, sc.subheadline, 110f, 650f, W - 220f, 46f, p.tfBlack, p.contrastOnSolid(theme.accentPrimary.toInt()))
     }
 
-    private fun boldStatementStack(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun boldStatementStack(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val lines = p.safeCards(sc, 3, listOf(
             MotionSceneCardItem(title = sc.headline.ifBlank { "عبارت اول" }),
             MotionSceneCardItem(title = sc.subheadline.ifBlank { "عبارت دوم" }),
@@ -108,7 +108,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun beforeAfterSplit(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun beforeAfterSplit(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 265f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val cards = p.safeCards(sc, 2, listOf(
             MotionSceneCardItem(title = "قبل", subtitle = "روش زمان‌بر و سخت", iconText = "😓"),
@@ -126,7 +126,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, cards[1].subtitle, botBox.left + 40f, botBox.top + 160f, botBox.width() - 80f, 30f, p.tfBold, theme.textPrimary.toInt())
     }
 
-    private fun vsBattleCards(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun vsBattleCards(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 270f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val c = p.safeCards(sc, 2, listOf(MotionSceneCardItem(title = "گزینه A", subtitle = "ویژگی اول"), MotionSceneCardItem(title = "گزینه B", subtitle = "ویژگی دوم")))
         val rCard = RectF(W / 2f + 28f, 450f, W - 70f, 1080f)
@@ -140,7 +140,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         p.drawPill(canvas, W / 2f, 765f, 110f, 110f, "VS", 0xFFF59E0B.toInt(), Color.WHITE, Color.BLACK, 34f)
     }
 
-    private fun oldVsNewWay(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun oldVsNewWay(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 270f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val oldRect = RectF(96f, 430f, W - 96f, 700f)
         p.drawGlassRect(canvas, oldRect, 30f, theme, borderCol = 0xFF64748B.toInt())
@@ -153,7 +153,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, "✓ روش هوشمند:\n${sc.cards.getOrNull(1)?.title ?: sc.subheadline.ifBlank { "خودکار با هوش مصنوعی" }}", newRect.left + 36f, newRect.top + 82f, newRect.width() - 72f, 38f, p.tfBlack, p.contrastOnSolid(theme.accentPrimary.toInt()))
     }
 
-    private fun ratingStarsReview(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun ratingStarsReview(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val box = RectF(90f, 400f, W - 90f, 1120f)
         p.drawGlassRect(canvas, box, 40f, theme)
         p.drawWrappedText(canvas, sc.headline, box.left + 40f, box.top + 90f, box.width() - 80f, 48f, p.tfBlack, theme.textPrimary.toInt())
@@ -165,7 +165,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, sc.subheadline.ifBlank { "امتیاز ۵ از ۵" }, box.left + 40f, 920f, box.width() - 80f, 36f, p.tfBold, theme.accentPrimary.toInt())
     }
 
-    private fun swipeCardsStack(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun swipeCardsStack(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 270f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         for (layer in 2 downTo 0) {
             val offset = layer * 28f
@@ -180,7 +180,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun matrixQuadrant(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun matrixQuadrant(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 265f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val items = p.safeCards(sc, 4, List(4) { MotionSceneCardItem(title = "بخش ${it + 1}", iconText = "◆") }).take(4)
         val size = 420f
@@ -196,7 +196,7 @@ class TypoCompareTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun winnerBadgeCompare(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun winnerBadgeCompare(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 270f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val c = p.safeCards(sc, 2, listOf(MotionSceneCardItem(title = "برنده: انتخاب هوشمند"), MotionSceneCardItem(title = "جایگزین معمولی")))
         val winBox = RectF(90f, 430f, W - 90f, 800f)

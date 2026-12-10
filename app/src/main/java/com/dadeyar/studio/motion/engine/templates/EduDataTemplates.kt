@@ -8,7 +8,7 @@ import android.graphics.RectF
 import android.text.Layout
 import com.dadeyar.studio.motion.engine.templates.TemplateDrawPrimitives.Companion.PALETTE
 import com.dadeyar.studio.motion.engine.templates.TemplateDrawPrimitives.Companion.W
-import com.dadeyar.studio.motion.model.ColorTheme
+import com.dadeyar.studio.motion.model.MotionThemeColors
 import com.dadeyar.studio.motion.model.MotionSceneCardItem
 import com.dadeyar.studio.motion.model.MotionSceneItem
 import com.dadeyar.studio.motion.model.SceneTemplate
@@ -16,7 +16,7 @@ import kotlin.math.min
 
 class EduDataTemplates(private val p: TemplateDrawPrimitives) {
 
-    fun render(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float): Boolean {
+    fun render(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float): Boolean {
         when (sc.template) {
             SceneTemplate.FEATURE_GRID -> featureGrid(canvas, sc, theme, lt)
             SceneTemplate.NUMBERED_STEPS_3 -> numberedSteps(canvas, sc, theme, lt, 3)
@@ -37,7 +37,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         return true
     }
 
-    private fun featureGrid(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun featureGrid(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val bp = p.animSpring(lt, 0.1f)
         val banner = RectF(84f, 330f + (1f - bp) * 45f, W - 84f, 520f + (1f - bp) * 45f)
         p.drawGlassRect(canvas, banner, 34f, theme, borderCol = theme.accentPrimary.toInt(), strokeWidth = 2.5f)
@@ -68,7 +68,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun numberedSteps(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float, count: Int) {
+    private fun numberedSteps(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float, count: Int) {
         p.drawWrappedText(canvas, sc.headline, 80f, 265f, W - 160f, 48f, p.tfBlack, theme.textPrimary.toInt())
         val items = p.safeCards(sc, count, List(count) { MotionSceneCardItem(title = "نکته مهم شماره ${it + 1}", subtitle = "توضیح کوتاه آموزشی") }).take(count)
         val rowH = if (count <= 3) 200f else 138f
@@ -92,7 +92,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun checklistAnimated(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun checklistAnimated(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 270f, W - 160f, 48f, p.tfBlack, theme.textPrimary.toInt())
         val items = p.safeCards(sc, 4, List(4) { MotionSceneCardItem(title = "مورد چک‌لیست ${it + 1}") }).take(4)
         items.forEachIndexed { i, item ->
@@ -105,7 +105,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun mindmapBranches(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun mindmapBranches(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val cx = W / 2f
         val cy = 760f
         val branches = p.safeCards(sc, 4, List(4) { MotionSceneCardItem(title = "شاخه ${it + 1}", iconText = "💡") }).take(4)
@@ -124,7 +124,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         p.drawWrappedText(canvas, sc.headline, hub.left + 20f, hub.top + 52f, hub.width() - 40f, 32f, p.tfBlack, p.contrastOnSolid(theme.accentPrimary.toInt()))
     }
 
-    private fun prosConsSplit(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun prosConsSplit(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 265f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val rightCol = RectF(W / 2f + 16f, 420f, W - 64f, 1180f)
         val leftCol = RectF(64f, 420f, W / 2f - 16f, 1180f)
@@ -151,7 +151,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun timelineVertical(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun timelineVertical(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 265f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val lineX = W - 140f
         p.drawDashedArrow(canvas, lineX, 440f, lineX, 1140f, theme.accentPrimary.toInt(), -(lt * 70f))
@@ -168,7 +168,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun bigStatCounter(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun bigStatCounter(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val box = RectF(100f, 400f, W - 100f, 1120f)
         p.drawGlassRect(canvas, box, 42f, theme, borderCol = theme.accentPrimary.toInt())
         val progress = p.easeOutCubic(p.animLinear(lt, 0.15f, 1.4f))
@@ -181,7 +181,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         canvas.restore()
     }
 
-    private fun barChartRising(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun barChartRising(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 270f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val baseLineY = 1100f
         val bars = p.safeCards(sc, 4, listOf(
@@ -202,7 +202,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun donutPercentRing(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun donutPercentRing(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 280f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val cx = W / 2f
         val cy = 780f
@@ -221,7 +221,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         p.drawSingleText(canvas, sc.subheadline.ifBlank { "۸۲٪" }, cx, cy + 32f, 92f, p.tfBlack, theme.textPrimary.toInt(), Paint.Align.CENTER)
     }
 
-    private fun growthLineGraph(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun growthLineGraph(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 270f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val frame = RectF(84f, 440f, W - 84f, 1120f)
         p.drawGlassRect(canvas, frame, 36f, theme)
@@ -242,7 +242,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         p.drawSingleText(canvas, sc.subheadline.ifBlank { "رشد مستمر 📈" }, frame.centerX(), frame.top + 88f, 34f, p.tfBlack, endCol, Paint.Align.CENTER)
     }
 
-    private fun threeMetricsRow(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun threeMetricsRow(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 310f, W - 160f, 48f, p.tfBlack, theme.textPrimary.toInt())
         val items = p.safeCards(sc, 3, listOf(
             MotionSceneCardItem(title = "۱۰x", subtitle = "سرعت بیشتر", iconText = "⚡"),
@@ -260,7 +260,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun priceTierCompare(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun priceTierCompare(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         p.drawWrappedText(canvas, sc.headline, 80f, 265f, W - 160f, 46f, p.tfBlack, theme.textPrimary.toInt())
         val plans = p.safeCards(sc, 2, listOf(
             MotionSceneCardItem(title = "نسخه رایگان", subtitle = "امکانات پایه و شروع سریع", badge = "۰ تومان"),
@@ -278,7 +278,7 @@ class EduDataTemplates(private val p: TemplateDrawPrimitives) {
         }
     }
 
-    private fun kpiDashboardMini(canvas: Canvas, sc: MotionSceneItem, theme: ColorTheme, lt: Float) {
+    private fun kpiDashboardMini(canvas: Canvas, sc: MotionSceneItem, theme: MotionThemeColors, lt: Float) {
         val board = RectF(80f, 340f, W - 80f, 1160f)
         p.drawGlassRect(canvas, board, 38f, theme)
         p.drawSingleText(canvas, sc.headline, board.right - 36f, board.top + 78f, 36f, p.tfBlack, theme.textPrimary.toInt(), Paint.Align.RIGHT)

@@ -13,6 +13,7 @@ object ProjectSceneAssembler {
     fun assembleRenderScenes(project: MotionProject, brandOutro: BrandOutroConfig): List<MotionSceneItem> {
         val result = project.scenes.toMutableList()
         val baseCount = result.size
+        val effectiveOutro = project.resolveBrandOutro(brandOutro)
 
         if (project.commentCta.enabled) {
             val resolved = project.commentCta.resolvedMessage()
@@ -22,27 +23,27 @@ object ProjectSceneAssembler {
                     orderIndex = baseCount,
                     template = SceneTemplate.COMMENT_KEYWORD_PULSE,
                     headline = project.commentCta.headline.ifBlank { "می‌خوای لینک و آموزشش رو بفرستم؟" },
-                    subheadline = project.commentCta.keyword.trim().ifBlank { "ربات" },
+                    subheadline = project.commentCta.keyword.trim().ifBlank { "کامنت بذار" },
                     narrationText = resolved,
                     captions = listOf(resolved),
                     audioFileName = project.commentCta.audioFileName,
-                    durationSec = project.commentCta.durationSec.coerceIn(2.5f, 12.0f)
+                    durationSec = project.commentCta.durationSec.coerceIn(2.5f, 120.0f)
                 )
             )
         }
 
-        if (brandOutro.enabled) {
-            val tagCap = brandOutro.tagline.trim().takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: emptyList()
+        if (effectiveOutro.enabled) {
+            val tagCap = effectiveOutro.tagline.trim().takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: emptyList()
             result.add(
                 MotionSceneItem(
                     id = BRAND_OUTRO_SCENE_ID,
                     orderIndex = result.size,
                     template = SceneTemplate.OUTRO_BRAND_SIGN_OFF,
-                    headline = brandOutro.brandTitle.ifBlank { "راهکار های داده یار" },
-                    subheadline = brandOutro.pageHandle.ifBlank { "www.dadeyarsolutions.ir" },
-                    narrationText = brandOutro.voiceText,
+                    headline = effectiveOutro.brandTitle.ifBlank { "استدیو داده یار" },
+                    subheadline = effectiveOutro.pageHandle,
+                    narrationText = effectiveOutro.voiceText,
                     captions = tagCap,
-                    durationSec = brandOutro.durationSec.coerceIn(2.0f, 10.0f)
+                    durationSec = effectiveOutro.durationSec.coerceIn(2.0f, 120.0f)
                 )
             )
         }

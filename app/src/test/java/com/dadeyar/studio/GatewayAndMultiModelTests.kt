@@ -667,4 +667,125 @@ class GatewayAndMultiModelTests {
         val oaTemp = AiProviderService.buildOpenAiPayload("gemini-4-hydrogen", "sys", "hi", temperature = 0.2f)
         assertTrue(oaTemp.contains("\"temperature\": 0.2"))
     }
+
+    @Test
+    fun v208FixesAudioOverrunBlankProjectsOptionalCtaGenderFilterSkillsMusicAndAgentRoundTrip() {
+        // 1) Long Persian conjunction sentence passes Android-safe regex without lookbehind PatternSyntaxException
+        val longSentence = "این محصول کیفیت بسیار بالایی در تولید محتوا دارد اما برای نتیجه بهتر باید نور مناسبی تنظیم کنید."
+        val preparedEdge = com.dadeyar.studio.engine.PersianSpeechNormalizer.prepareForEdgeTts(longSentence)
+        assertTrue(preparedEdge.contains("، اما"))
+
+        // 2) Gemini voices cleanly filter by selected gender (FEMALE / MALE)
+        val femaleVoices = GeminiVoice.entries.filter { it.gender == com.dadeyar.studio.data.VoiceGender.FEMALE }
+        val maleVoices = GeminiVoice.entries.filter { it.gender == com.dadeyar.studio.data.VoiceGender.MALE }
+        assertTrue(femaleVoices.isNotEmpty() && maleVoices.isNotEmpty())
+        assertTrue(femaleVoices.none { it in maleVoices })
+
+        // 3) MotionTimeline never cuts off voiceover (>20s supported too) and Commercial CTA/Outro are opt-in
+        val sc1 = com.dadeyar.studio.motion.model.MotionSceneItem(
+            id = "long-voice-1",
+            orderIndex = 0,
+            headline = "سکانس طولانی",
+            durationSec = 4.0f
+        )
+        val tl = com.dadeyar.studio.motion.model.MotionTimeline.build(
+            scenes = listOf(sc1),
+            audioDurationBySceneIdSec = mapOf("long-voice-1" to 23.4f)
+        )
+        assertTrue(tl.entries.first().voiceEndSec >= 23.75f)
+        assertTrue(tl.totalDurationSec > 24.0f)
+
+        // Blank Motion Project starts completely raw without copied scenes or enabled CTA/Outro
+        val blankMotion = com.dadeyar.studio.motion.model.SampleMotionProjects.createBlankMotionProject("پروژه خام")
+        assertTrue(blankMotion.scenes.isEmpty())
+        assertFalse(blankMotion.commentCta.enabled)
+        assertFalse(blankMotion.resolveBrandOutro(com.dadeyar.studio.motion.model.BrandOutroConfig(enabled = false)).enabled)
+
+        // Optional Commercial CTA / Brand Outro switches behave strictly per opt-in flag
+        val optedOutCommercial = com.dadeyar.studio.data.StudioProject(
+            name = "خام",
+            ctaEnabled = false,
+            ctaMessageFa = "متن قدیمی",
+            ctaKeywordOrPhone = "۰۹۱۲",
+            outroEnabled = false,
+            outroBrandName = "برند",
+            scenes = listOf(com.dadeyar.studio.data.SceneItem(id = "s1", durationSec = 5))
+        )
+        val optedOutSnapshot = com.dadeyar.studio.timeline.TimelineLayoutEngine.fromCommercialProject(
+            project = optedOutCommercial,
+            product = com.dadeyar.studio.data.ProductAsset(name = "p", enhancedPhotoPath = "/fake.jpg"),
+            existingFilePaths = setOf("/fake.jpg")
+        )
+        assertEquals(1, optedOutSnapshot.blocks.size)
+        assertEquals(com.dadeyar.studio.timeline.TimelineBlockKind.SCENE_CLIP, optedOutSnapshot.blocks.first().kind)
+
+        // 4) LearnedVideoSkill preserves Theme vs Template separation and ParametricMusicEngine synthesizes valid WAV
+        val customTheme = com.dadeyar.studio.motion.model.CustomThemeSpec(
+            titleFa = "تم طلایی تست",
+            accentPrimary = 0xFFE5C158,
+            isLight = false
+        )
+        val musicRecipe = com.dadeyar.studio.motion.model.CustomMusicRecipe(titleFa = "تراک تست", bpm = 110.0)
+        val stereoPcm = com.dadeyar.studio.engine.ParametricMusicEngine.generateStereo44100(musicRecipe, 2.0f)
+        assertEquals(44100 * 2 * 2, stereoPcm.size)
+        assertTrue(stereoPcm.any { kotlin.math.abs(it.toInt()) > 50 })
+
+        val skill = com.dadeyar.studio.motion.model.LearnedVideoSkill(
+            nameFa = "مهارت ریلز آموزشی",
+            sourceVideoName = "ref.mp4",
+            themeSpec = customTheme,
+            templateBlueprint = com.dadeyar.studio.motion.model.SkillTemplateBlueprint(
+                nameFa = "قالب ۳ بخشی",
+                slots = listOf(
+                    com.dadeyar.studio.motion.model.SkillTemplateSlot(
+                        orderIndex = 0,
+                        roleNameFa = "قلاب",
+                        template = com.dadeyar.studio.motion.model.SceneTemplate.KINETIC_BIG_HOOK,
+                        headlineHintFa = "شروع جذاب",
+                        recommendedDurationSec = 4.2f
+                    )
+                )
+            ),
+            musicRecipe = musicRecipe
+        )
+        val jsonFormatter = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val bundleJson = jsonFormatter.encodeToString(
+            com.dadeyar.studio.motion.model.SkillExchangeBundle.serializer(),
+            com.dadeyar.studio.motion.model.SkillExchangeBundle(skill = skill)
+        )
+        val decodedSkill = jsonFormatter.decodeFromString(
+            com.dadeyar.studio.motion.model.SkillExchangeBundle.serializer(),
+            bundleJson
+        ).skill
+        assertEquals("تم طلایی تست", decodedSkill.themeSpec.titleFa)
+        assertEquals(1, decodedSkill.templateBlueprint.slots.size)
+
+        // 5) AgentSession <-> MotionProject round-trip preserves theme, music, and linkedAgentSessionId
+        val orchestrator = com.dadeyar.studio.network.AgentOrchestrator(AiProviderService(), GeminiTtsService())
+        val agentSession = com.dadeyar.studio.motion.model.AgentSession(
+            title = "کمپین ایجنت",
+            userPrompt = "معرفی سرویس",
+            useCustomTheme = true,
+            customTheme = customTheme,
+            musicMode = com.dadeyar.studio.motion.model.AgentMusicMode.CUSTOM_COMPOSED,
+            customMusicRecipe = musicRecipe,
+            scenes = listOf(
+                com.dadeyar.studio.motion.model.AgentSceneDraft(
+                    headline = "سکانس ۱",
+                    narrationText = "سلام به همه",
+                    durationSec = 6.0f
+                )
+            )
+        )
+        val motionProj = orchestrator.toMotionProject(agentSession)
+        assertEquals(agentSession.id, motionProj.linkedAgentSessionId)
+        assertEquals("تم طلایی تست", motionProj.customTheme?.titleFa)
+        assertEquals("تراک تست", motionProj.customMusicRecipe?.titleFa)
+        val returnedSession = orchestrator.syncBackFromMotionProject(
+            agentSession,
+            motionProj.copy(title = "کمپین ویرایش‌شده", showCaptions = false)
+        )
+        assertEquals("کمپین ویرایش‌شده", returnedSession.title)
+        assertFalse(returnedSession.subtitlesEnabled)
+    }
 }

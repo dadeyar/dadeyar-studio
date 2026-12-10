@@ -10,9 +10,9 @@
 |---|---|---|
 | `[1]` | معماری کلان، دستگاه هدف (`Xiaomi Pad 7`) و پشته فنی | فعال (فاز ۱) |
 | `[2]` | سیستم لایسنس امنیتی آفلاین و اپلیکیشن `Dadeyar Authenticator` | تکمیل‌شده (فاز ۱) |
-| `[3]` | هسته «استدیو داده یار» (`Dadeyar Studio`)، مدل‌های داده، مدیریت صف/هم‌زمانی، استخر کلید و پروسودی فارسی `Edge-TTS`/`Gemini` | به‌روزرسانی‌شده (`v2.0.7`) |
-| `[4]` | استودیوهای مستقل (STT + فالبک جمنای، ترجمه کامل/هم‌زمان با `Auto-Dub`، خزانه صدا، کاراکتر/محیط، محصول) | به‌روزرسانی‌شده (`v2.0.7`) |
-| `[5]` | استودیوی یکپارچه «استودیو» (تبلیغات + موشن‌گرافیک، ۶ سبک Ken Burns، کنترل کیفیت ۷۲۰p و تفکیک صدای گوینده) | به‌روزرسانی‌شده (`v2.0.3`) |
+| `[3]` | هسته «استدیو داده یار» (`Dadeyar Studio`)، مدل‌های داده، صف هم‌زمانی، STT، استخر کلید و گوینده `Edge-TTS`/`Gemini` (با تفکیک جنسیت) | به‌روزرسانی‌شده (`v2.0.8`) |
+| `[4]` | استودیوهای مستقل (**کارگاه مهارت‌آموزی از ویدئو با Import/Export/Share**، STT، `Auto-Dub`، کلون صدا، کاراکتر/محیط، محصول) | به‌روزرسانی‌شده (`v2.0.8`) |
+| `[5]` | استودیوی یکپارچه «استودیو» + بخش مستقل **«ایجنت هوشمند» (`AgentScreen`)** با آهنگ‌سازی پارامتریک و رفت‌وبرگشت دوطرفه | به‌روزرسانی‌شده (`v2.0.8`) |
 | `[6]` | استودیوی موشن‌گرافیک (۵۶ قالب + ۱۲ تم متنوع + ترنزیشن + تقویم شمسی + اینستاگرام) | تکمیل‌شده (فاز ۴) |
 | `[7]` | قوانین طلایی Google Flow و محدودیت‌های شناخته‌شده | فعال |
 | `[8]` | راهنمای بیلد، اجرای تست‌ها و بروزرسانی `graphify` | فعال |
@@ -159,6 +159,25 @@ $env:GRADLE_USER_HOME = "F:\AndroidToolchain\gradle-home"
 ---
 
 ## [9] تاریخچه تغییرات (`Changelog`)
+- **v2.0.8 — رفع کرش Regex، همگام‌سازی ضدبرش صوت، تفکیک جنسیت گوگل، اسکرول‌بار تایم‌لاین، کارگاه مهارت از ویدئو، بخش مستقل ایجنت، برند/کامنت اختیاری و خام‌سازی پروژه جدید (2026-12-11):**
+  - **رفع کرش `PatternSyntaxException` و هم‌ترازی با `dadeyar-api` کامیت `559cac8`:**
+    - بازنویسی الگوی عطف فارسی در [`PersianSpeechNormalizer.kt`](app/src/main/java/com/dadeyar/studio/engine/PersianSpeechNormalizer.kt) (`prepareForEdgeTts`) بدون Look-behind نامحدود (`(?<=\S{2,})` ← گروه ثبت `(\S{2,})`) برای سازگاری کامل با موتور ICU اندروید.
+    - افزودن ارسال اختیاری `X-Upstream-Goog-Api-Key` در [`AiProviderService.kt`](app/src/main/java/com/dadeyar/studio/network/AiProviderService.kt) روی `/v1/audio/transcriptions` و `/v1/chat/completions` (`input_audio`) با بازگشت خودکار به `faster-whisper` سرور (`559cac8`) و حفظ `readTimeout = 310s`.
+  - **جلوگیری کامل از اتمام سکانس پیش از پایان صحبت گوینده (`WavUtils.kt`, `MotionModels.kt`, `MotionVideoExporter.kt`, `CommercialVideoMerger.kt`, `TimelineModels.kt`):**
+    - افزودن `WavUtils.readDurationSec` برای خواندن لحظه‌ای مدت واقعی فایل‌های `.wav` و گسترش خودکار زمان هر سکانس در `MotionTimeline.build(scenes, audioDurationBySceneIdSec)`، `ProjectSceneAssembler`، `MotionCanvasRenderer.drawCaptionBar` و `MotionVideoExporter` بدون سقف ۲۰ثانیه‌ای (`coerceIn(2.5f, 180f)`).
+    - در [`CommercialVideoMerger.kt`](app/src/main/java/com/dadeyar/studio/engine/CommercialVideoMerger.kt) حفظ کامل صدای گوینده (`CUSTOM_VOICEOVER` / `CLONED_SYNCED`) بدون برش و تمدید خودکار انتهای شات با نگهداشت فریم پایانی + زیرنویس (`extractLastFramePng` + `buildImageMediaItem`) تا تمام صحبت گوینده کامل پخش شود.
+  - **انتخاب جنسیت در گوینده بومی گوگل (`TtsEngineSelector.kt`, `SettingsScreen.kt`) و اسکرول‌بار افقی تایم‌لاین (`StudioTimelineBoard.kt`):**
+    - افزودن کامپوزبل مشترک `GeminiGenderAndVoiceSelector` برای انتخاب اولیه `خانم (زن)` / `آقا (مرد)` و فیلتر شخصیت‌های `GeminiVoice` متناسب با جنسیت انتخابی در کل استودیو، تنظیمات و ایجنت.
+    - افزودن اسکرول‌بار افقی تعاملی (قابل لمس و کشیدن Thumb همگام با `horizontalScroll`) زیر محور زمان تایم‌لاین در [`StudioTimelineBoard.kt`](app/src/main/java/com/dadeyar/studio/ui/components/StudioTimelineBoard.kt).
+  - **کارگاه مهارت‌آموزی از ویدئو (`VideoSkillWorkshopScreen.kt`, `VideoSkillLearner.kt`, `CreativeLibraryStorage.kt`):**
+    - افزودن ابزار مستقل `VIDEO_SKILL_WORKSHOP` در `ToolsHubScreen` برای تحلیل فریم‌های کلیدی، رنگ‌بندی واقعی، ریتم کات و صوت/گفتار ویدئوی نمونه و تولید `LearnedVideoSkill` با تفکیک دقیق بخش ۱ (**تم سفارشی `CustomThemeSpec`** قابل اجرا مستقیم روی ۶۰فریم `MotionThemeColors` + دستور موسیقی `CustomMusicRecipe`) و بخش ۲ (**قالب بلوپرینت `SkillTemplateBlueprint`** روی ۵۶ قالب) + ذخیره روی دستگاه (`.dyvskill.json`), اشتراک‌گذاری (`Share`) و وارد کردن (`Import`).
+  - **بخش مستقل «ایجنت» و آهنگ‌سازی پارامتریک (`AgentScreen.kt`, `AgentOrchestrator.kt`, `ParametricMusicEngine.kt`, `AgentModels.kt`, `AgentStorage.kt`):**
+    - افزودن تب مستقل **`ایجنت` (`StudioDestination.AGENT`)** به ناوبری اصلی اپ برای طراحی سناریو، ساخت/انتخاب تم سفارشی، ساخت/انتخاب قالب، آهنگ‌سازی پارامتریک اختصاصی WAV (`ParametricMusicEngine`) یا انتخاب از کتابخانه موسیقی، تنظیم زیرنویس، گوینده/جنسیت/لحن، ابعاد و مدت سکانس‌ها با پرامپت کاربر؛ همگی **قابل ویرایش حتی پس از تولید ویدئو** و همراه با انتقال دوطرفه بین **ایجنت ⇄ استودیوی پروژه (`linkedAgentSessionId`)**.
+  - **انتخابی شدن امضای برند/کامنت و خام بودن پروژه جدید (`MainShellScreen.kt`, `MotionStudioScreen.kt`, `CommercialTimelineStudio.kt`, `MotionScheduleSection.kt`):**
+    - افزودن سوییچ‌های مستقل برای `ctaEnabled`/`outroEnabled` در `StudioProject` و `commentCta.enabled`/`brandOutro.enabled` در `MotionProject` (پیش‌فرض خاموش در پروژه‌های جدید)، و ایجاد `SampleMotionProjects.createBlankMotionProject` تا پروژه‌های جدید کاملاً خام و بدون کپی متن/تصویر/سناریوی قبلی ساخته شوند.
+  - **تست واحد، بیلد و تایید زنده (`Xiaomi Pad 7`):**
+    - ارتقای نسخه به `versionCode = 23` / `versionName = "2.0.8"` در [build.gradle.kts](app/build.gradle.kts)، افزودن تست جامع `v208FixesAudioOverrunBlankProjectsOptionalCtaGenderFilterSkillsMusicAndAgentRoundTrip` در [GatewayAndMultiModelTests.kt](app/src/test/java/com/dadeyar/studio/GatewayAndMultiModelTests.kt)، پاس کامل **۷۶/۷۶ تست واحد** در ۱۱ سوئیت (`0` خطا / `0` ردشده)، بیلد `DadeyarStudio.apk` (`111,846,319` بایت).
+    - تایید زنده روی `Xiaomi Pad 7` (`cc651220`): بازشدن تب مستقل `ایجنت`، `کارگاه مهارت‌آموزی از ویدئو`، فیلتر جنسیت گوگل (`خانم`/`آقا`) در تنظیمات، ساخت پروژه موشن خام (`0.0s / 2.0s` بدون موسیقی/کپی)، و موفقیت کامل تولید همه‌جانبه صوت ۵ سکانس در پروژه «معرفی ابزار گیت‌هاب» (`914 KB` تا `1.4 MB` WAV) بدون هیچ کرش `PatternSyntaxException` و بدون افزایش لاگ خطای `quality_logs`.
 - **v2.0.7 — همسان‌سازی کامل ترجمه دوبله با مدت ویدئو، حذف اعراب غلط (`کُردُن`) و بهینه‌سازی پروسودی فارسی `Edge-TTS` و `Gemini Audio` (2026-12-10):**
   - **ثبات ترجمه کامل بدون خلاصه‌سازی ناقص و تناسب با مدت ویدئو (`StudioAiWorkflows.kt`, `AiProviderService.kt`, `AutoDubScreen.kt`, `DubTrackAssembler.kt`):**
     - افزودن پارامتر اختیاری `temperature` در متدهای تولید متن و چندرسانه‌ای [`AiProviderService.kt`](app/src/main/java/com/dadeyar/studio/network/AiProviderService.kt) و تنظیم `temperature = 0.2f` (و `0.15f` در بازبینی) در [`StudioAiWorkflows.kt`](app/src/main/java/com/dadeyar/studio/network/StudioAiWorkflows.kt) برای ثبات طول و واژگان خروجی.

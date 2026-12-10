@@ -157,6 +157,14 @@ object WavUtils {
         return buf.array()
     }
 
+    fun readDurationSec(file: File): Float {
+        val hdr = readWavHeader(file) ?: return 0f
+        if (hdr.dataSize <= 0L || hdr.sampleRate <= 0 || hdr.channels <= 0) return 0f
+        val bytesPerSample = (hdr.bitsPerSample / 8).coerceAtLeast(1)
+        val frameBytes = hdr.channels.toDouble() * bytesPerSample.toDouble()
+        return (hdr.dataSize.toDouble() / (frameBytes * hdr.sampleRate.toDouble())).toFloat().coerceAtLeast(0f)
+    }
+
     /**
      * Reads only RIFF/WAVE chunk headers in O(1) memory.
      * Immediately returns null on MP4/MP3/M4A files after inspecting the first 12 bytes.

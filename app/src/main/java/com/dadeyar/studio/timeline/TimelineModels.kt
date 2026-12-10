@@ -82,10 +82,12 @@ object TimelineLayoutEngine {
     fun fromMotionProject(
         project: MotionProject,
         brandOutro: BrandOutroConfig,
-        existingAudioIds: Set<String> = emptySet()
+        existingAudioIds: Set<String> = emptySet(),
+        audioDurationsSec: Map<String, Float> = emptyMap()
     ): TimelineSnapshot {
-        val assembled = ProjectSceneAssembler.assembleRenderScenes(project, brandOutro)
-        val motionTl = MotionTimeline.build(assembled)
+        val effectiveOutro = project.resolveBrandOutro(brandOutro)
+        val assembled = ProjectSceneAssembler.assembleRenderScenes(project, effectiveOutro)
+        val motionTl = MotionTimeline.build(assembled, audioDurationsSec)
         val mainSceneCount = project.scenes.size
 
         val blocks = motionTl.entries.mapIndexed { idx, entry ->
@@ -133,7 +135,7 @@ object TimelineLayoutEngine {
                 },
                 subtitleBadge = when (kind) {
                     TimelineBlockKind.CTA_PACKSHOT -> "کلمه: ${project.commentCta.keyword}"
-                    TimelineBlockKind.BRAND_OUTRO -> brandOutro.brandTitle.ifBlank { "برند" }
+                    TimelineBlockKind.BRAND_OUTRO -> effectiveOutro.brandTitle.ifBlank { "برند" }
                     else -> sc.template.titleFa
                 },
                 startSec = entry.startSec,
@@ -154,8 +156,8 @@ object TimelineLayoutEngine {
             blocks = blocks,
             totalDurationSec = motionTl.totalDurationSec.coerceAtLeast(1.0f),
             transitionStyle = project.transitionStyle,
-            bgmLabelFa = project.bgmStyle.titleFa,
-            hasBgm = project.bgmStyle != MotionBgmStyle.NONE,
+            bgmLabelFa = project.customMusicRecipe?.titleFa ?: project.bgmStyle.titleFa,
+            hasBgm = project.customMusicRecipe != null || project.bgmStyle != MotionBgmStyle.NONE,
             bgmVolume = project.bgmVolume,
             subtitlesEnabled = project.showCaptions
         )
@@ -165,7 +167,8 @@ object TimelineLayoutEngine {
         project: StudioProject,
         product: ProductAsset?,
         clipDurationsSec: Map<String, Float> = emptyMap(),
-        existingFilePaths: Set<String>? = null
+        existingFilePaths: Set<String>? = null,
+        voiceDurationsSec: Map<String, Float> = emptyMap()
     ): TimelineSnapshot {
         fun fileExists(path: String): Boolean {
             if (path.isBlank()) return false
@@ -200,7 +203,13 @@ object TimelineLayoutEngine {
 
         project.scenes.forEachIndexed { idx, scene ->
             val measured = clipDurationsSec[scene.id]
-            val effDur = effectiveClipDurationSec(scene, measured)
+            val baseDur = effectiveClipDurationSec(scene, measured)
+            val voiceDur = voiceDurationsSec[scene.id]?.takeIf { it > 0.25f } ?: 0f
+            val effDur = if (scene.audioChoice != SceneAudioChoice.FLOW_ORIGINAL && voiceDur > 0f) {
+                maxOf(baseDur, voiceDur + 0.25f)
+            } else {
+                baseDur
+            }
             val clipReady = fileExists(scene.renderedClipPath)
             val hasCloned = fileExists(scene.convertedVoiceWavPath)
             val hasCustom = fileExists(scene.narrationAudioPath)
@@ -242,7 +251,7 @@ object TimelineLayoutEngine {
         }
 
         val prodImgPath = product?.enhancedPhotoPath?.ifBlank { product.rawPhotoPaths.firstOrNull().orEmpty() }.orEmpty()
-        val hasCta = project.ctaMessageFa.isNotBlank() || project.ctaKeywordOrPhone.isNotBlank() || prodImgPath.isNotBlank()
+        val hasCta = project.resolveCtaEnabled(prodImgPath)
         if (hasCta) {
             val dur = 3.5f
             blocks += TimelineClipBlock(
@@ -267,7 +276,7 @@ object TimelineLayoutEngine {
             cursor += dur
         }
 
-        val hasOutro = project.outroBrandName.isNotBlank() || project.outroBrandHandle.isNotBlank()
+        val hasOutro = project.resolveOutroEnabled()
         if (hasOutro) {
             val dur = 3.0f
             blocks += TimelineClipBlock(

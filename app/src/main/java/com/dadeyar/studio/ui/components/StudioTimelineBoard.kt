@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +83,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.timeline.TimelineBlockKind
 import com.dadeyar.studio.timeline.TimelineClipBlock
@@ -129,6 +131,9 @@ fun StudioTimelineBoard(
     val isSceneSelected = selectedBlock?.kind == TimelineBlockKind.SCENE_CLIP && selSceneIdx >= 0
 
     val horizontalScroll = remember(timelineKey) { androidx.compose.foundation.ScrollState(0) }
+    val scrollScope = androidx.compose.runtime.rememberCoroutineScope()
+    var viewportWidthPx by remember(timelineKey) { androidx.compose.runtime.mutableIntStateOf(0) }
+    var scrollbarTrackWidthPx by remember(timelineKey) { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(timelineKey) {
         horizontalScroll.scrollTo(0)
     }
@@ -280,6 +285,7 @@ fun StudioTimelineBoard(
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xFF060B14))
                             .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(14.dp))
+                            .onSizeChanged { viewportWidthPx = it.width }
                             .horizontalScroll(horizontalScroll)
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
@@ -560,6 +566,72 @@ fun StudioTimelineBoard(
                                         .background(Color(0xFF22D3EE))
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // 2b. Interactive Horizontal Timeline Scrollbar (Thumb draggable + tap-to-scroll synced with horizontalScroll)
+            if (horizontalScroll.maxValue > 0) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    val maxScroll = horizontalScroll.maxValue.coerceAtLeast(1)
+                    val totalSpanPx = (viewportWidthPx + maxScroll).coerceAtLeast(1)
+                    val visibleFraction = (viewportWidthPx.toFloat() / totalSpanPx.toFloat()).coerceIn(0.14f, 0.85f)
+                    val scrollFraction = (horizontalScroll.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (multiTrackMode) {
+                            Spacer(modifier = Modifier.width(64.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(20.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0D1729))
+                                .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(10.dp))
+                                .onSizeChanged { scrollbarTrackWidthPx = it.width }
+                                .pointerInput(maxScroll, visibleFraction, scrollbarTrackWidthPx) {
+                                    detectTapGestures { offset ->
+                                        val trackW = scrollbarTrackWidthPx.toFloat().coerceAtLeast(1f)
+                                        val thumbW = (trackW * visibleFraction).coerceAtLeast(36f)
+                                        val usableW = (trackW - thumbW).coerceAtLeast(1f)
+                                        val frac = ((offset.x - thumbW / 2f) / usableW).coerceIn(0f, 1f)
+                                        val target = (frac * maxScroll).roundToInt()
+                                        scrollScope.launch { horizontalScroll.scrollTo(target) }
+                                    }
+                                }
+                                .pointerInput(maxScroll, visibleFraction, scrollbarTrackWidthPx) {
+                                    detectHorizontalDragGestures { change, _ ->
+                                        change.consume()
+                                        val trackW = scrollbarTrackWidthPx.toFloat().coerceAtLeast(1f)
+                                        val thumbW = (trackW * visibleFraction).coerceAtLeast(36f)
+                                        val usableW = (trackW - thumbW).coerceAtLeast(1f)
+                                        val frac = ((change.position.x - thumbW / 2f) / usableW).coerceIn(0f, 1f)
+                                        val target = (frac * maxScroll).roundToInt()
+                                        scrollScope.launch { horizontalScroll.scrollTo(target) }
+                                    }
+                                },
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            val trackW = scrollbarTrackWidthPx.toFloat().coerceAtLeast(1f)
+                            val thumbW = (trackW * visibleFraction).coerceAtLeast(with(density) { 36.dp.toPx() }).coerceAtMost(trackW)
+                            val maxOffset = (trackW - thumbW).coerceAtLeast(0f)
+                            val thumbX = (maxOffset * scrollFraction).roundToInt()
+                            val thumbWidthDp = with(density) { thumbW.toDp() }
+                            Box(
+                                modifier = Modifier
+                                    .offset { IntOffset(thumbX, 0) }
+                                    .width(thumbWidthDp)
+                                    .height(12.dp)
+                                    .padding(horizontal = 2.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF38BDF8).copy(alpha = 0.85f))
+                            )
                         }
                     }
                 }

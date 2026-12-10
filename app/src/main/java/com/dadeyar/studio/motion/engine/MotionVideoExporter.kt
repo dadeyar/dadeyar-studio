@@ -56,8 +56,16 @@ class MotionVideoExporter(private val context: Context) {
         val tempFile = File(context.cacheDir, "motion_export_${System.currentTimeMillis()}.mp4")
         val rawAudioTemp = File(context.cacheDir, "raw_vid_audio_${System.currentTimeMillis()}.wav")
         try {
-            val renderScenes = ProjectSceneAssembler.assembleRenderScenes(project, brandOutro)
-            val timeline = MotionTimeline.build(renderScenes)
+            val effectiveOutro = project.resolveBrandOutro(brandOutro)
+            val renderScenes = ProjectSceneAssembler.assembleRenderScenes(project, effectiveOutro)
+            if (renderScenes.isEmpty()) {
+                tempFile.delete()
+                return@withContext Result.failure(IllegalArgumentException("ابتدا حداقل یک سکانس به پروژه اضافه کنید."))
+            }
+            val audioDurations = sceneAudioFiles
+                .mapValues { (_, file) -> com.dadeyar.studio.engine.WavUtils.readDurationSec(file) }
+                .filterValues { it > 0.25f }
+            val timeline = MotionTimeline.build(renderScenes, audioDurations)
             val totalDuration = timeline.totalDurationSec.coerceAtLeast(2.0f)
             val fps = 30
             val totalFrames = (totalDuration * fps).roundToInt().coerceAtLeast(30)
@@ -76,7 +84,8 @@ class MotionVideoExporter(private val context: Context) {
                 bgmVolume = project.bgmVolume,
                 sceneAudioFiles = sceneAudioFiles,
                 rawVideoAudioFile = decodedRawAudio,
-                rawVideoAudioVolume = project.rawVideoAudioVolume
+                rawVideoAudioVolume = project.rawVideoAudioVolume,
+                customMusicRecipe = project.customMusicRecipe
             )
 
             onProgress(0.15f, "فشرده‌سازی صوت AAC...")

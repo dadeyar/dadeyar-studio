@@ -85,6 +85,21 @@ class TimelinePreviewAudioController(private val context: Context) {
         return found
     }
 
+    suspend fun ensureCustomRecipeBgmWav(recipe: com.dadeyar.studio.motion.model.CustomMusicRecipe?): File? {
+        if (recipe == null) return null
+        val existing = recipe.wavFilePath.takeIf { it.isNotBlank() }?.let(::File)
+        if (existing != null && existing.exists() && existing.length() > 44) return existing
+        val out = File(context.cacheDir, "tl_preview_custom_bgm_${recipe.id}.wav")
+        if (out.exists() && out.length() > 44) return out
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                ParametricMusicEngine.renderRecipeToWavFile(recipe, out, BGM_PREVIEW_DURATION_SEC, stereo = true)
+            }.onFailure {
+                Log.w(TAG, "Failed generating custom recipe BGM preview for ${recipe.id}", it)
+            }.getOrNull()
+        }
+    }
+
     suspend fun ensureCommercialBgmWav(style: BgmStyle): File? {
         if (style == BgmStyle.NONE) return null
         val out = File(context.cacheDir, "tl_preview_comm_bgm_${style.name}.wav")
