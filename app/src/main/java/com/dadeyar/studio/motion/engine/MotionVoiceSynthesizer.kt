@@ -6,6 +6,7 @@ import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.SavedVoiceProfile
 import com.dadeyar.studio.data.VoiceConfig
 import com.dadeyar.studio.engine.OfflineAndroidTtsEngine
+import com.dadeyar.studio.engine.WavUtils
 import com.dadeyar.studio.motion.model.MotionProject
 import com.dadeyar.studio.motion.model.MotionVoiceSource
 import com.dadeyar.studio.network.EdgeTtsService
@@ -17,7 +18,8 @@ data class MotionVoiceResult(
     val durationSec: Float,
     val usedFallback: Boolean,
     val statusMessageFa: String,
-    val createdElevenLabsVoiceId: String? = null
+    val createdElevenLabsVoiceId: String? = null,
+    val usedCache: Boolean = false
 )
 
 /**
@@ -36,7 +38,8 @@ object MotionVoiceSynthesizer {
         voiceProfiles: List<SavedVoiceProfile>,
         geminiTtsService: GeminiTtsService,
         elevenLabsService: ElevenLabsService = ElevenLabsService(),
-        selectedProfileIdOverride: String? = null
+        selectedProfileIdOverride: String? = null,
+        skipIfCached: Boolean = false
     ): Result<MotionVoiceResult> {
         val cleanText = narrationText.trim()
         if (cleanText.isBlank()) {
@@ -48,8 +51,34 @@ object MotionVoiceSynthesizer {
             geminiVoice = project.narratorVoice,
             mood = project.narratorMood
         )
+        val cacheVoiceId = when (project.voiceSource) {
+            MotionVoiceSource.EDGE_TTS_IRANIAN -> project.edgeVoice.neuralName
+            MotionVoiceSource.GEMINI_AUDIO_TTS -> project.narratorVoice.apiName
+            MotionVoiceSource.ELEVENLABS_CLONE -> selectedProfileIdOverride?.takeIf { it.isNotBlank() }
+                ?: project.selectedVoiceProfileId
+            else -> project.voiceSource.name
+        }
+        val cacheKey = WavUtils.computeAudioCacheKey(
+            text = cleanText,
+            engineTag = project.voiceSource.name,
+            voiceTag = cacheVoiceId,
+            moodTag = project.narratorMood.name
+        )
+        if (skipIfCached && WavUtils.isAudioCacheHit(outWavFile, cacheKey)) {
+            val cachedStats = WavUtils.analyzeWavAudio(outWavFile)
+            if (cachedStats != null && cachedStats.isAudible) {
+                return Result.success(
+                    MotionVoiceResult(
+                        durationSec = cachedStats.durationSec,
+                        usedFallback = false,
+                        statusMessageFa = "صدای آماده قبلی سکانس بدون مصرف سهمیه استفاده شد ✅ (${"%.1f".format(cachedStats.durationSec)}s)",
+                        usedCache = true
+                    )
+                )
+            }
+        }
 
-        return when (project.voiceSource) {
+        val synthesisResult: Result<MotionVoiceResult> = when (project.voiceSource) {
             MotionVoiceSource.MANUAL_MIC -> {
                 Result.failure(
                     IllegalStateException(
@@ -197,6 +226,10 @@ object MotionVoiceSynthesizer {
                 )
             }
         }
+        if (synthesisResult.isSuccess) {
+            WavUtils.writeAudioCacheTag(outWavFile, cacheKey)
+        }
+        return synthesisResult
     }
 
     private suspend fun fallbackOfflineOrFail(

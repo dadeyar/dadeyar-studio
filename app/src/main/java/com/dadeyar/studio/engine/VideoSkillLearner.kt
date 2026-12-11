@@ -17,11 +17,15 @@ import com.dadeyar.studio.motion.model.CustomThemeSpec
 import com.dadeyar.studio.motion.model.LearnedVideoSkill
 import com.dadeyar.studio.motion.model.MotionBackgroundPattern
 import com.dadeyar.studio.motion.model.MotionBgmStyle
+import com.dadeyar.studio.motion.model.MotionEasingStyle
+import com.dadeyar.studio.motion.model.MotionEntranceDirection
 import com.dadeyar.studio.motion.model.MotionProject
 import com.dadeyar.studio.motion.model.MotionSceneCardItem
 import com.dadeyar.studio.motion.model.MotionSceneItem
+import com.dadeyar.studio.motion.model.MotionShapeMotif
 import com.dadeyar.studio.motion.model.MotionVoiceSource
 import com.dadeyar.studio.motion.model.SceneTemplate
+import com.dadeyar.studio.motion.model.SkillMotionProfile
 import com.dadeyar.studio.motion.model.SkillTemplateBlueprint
 import com.dadeyar.studio.motion.model.SkillTemplateSlot
 import com.dadeyar.studio.network.AiProviderService
@@ -39,6 +43,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -69,7 +74,8 @@ class VideoSkillLearner(
         val cardBg: Long,
         val textPrimary: Long,
         val textSecondary: Long,
-        val cutDynamicsScore: Float
+        val cutDynamicsScore: Float,
+        val motionFlowScore: Float = cutDynamicsScore
     )
 
     suspend fun learnSkillFromVideo(
@@ -80,6 +86,8 @@ class VideoSkillLearner(
         settings: AppSettings,
         workDir: File,
         persistSourceVideoTo: File? = null,
+        persistAudioMusicTo: File? = null,
+        persistVisualBadgeTo: File? = null,
         onProgress: (Float, String) -> Unit
     ): Result<LearnedVideoSkill> = withContext(Dispatchers.IO) {
         workDir.mkdirs()
@@ -97,17 +105,27 @@ class VideoSkillLearner(
                 }
             }
 
-            onProgress(0.22f, "استخراج فریم‌های کلیدی و تحلیل رنگ‌ها، تایپوگرافی و ترنزیشن...")
-            val (frameParts, stats) = extractFramesAndStats(tempVid)
+            onProgress(0.22f, "استخراج ۷ فریم کلیدی، تحلیل حرکت، اشکال و پالت رنگی...")
+            val (frameParts, stats) = extractFramesAndStats(tempVid, saveRepresentativeBadgeTo = persistVisualBadgeTo)
 
-            onProgress(0.45f, "جداسازی و تحلیل ریتم صوت و موسیقی پس‌زمینه...")
+            onProgress(0.45f, "جداسازی و کپی موسیقی و تحلیل ریتم صوت...")
             var audioRmsSummary = "بدون صوت فعال یا ویدئوی صامت"
             var estimatedBpm = 104.0
             var transcript = ""
+            var copiedRealMusicFile: File? = null
             val decRes = AudioDecoder.decodeFileToMono44100Wav(tempVid, tempWav)
             if (decRes.isSuccess && tempWav.exists() && tempWav.length() > 44) {
                 val wavStats = WavUtils.analyzeWavAudio(tempWav)
                 if (wavStats != null && wavStats.isAudible) {
+                    if (persistAudioMusicTo != null) {
+                        runCatching {
+                            persistAudioMusicTo.parentFile?.mkdirs()
+                            tempWav.copyTo(persistAudioMusicTo, overwrite = true)
+                            if (persistAudioMusicTo.exists() && persistAudioMusicTo.length() > 128L) {
+                                copiedRealMusicFile = persistAudioMusicTo
+                            }
+                        }
+                    }
                     val energyLabel = when {
                         wavStats.rms > 4200 -> "پرانرژی و کوبنده"
                         wavStats.rms > 1600 -> "متعادل و شفاف"
@@ -118,7 +136,8 @@ class VideoSkillLearner(
                         wavStats.rms < 1500 -> 84.0
                         else -> 102.0
                     }
-                    audioRmsSummary = "انرژی صوت: $energyLabel (${wavStats.durationSec.roundToInt()}ثانیه، تراکم ${(wavStats.activeRatio * 100).roundToInt()}%)"
+                    audioRmsSummary = "انرژی صوت: $energyLabel (${wavStats.durationSec.roundToInt()}ثانیه، تراکم ${(wavStats.activeRatio * 100).roundToInt()}%)" +
+                        if (copiedRealMusicFile != null) " • موسیقی کپی‌شده در مخزن ✅" else ""
                     if (settings.aiApiKey.isNotBlank()) {
                         onProgress(0.58f, "تبدیل گفتار ویدئوی نمونه به متن برای تحلیل سبک روایت...")
                         transcript = workflows.transcribeAudio(
@@ -134,9 +153,9 @@ class VideoSkillLearner(
                 videoDisplayName.substringBeforeLast('.').ifBlank { "مهارت استخراج‌شده" }
             }
 
-            if (settings.aiApiKey.isBlank() || frameParts.isEmpty()) {
-                onProgress(0.90f, "ساخت مهارت با موتور تحلیل آفلاین تصویر و صوت...")
-                val offlineSkill = buildOfflineFallbackSkill(
+            val baseSkill = if (settings.aiApiKey.isBlank() || frameParts.isEmpty()) {
+                onProgress(0.86f, "ساخت مهارت با موتور تحلیل آفلاین حرکت، اشکال و صوت...")
+                buildOfflineFallbackSkill(
                     skillName = skillNameBase,
                     videoName = videoDisplayName,
                     stats = stats,
@@ -144,67 +163,92 @@ class VideoSkillLearner(
                     transcript = transcript,
                     bpm = estimatedBpm
                 )
-                return@withContext Result.success(offlineSkill)
+            } else {
+                onProgress(0.76f, "در حال یادگیری عمیق انیمیشن، هویت بصری، اشکال و تم با AI...")
+                val prompt = buildSkillLearningPrompt(
+                    skillName = skillNameBase,
+                    videoName = videoDisplayName,
+                    stats = stats,
+                    audioSummary = audioRmsSummary,
+                    transcript = transcript,
+                    estimatedBpm = estimatedBpm
+                )
+                val aiRes = aiService.generateMultimodalParts(
+                    settings = settings,
+                    prompt = prompt,
+                    mediaParts = frameParts,
+                    temperature = 0.25f
+                )
+
+                onProgress(0.92f, "ساختاردهی تم، قالب، پروفایل انیمیشن و موسیقی...")
+                aiRes.fold(
+                    onSuccess = { raw ->
+                        parseAiLearnedSkill(
+                            rawJson = raw,
+                            fallbackSkillName = skillNameBase,
+                            videoName = videoDisplayName,
+                            stats = stats,
+                            audioSummary = audioRmsSummary,
+                            transcript = transcript,
+                            estimatedBpm = estimatedBpm
+                        )
+                    },
+                    onFailure = {
+                        buildOfflineFallbackSkill(
+                            skillName = skillNameBase,
+                            videoName = videoDisplayName,
+                            stats = stats,
+                            audioSummary = audioRmsSummary,
+                            transcript = transcript,
+                            bpm = estimatedBpm
+                        )
+                    }
+                )
             }
 
-            onProgress(0.76f, "در حال یادگیری ساختار تم و قالب با هوش مصنوعی بینایی...")
-            val prompt = buildSkillLearningPrompt(
-                skillName = skillNameBase,
-                videoName = videoDisplayName,
-                stats = stats,
-                audioSummary = audioRmsSummary,
-                transcript = transcript,
-                estimatedBpm = estimatedBpm
-            )
-            val aiRes = aiService.generateMultimodalParts(
-                settings = settings,
-                prompt = prompt,
-                mediaParts = frameParts,
-                temperature = 0.25f
-            )
-
-            onProgress(0.92f, "ساختاردهی دو بخش تم و قالب مهارت...")
-            val skill = aiRes.fold(
-                onSuccess = { raw ->
-                    parseAiLearnedSkill(
-                        rawJson = raw,
-                        fallbackSkillName = skillNameBase,
-                        videoName = videoDisplayName,
-                        stats = stats,
-                        audioSummary = audioRmsSummary,
-                        transcript = transcript,
-                        estimatedBpm = estimatedBpm
-                    )
-                },
-                onFailure = {
-                    buildOfflineFallbackSkill(
-                        skillName = skillNameBase,
-                        videoName = videoDisplayName,
-                        stats = stats,
-                        audioSummary = audioRmsSummary,
-                        transcript = transcript,
-                        bpm = estimatedBpm
-                    )
-                }
-            )
             val savedVideoPath = persistSourceVideoTo
                 ?.takeIf { it.exists() && it.length() > 0L }
                 ?.absolutePath
                 .orEmpty()
-            val skillWithVideo = if (savedVideoPath.isNotBlank()) {
-                skill.copy(sourceVideoLocalPath = savedVideoPath)
-            } else {
-                skill
+            val savedEmblemPath = persistVisualBadgeTo
+                ?.takeIf { it.exists() && it.length() > 64L }
+                ?.absolutePath
+                .orEmpty()
+            val updatedMusic = baseSkill.musicRecipe?.let { mr ->
+                if (copiedRealMusicFile != null) {
+                    mr.copy(
+                        id = persistAudioMusicTo?.nameWithoutExtension ?: mr.id,
+                        titleFa = "موسیقی استخراج‌شده از «${baseSkill.nameFa}»",
+                        moodTagFa = "کپی مستقیم صوت ویدئو",
+                        wavFilePath = copiedRealMusicFile!!.absolutePath,
+                        isCopiedFromVideo = true
+                    )
+                } else {
+                    mr
+                }
             }
-            onProgress(1.0f, "مهارت جدید با موفقیت آموزش دیده و تفکیک شد ✅")
-            Result.success(skillWithVideo)
+            val syncedMotionProfile = (baseSkill.themeSpec.motionProfile
+                ?: baseSkill.templateBlueprint.motionProfile
+                ?: SkillMotionProfile()).copy(extractedEmblemPath = savedEmblemPath)
+
+            val finalSkill = baseSkill.copy(
+                sourceVideoLocalPath = savedVideoPath,
+                musicRecipe = updatedMusic,
+                themeSpec = baseSkill.themeSpec.copy(motionProfile = syncedMotionProfile),
+                templateBlueprint = baseSkill.templateBlueprint.copy(motionProfile = syncedMotionProfile)
+            )
+            onProgress(1.0f, "مهارت عمیق + انیمیشن + موسیقی با موفقیت ذخیره شد ✅")
+            Result.success(finalSkill)
         } finally {
             tempVid.delete()
             tempWav.delete()
         }
     }
 
-    private fun extractFramesAndStats(videoFile: File): Pair<List<Pair<String, String>>, PixelPaletteStats> {
+    private fun extractFramesAndStats(
+        videoFile: File,
+        saveRepresentativeBadgeTo: File? = null
+    ): Pair<List<Pair<String, String>>, PixelPaletteStats> {
         val mmr = MediaMetadataRetriever()
         var width = 1080
         var height = 1920
@@ -221,7 +265,7 @@ class VideoSkillLearner(
             }
             durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.coerceAtLeast(1000L) ?: 8000L
 
-            val marks = listOf(0.08f, 0.28f, 0.50f, 0.72f, 0.90f)
+            val marks = listOf(0.06f, 0.20f, 0.34f, 0.48f, 0.62f, 0.78f, 0.90f)
             marks.forEach { frac ->
                 val bmp = mmr.getFrameAtTime((durMs * frac).toLong() * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 if (bmp != null) {
@@ -231,6 +275,17 @@ class VideoSkillLearner(
                     scaled.compress(Bitmap.CompressFormat.JPEG, 76, baos)
                     encoded.add("image/jpeg" to Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP))
                     if (scaled !== bmp) bmp.recycle()
+                }
+            }
+            if (saveRepresentativeBadgeTo != null && frames.isNotEmpty()) {
+                runCatching {
+                    val rep = frames[frames.size / 2]
+                    val emblem = scaleBitmapMax(rep, 220)
+                    saveRepresentativeBadgeTo.parentFile?.mkdirs()
+                    FileOutputStream(saveRepresentativeBadgeTo).use { fos ->
+                        emblem.compress(Bitmap.CompressFormat.PNG, 92, fos)
+                    }
+                    if (emblem !== rep) emblem.recycle()
                 }
             }
         } catch (_: Exception) {
@@ -327,7 +382,38 @@ class VideoSkillLearner(
         )
 
         val diffSum = frameAvgs.zipWithNext { a, b -> abs(a - b) }.sum()
-        val cutDynamics = (diffSum / (frameAvgs.size.coerceAtLeast(1) * 40f)).coerceIn(0f, 1f)
+        val cutDynamics = (diffSum / (frameAvgs.size.coerceAtLeast(1) * 34f)).coerceIn(0f, 1f)
+        // Compute spatial pixel change between adjacent keyframes to capture smooth motion as well as hard cuts
+        val motionFlow = if (frames.size >= 2) {
+            var deltaAccum = 0L
+            var deltaCount = 0L
+            for (k in 0 until frames.lastIndex) {
+                val a = frames[k]
+                val b = frames[k + 1]
+                val sw = minOf(a.width, b.width)
+                val sh = minOf(a.height, b.height)
+                val sx = (sw / 16).coerceAtLeast(1)
+                val sy = (sh / 16).coerceAtLeast(1)
+                var yy = 0
+                while (yy < sh) {
+                    var xx = 0
+                    while (xx < sw) {
+                        val ca = a.getPixel(xx, yy)
+                        val cb = b.getPixel(xx, yy)
+                        deltaAccum += abs(Color.red(ca) - Color.red(cb)) +
+                            abs(Color.green(ca) - Color.green(cb)) +
+                            abs(Color.blue(ca) - Color.blue(cb))
+                        deltaCount++
+                        xx += sx
+                    }
+                    yy += sy
+                }
+            }
+            val meanDelta = deltaAccum.toFloat() / deltaCount.coerceAtLeast(1).toFloat()
+            (meanDelta / 160f).coerceIn(0.05f, 1f)
+        } else {
+            cutDynamics
+        }
 
         return PixelPaletteStats(
             width = width,
@@ -343,7 +429,8 @@ class VideoSkillLearner(
             cardBg = if (isLight) 0xF2FFFFFFL else 0xDC0F172AL,
             textPrimary = if (isLight) 0xFF0F172AL else 0xFFFFFFFFL,
             textSecondary = if (isLight) 0xFF475569L else 0xFFCBD5E1L,
-            cutDynamicsScore = cutDynamics
+            cutDynamicsScore = cutDynamics,
+            motionFlowScore = motionFlow
         )
     }
 
@@ -370,16 +457,27 @@ class VideoSkillLearner(
 
             Metadata measured locally from video "$videoName" (skill name "$skillName"):
             - Resolution: ${stats.width}x${stats.height} (${stats.aspectRatio.name}), duration: ${"%.1f".format(stats.durationSec)}s
-            - Pixel palette detected: bg=$bgHex, accent1=$ac1Hex, accent2=$ac2Hex, isLight=${stats.isLight}, cutDynamics=${"%.2f".format(stats.cutDynamicsScore)}
+            - Pixel palette detected: bg=$bgHex, accent1=$ac1Hex, accent2=$ac2Hex, isLight=${stats.isLight}, cutDynamics=${"%.2f".format(stats.cutDynamicsScore)}, motionFlow=${"%.2f".format(stats.motionFlowScore)}
             - Audio metrics: $audioSummary (approx BPM: ${estimatedBpm.roundToInt()})
             - Spoken transcript excerpt: ${transcript.take(600).ifBlank { "(none detected)" }}
 
-            Output ONLY valid JSON matching this exact schema:
+            Output ONLY valid JSON matching this exact schema (pay close attention to animation physics, shapes, motion logic, and character/subject identity in frames):
             {
               "nameFa": "نام فارسی گویا برای مهارت",
               "sourceSummaryFa": "خلاصه دو خطی از حس‌وحال، تدوین، رنگ‌بندی و نوع ویدئوی نمونه",
               "visualAnalysisFa": "تحلیل تایپوگرافی، نور، قاب‌بندی، زیرنویس و حرکت دوربین",
               "audioMusicAnalysisFa": "تحلیل ریتم صداگذاری، تمپو، انرژی و موسیقی پس‌زمینه",
+              "motionProfile": {
+                "easingStyle": "SMOOTH_CINEMATIC | SNAP_BOUNCE | SPRING_POP | LINEAR_TECH",
+                "entranceDirection": "BOTTOM_RISE | RIGHT_SLIDE | LEFT_SLIDE | CENTER_ZOOM",
+                "shapeMotif": "ROUNDED_GLASS | HEXAGON_TECH | NEON_RINGS | EDITORIAL_LINES",
+                "kineticTempo": 1.05,
+                "cornerRadiusPx": 26,
+                "identityDescriptionFa": "هویت شخصیت، کاراکتر، سبک مجری یا محصول محوری دیده‌شده در فریم‌ها",
+                "visualElementsFa": "اشکال، آیکون‌ها، لیبل‌ها، افکت نور و المان‌های بصری تکرارشونده",
+                "presentationLogicFa": "منطق ارائه مطلب و ساختار تدوین از قلاب تا نتیجه‌گیری",
+                "animationNotesFa": "توضیح دقیق حس حرکت، شتاب ورود/خروج و جنس انیمیشن اجزا"
+              },
               "themeSpec": {
                 "titleFa": "نام تم (مثلاً تم سینمایی گرم یا نئون پرشتاب)",
                 "styleBadgeFa": "برچسب کوتاه ۲ کلمه‌ای تم",
@@ -453,6 +551,32 @@ class VideoSkillLearner(
                 MotionBackgroundPattern.valueOf(tObj?.get("pattern")?.jsonPrimitive?.contentOrNull.orEmpty().trim().uppercase())
             }.getOrDefault(if (isLight) MotionBackgroundPattern.MINIMAL_CLEAN else MotionBackgroundPattern.CYBER_GRID)
 
+            val mProfileObj = root["motionProfile"]?.jsonObject
+            val fbProfile = fallback.themeSpec.motionProfile ?: SkillMotionProfile()
+            val motionProfile = SkillMotionProfile(
+                easingStyle = runCatching {
+                    MotionEasingStyle.valueOf(mProfileObj?.get("easingStyle")?.jsonPrimitive?.contentOrNull.orEmpty().trim().uppercase())
+                }.getOrDefault(fbProfile.easingStyle),
+                entranceDirection = runCatching {
+                    MotionEntranceDirection.valueOf(mProfileObj?.get("entranceDirection")?.jsonPrimitive?.contentOrNull.orEmpty().trim().uppercase())
+                }.getOrDefault(fbProfile.entranceDirection),
+                shapeMotif = runCatching {
+                    MotionShapeMotif.valueOf(mProfileObj?.get("shapeMotif")?.jsonPrimitive?.contentOrNull.orEmpty().trim().uppercase())
+                }.getOrDefault(fbProfile.shapeMotif),
+                kineticTempo = mProfileObj?.get("kineticTempo")?.jsonPrimitive?.floatOrNull?.coerceIn(0.65f, 1.45f)
+                    ?: fbProfile.kineticTempo,
+                cornerRadiusPx = mProfileObj?.get("cornerRadiusPx")?.jsonPrimitive?.floatOrNull?.coerceIn(8f, 44f)
+                    ?: fbProfile.cornerRadiusPx,
+                identityDescriptionFa = mProfileObj?.get("identityDescriptionFa")?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                    ?: fbProfile.identityDescriptionFa,
+                visualElementsFa = mProfileObj?.get("visualElementsFa")?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                    ?: fbProfile.visualElementsFa,
+                presentationLogicFa = mProfileObj?.get("presentationLogicFa")?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                    ?: fbProfile.presentationLogicFa,
+                animationNotesFa = mProfileObj?.get("animationNotesFa")?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                    ?: fbProfile.animationNotesFa
+            )
+
             val themeSpec = CustomThemeSpec(
                 titleFa = tObj?.get("titleFa")?.jsonPrimitive?.contentOrNull?.ifBlank { null }
                     ?: "تم $fallbackSkillName",
@@ -472,7 +596,8 @@ class VideoSkillLearner(
                 pattern = pattern,
                 subtitleStyleTagFa = tObj?.get("subtitleStyleTagFa")?.jsonPrimitive?.contentOrNull ?: "کادر زیرنویس خوانا",
                 typographyNoteFa = tObj?.get("typographyNoteFa")?.jsonPrimitive?.contentOrNull ?: "تیتر درشت و متمایز فارسی",
-                colorSummaryFa = tObj?.get("colorSummaryFa")?.jsonPrimitive?.contentOrNull ?: ""
+                colorSummaryFa = tObj?.get("colorSummaryFa")?.jsonPrimitive?.contentOrNull ?: "",
+                motionProfile = motionProfile
             )
 
             val bObj = root["templateBlueprint"]?.jsonObject
@@ -517,6 +642,7 @@ class VideoSkillLearner(
                 preferredBgmStyle = bgm,
                 avgShotDurationSec = bObj?.get("avgShotDurationSec")?.jsonPrimitive?.floatOrNull?.coerceIn(2.5f, 15f)
                     ?: (slots.map { it.recommendedDurationSec }.average().toFloat().takeIf { !it.isNaN() } ?: 4.5f),
+                motionProfile = motionProfile,
                 slots = slots
             )
 
@@ -562,6 +688,36 @@ class VideoSkillLearner(
             stats.cutDynamicsScore > 0.6f -> MotionBackgroundPattern.CYBER_GRID
             else -> MotionBackgroundPattern.CINEMA_SPOTLIGHT
         }
+        val motionScore = (stats.cutDynamicsScore * 0.55f + stats.motionFlowScore * 0.45f).coerceIn(0f, 1f)
+        val easing = when {
+            motionScore > 0.65f -> MotionEasingStyle.SPRING_POP
+            motionScore > 0.42f -> MotionEasingStyle.SNAP_BOUNCE
+            stats.isLight -> MotionEasingStyle.SMOOTH_CINEMATIC
+            else -> MotionEasingStyle.LINEAR_TECH
+        }
+        val entrance = when {
+            stats.aspectRatio == AspectRatio.PORTRAIT_9_16 && motionScore > 0.5f -> MotionEntranceDirection.BOTTOM_RISE
+            stats.isLight -> MotionEntranceDirection.RIGHT_SLIDE
+            motionScore > 0.6f -> MotionEntranceDirection.CENTER_ZOOM
+            else -> MotionEntranceDirection.LEFT_SLIDE
+        }
+        val shapeMotif = when (pattern) {
+            MotionBackgroundPattern.CYBER_GRID -> MotionShapeMotif.HEXAGON_TECH
+            MotionBackgroundPattern.CINEMA_SPOTLIGHT -> MotionShapeMotif.NEON_RINGS
+            MotionBackgroundPattern.EDITORIAL_FRAME -> MotionShapeMotif.EDITORIAL_LINES
+            else -> MotionShapeMotif.ROUNDED_GLASS
+        }
+        val offlineMotionProfile = SkillMotionProfile(
+            easingStyle = easing,
+            entranceDirection = entrance,
+            shapeMotif = shapeMotif,
+            kineticTempo = (0.85f + motionScore * 0.45f).coerceIn(0.8f, 1.32f),
+            cornerRadiusPx = if (shapeMotif == MotionShapeMotif.HEXAGON_TECH) 14f else 28f,
+            identityDescriptionFa = "هویت بصری استخراج‌شده از ویدئوی «$videoName» (پالت ${if (stats.isLight) "روشن" else "تیره"} و قاب ${stats.aspectRatio.labelFa})",
+            visualElementsFa = "ترکیب ${shapeMotif.titleFa} همراه با پالت رنگ اکسان و کارت‌های برجسته",
+            presentationLogicFa = "شروع با قلاب پرشتاب، سپس معرفی هویت، نمایش مزیت‌های کلیدی و جمع‌بندی",
+            animationNotesFa = "منحنی ${easing.titleFa} با ${entrance.titleFa} و تمپوی ${(motionScore * 100).roundToInt()}٪"
+        )
         val themeSpec = CustomThemeSpec(
             titleFa = "تم $skillName",
             styleBadgeFa = if (stats.isLight) "پالت روشن استخراج‌شده" else "پالت تیره استخراج‌شده",
@@ -578,7 +734,8 @@ class VideoSkillLearner(
             isLight = stats.isLight,
             pattern = pattern,
             subtitleStyleTagFa = "کادر زیرنویس خوانا با حاشیه کنتراست",
-            colorSummaryFa = "پالت استخراج‌شده مستقیم از فریم‌های ویدئوی نمونه ($videoName)"
+            colorSummaryFa = "پالت استخراج‌شده مستقیم از فریم‌های ویدئوی نمونه ($videoName)",
+            motionProfile = offlineMotionProfile
         )
         val transition = if (stats.cutDynamicsScore > 0.55f) SceneTransitionStyle.ZOOM_PUSH else SceneTransitionStyle.CROSS_FADE
         val avgDur = (stats.durationSec / 4f).coerceIn(3.5f, 8.0f)
@@ -597,6 +754,7 @@ class VideoSkillLearner(
             preferredMood = if (bpm > 105.0) VoiceMood.EXCITED else VoiceMood.FRIENDLY,
             preferredBgmStyle = if (bpm > 105.0) MotionBgmStyle.UPBEAT_REELS else MotionBgmStyle.CALM_EDU,
             avgShotDurationSec = avgDur,
+            motionProfile = offlineMotionProfile,
             slots = slots
         )
         val scale = if (stats.isLight) "Major" else "Minor"
@@ -722,7 +880,9 @@ class VideoSkillLearner(
                 aspectRatio = blueprint.aspectRatio,
                 customTheme = if (applyTheme) skill.themeSpec else null,
                 appliedSkillId = skill.id,
+                appliedMotionProfile = skill.themeSpec.motionProfile ?: skill.templateBlueprint.motionProfile,
                 customMusicRecipe = if (applyTheme) skill.musicRecipe else null,
+                requestedSceneCount = scenes.size.coerceIn(2, 15),
                 transitionStyle = if (applyTemplate) blueprint.transitionStyle else SceneTransitionStyle.CROSS_FADE,
                 bgmStyle = if (applyTheme) blueprint.preferredBgmStyle else MotionBgmStyle.NONE,
                 showCaptions = true,

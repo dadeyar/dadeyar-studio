@@ -135,7 +135,8 @@ fun CommercialStudioScreen(
                 environment = selectedEnv,
                 product = selectedProd,
                 outfitOverrideEn = project.characterOutfitOverrideEn,
-                outfitOverrideFa = project.characterOutfitOverrideFa
+                outfitOverrideFa = project.characterOutfitOverrideFa,
+                requestedShotCount = project.resolvedShotCount()
             )
             generatingScenario = false
             res.onSuccess { scenes ->
@@ -177,7 +178,7 @@ fun CommercialStudioScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                             },
-                            label = { Text("بریف و ۳۲ قالب") }
+                            label = { Text("بریف و قالب (${project.resolvedShotCount()} شات)") }
                         )
                     }
                 }
@@ -241,7 +242,7 @@ fun CommercialStudioScreen(
                                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                             }
                             Spacer(Modifier.width(6.dp))
-                            Text("سناریوی هوشمند AI", color = Color.Black)
+                            Text("سناریوی هوشمند AI (${project.resolvedShotCount()} شات)", color = Color.Black)
                         }
                     }
                 }

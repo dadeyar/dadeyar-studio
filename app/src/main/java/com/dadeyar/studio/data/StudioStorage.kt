@@ -37,7 +37,9 @@ class StudioStorage(private val context: Context) {
     }
 
     fun getSettings(): AppSettings {
-        var loaded = loadSnapshot().settings
+        val snap = loadSnapshot()
+        var loaded = snap.settings
+        val before = loaded
         if (loaded.reportEmail.equals("ehsanalvandi@gmail.com", ignoreCase = true)) {
             loaded = loaded.copy(
                 reportEmail = com.dadeyar.studio.BuildConfig.DEFAULT_REPORT_EMAIL.ifBlank {
@@ -56,6 +58,9 @@ class StudioStorage(private val context: Context) {
         }
         if (loaded.geminiTtsFallbackToEdge) {
             loaded = loaded.copy(geminiTtsFallbackToEdge = false)
+        }
+        if (loaded != before) {
+            runCatching { saveSnapshot(snap.copy(settings = loaded)) }
         }
         return loaded
     }

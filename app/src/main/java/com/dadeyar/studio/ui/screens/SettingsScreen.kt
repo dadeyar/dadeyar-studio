@@ -54,6 +54,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -90,6 +91,7 @@ import com.dadeyar.studio.network.ElevenLabsService
 import com.dadeyar.studio.network.GatewayRelayConfig
 import com.dadeyar.studio.network.GeminiAudioTtsService
 import com.dadeyar.studio.network.GeminiKeyPoolTracker
+import com.dadeyar.studio.network.GeminiModelQuotaState
 import com.dadeyar.studio.network.GeminiTtsService
 import com.dadeyar.studio.network.MultiSourceVideoGenerator
 import com.dadeyar.studio.quality.BaleAndEmailReporter
@@ -131,6 +133,8 @@ fun SettingsScreen(
     var showEdgeKey by remember { mutableStateOf(false) }
 
     var testingGeminiAudio by remember { mutableStateOf(false) }
+    var discoveringGeminiTtsModels by remember { mutableStateOf(false) }
+    var geminiQuotaRefreshTick by remember { mutableStateOf(0) }
     var geminiTestMsg by remember { mutableStateOf<String?>(null) }
     var geminiTestOk by remember { mutableStateOf(false) }
     var showGeminiTtsKey by remember { mutableStateOf(false) }
@@ -1272,56 +1276,126 @@ fun SettingsScreen(
                                         color = Color(0xFF34D399)
                                     )
                                 }
+                                val discoveredTts = remember(geminiQuotaRefreshTick, geminiTestMsg) {
+                                    GeminiKeyPoolTracker.getDiscoveredModels()
+                                }
+                                val effectiveTtsModels = remember(draft.geminiTtsModelName, discoveredTts, geminiQuotaRefreshTick) {
+                                    GeminiAudioTtsService.buildModelCandidates(draft.geminiTtsModelName, discoveredTts)
+                                }
+                                val poolHealth = remember(currentGeminiPool, effectiveTtsModels, geminiQuotaRefreshTick, testingGeminiAudio, discoveringGeminiTtsModels) {
+                                    GeminiKeyPoolTracker.inspectPoolHealth(currentGeminiPool, effectiveTtsModels)
+                                }
                                 if (currentGeminiPool.isNotEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                "سلامت استخر کلیدها و مدل‌های جمنای: ${poolHealth.totalReadyPairs} از ${poolHealth.totalPairs} مسیر آماده" +
+                                                    if (poolHealth.totalReadyPairs == 0 && poolHealth.soonestRecoverySec > 0L)
+                                                        " • آزادسازی تقریبی: ${GeminiKeyPoolTracker.formatDurationFa(poolHealth.soonestRecoverySec)}"
+                                                    else "",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (poolHealth.totalReadyPairs > 0) Color(0xFF34D399) else Color(0xFFFBBF24)
+                                            )
+                                            Text(
+                                                "نکته سهمیه گوگل: هر مدل Flash TTS در طرح رایگان Google Cloud روزانه ۱۰ درخواست در هر پروژه دارد (ساخت چند کلید داخل یک پروژه سهمیه را افزایش نمی‌دهد؛ برای سهمیه مستقل از پروژه‌های جداگانه کلید بگیرید). مدل پرو (2.5-pro-tts) روی حساب رایگان سهمیه ۰ دارد.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         currentGeminiPool.forEachIndexed { idx, keyItem ->
-                                            val inCooldown = GeminiKeyPoolTracker.isKeyInCooldown(keyItem)
+                                            val keyHealth = poolHealth.keys.getOrNull(idx)
+                                            val inCooldown = keyHealth?.keyInCooldown == true || GeminiKeyPoolTracker.isKeyInCooldown(keyItem)
+                                            val readyCount = keyHealth?.readyModels ?: 0
+                                            val totalCount = keyHealth?.totalModels ?: effectiveTtsModels.size
                                             Surface(
                                                 shape = RoundedCornerShape(10.dp),
                                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
                                                 border = BorderStroke(
                                                     1.dp,
-                                                    if (inCooldown) Color(0xFFF59E0B).copy(alpha = 0.55f)
-                                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                                    when {
+                                                        inCooldown || readyCount == 0 -> Color(0xFFF59E0B).copy(alpha = 0.55f)
+                                                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                                    }
                                                 ),
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
-                                                Row(
+                                                Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .padding(horizontal = 10.dp, vertical = 6.dp),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            "#${idx + 1} • ${if (showGeminiTtsKey) keyItem else ApiChannelResolver.maskApiKey(keyItem)}",
-                                                            style = MaterialTheme.typography.bodyMedium
-                                                        )
-                                                        Text(
-                                                            if (inCooldown) "سهمیه موقت پر — سوییچ خودکار روی کلید بعدی" else "آماده برای تولید صوت ✅",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = if (inCooldown) Color(0xFFFBBF24) else Color(0xFF34D399)
-                                                        )
-                                                    }
-                                                    IconButton(
-                                                        onClick = {
-                                                            val nextList = currentGeminiPool.filterIndexed { i, _ -> i != idx }
-                                                            GeminiKeyPoolTracker.reset()
-                                                            val updated = draft.copy(
-                                                                geminiTtsApiKeys = nextList,
-                                                                geminiTtsApiKey = nextList.firstOrNull().orEmpty()
-                                                            )
-                                                            draft = updated
-                                                            onSaveSettings(updated)
-                                                            geminiKeyPoolNotice = "کلید #${idx + 1} حذف شد (باقی‌مانده: ${nextList.size} کلید)"
-                                                        }
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
                                                     ) {
-                                                        Icon(
-                                                            Icons.Rounded.Delete,
-                                                            contentDescription = "حذف کلید",
-                                                            tint = MaterialTheme.colorScheme.error
-                                                        )
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                "#${idx + 1} • ${if (showGeminiTtsKey) keyItem else ApiChannelResolver.maskApiKey(keyItem)}",
+                                                                style = MaterialTheme.typography.bodyMedium
+                                                            )
+                                                            val keyStatusText = when {
+                                                                inCooldown -> "کلید موقتاً در استراحت (${GeminiKeyPoolTracker.formatDurationFa(keyHealth?.cooldownRemainingSec ?: 0L)})"
+                                                                readyCount > 0 -> "$readyCount از $totalCount مدل آماده ✅"
+                                                                else -> "تمام مدل‌های این کلید در سهمیه پر یا رایگان-صفر است"
+                                                            }
+                                                            Text(
+                                                                keyStatusText,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = if (!inCooldown && readyCount > 0) Color(0xFF34D399) else Color(0xFFFBBF24)
+                                                            )
+                                                        }
+                                                        IconButton(
+                                                            onClick = {
+                                                                val nextList = currentGeminiPool.filterIndexed { i, _ -> i != idx }
+                                                                GeminiKeyPoolTracker.reset()
+                                                                geminiQuotaRefreshTick++
+                                                                val updated = draft.copy(
+                                                                    geminiTtsApiKeys = nextList,
+                                                                    geminiTtsApiKey = nextList.firstOrNull().orEmpty()
+                                                                )
+                                                                draft = updated
+                                                                onSaveSettings(updated)
+                                                                geminiKeyPoolNotice = "کلید #${idx + 1} حذف شد (باقی‌مانده: ${nextList.size} کلید)"
+                                                            }
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Rounded.Delete,
+                                                                contentDescription = "حذف کلید",
+                                                                tint = MaterialTheme.colorScheme.error
+                                                            )
+                                                        }
+                                                    }
+                                                    keyHealth?.let { kh ->
+                                                        FlowRow(
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                        ) {
+                                                            kh.modelStates.forEach { ms ->
+                                                                val shortName = ms.model.removePrefix("gemini-")
+                                                                val (badge, badgeColor) = when (ms.status) {
+                                                                    GeminiModelQuotaState.QuotaHealth.READY -> "آماده" to Color(0xFF34D399)
+                                                                    GeminiModelQuotaState.QuotaHealth.SHORT_COOLDOWN ->
+                                                                        "${ms.retryRemainingSec}s" to Color(0xFFFBBF24)
+                                                                    GeminiModelQuotaState.QuotaHealth.DAILY_EXHAUSTED ->
+                                                                        "روزانه پر (${GeminiKeyPoolTracker.formatDurationFa(ms.retryRemainingSec)})" to Color(0xFFF87171)
+                                                                    GeminiModelQuotaState.QuotaHealth.ZERO_LIMIT ->
+                                                                        "غیرفعال رایگان" to MaterialTheme.colorScheme.onSurfaceVariant
+                                                                }
+                                                                Text(
+                                                                    "$shortName: $badge",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = badgeColor
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1329,11 +1403,48 @@ fun SettingsScreen(
                                     }
                                 }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                GeminiAudioTtsService.DEFAULT_AUDIO_MODELS.forEach { m ->
-                                    AssistChip(
+                                effectiveTtsModels.forEach { m ->
+                                    FilterChip(
+                                        selected = draft.geminiTtsModelName.equals(m, ignoreCase = true),
                                         onClick = { draft = draft.copy(geminiTtsModelName = m); savedToast = false },
                                         label = { Text(m) }
                                     )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedButton(
+                                    enabled = !discoveringGeminiTtsModels && !testingGeminiAudio,
+                                    onClick = {
+                                        val (updated, _) = absorbPendingGeminiKeys(draft)
+                                        draft = updated
+                                        onSaveSettings(updated)
+                                        discoveringGeminiTtsModels = true
+                                        scope.launch {
+                                            val disc = geminiTtsService.discoverGeminiAudioModels(updated)
+                                            discoveringGeminiTtsModels = false
+                                            geminiQuotaRefreshTick++
+                                            if (disc.isSuccess) {
+                                                val list = disc.getOrThrow()
+                                                geminiKeyPoolNotice = "${list.size} مدل زنده TTS از سرور گوگل کشف شد: ${list.joinToString("، ")}"
+                                            } else {
+                                                geminiKeyPoolNotice = disc.exceptionOrNull()?.localizedMessage
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text(if (discoveringGeminiTtsModels) "در حال کشف مدل‌ها..." else "کشف خودکار مدل‌های فعال TTS")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        GeminiKeyPoolTracker.reset()
+                                        geminiQuotaRefreshTick++
+                                        geminiKeyPoolNotice = "حافظه محدودیت‌های موقت و روزانه کلیدها بازنشانی شد ✅"
+                                    }
+                                ) {
+                                    Text("بازنشانی حافظه سهمیه")
                                 }
                             }
                             com.dadeyar.studio.ui.components.GeminiGenderAndVoiceSelector(
@@ -1399,6 +1510,7 @@ fun SettingsScreen(
                                         scope.launch {
                                             val r = geminiTtsService.testGeminiAudio(updated)
                                             testingGeminiAudio = false
+                                            geminiQuotaRefreshTick++
                                             geminiTestOk = r.isSuccess
                                             geminiTestMsg = r.getOrElse { it.localizedMessage ?: "خطا در تست Gemini Audio" }
                                         }

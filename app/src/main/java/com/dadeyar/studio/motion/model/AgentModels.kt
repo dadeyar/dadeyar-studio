@@ -44,6 +44,8 @@ data class AgentSession(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "جلسه جدید ایجنت",
     val userPrompt: String = "",
+    val standardizedPrompt: String = "",
+    val requestedShotCount: Int = 5,
     val outputKind: AgentOutputKind = AgentOutputKind.MOTION_GRAPHICS,
     val aspectRatio: AspectRatio = AspectRatio.PORTRAIT_9_16,
     val transitionStyle: SceneTransitionStyle = SceneTransitionStyle.CROSS_FADE,

@@ -148,6 +148,10 @@ fun AgentScreen(
     var customMusicLib by remember { mutableStateOf(creativeLibrary.loadCustomMusicLibrary()) }
 
     var promptDraft by remember(activeSession.id) { mutableStateOf(activeSession.userPrompt) }
+    var standardPromptDraft by remember(activeSession.id) { mutableStateOf(activeSession.standardizedPrompt) }
+    var shotCountDraft by remember(activeSession.id) { mutableIntStateOf(activeSession.requestedShotCount.coerceIn(2, 12)) }
+    var refiningPrompt by remember { mutableStateOf(false) }
+    var showStandardEditorDirectly by remember(activeSession.id) { mutableStateOf(activeSession.standardizedPrompt.isNotBlank()) }
     var refineInput by remember(activeSession.id) { mutableStateOf("") }
     var themeComposePrompt by remember(activeSession.id) { mutableStateOf("") }
     var musicComposePrompt by remember(activeSession.id) { mutableStateOf("") }
@@ -181,6 +185,7 @@ fun AgentScreen(
         scope.launch {
             val outWav = agentStorage.sessionAudioFile(activeSession.id, targetScene.id)
             AudioDecoder.decodeUriToMono44100Wav(context, uri, outWav).onSuccess { dur ->
+                com.dadeyar.studio.engine.WavUtils.clearAudioCacheTag(outWav)
                 val list = activeSession.scenes.toMutableList()
                 list[idx] = targetScene.copy(
                     audioFileName = outWav.name,
@@ -218,7 +223,7 @@ fun AgentScreen(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("ایجنت هوشمند ساخت ویدئو و موشن‌گرافیک", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "با نوشتن یک ایده، سناریو، موسیقی، زیرنویس، گوینده، قالب و تم ساخته و همه‌چیز حتی پس از تولید ویدئو قابل ویرایش است.",
+                        "پرامپت کامل خود را بنویسید، با ایجنت به پرامپت استاندارد ویدئو ویراستاری و اصلاح کنید، و پس از تایید نهایی سناریو و عناصر ویدئو را بسازید.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -226,7 +231,7 @@ fun AgentScreen(
                 OutlinedButton(onClick = onCreateBlankSession) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("ایده جدید")
+                    Text("پرامپت جدید")
                 }
             }
 
@@ -235,7 +240,7 @@ fun AgentScreen(
                     FilterChip(
                         selected = s.id == activeSession.id,
                         onClick = { onSelectSession(s) },
-                        label = { Text(s.title.ifBlank { "ایده جدید" }) },
+                        label = { Text(s.title.ifBlank { "پروژه جدید" }) },
                         trailingIcon = if (sessions.size > 1) {
                             {
                                 Icon(
@@ -251,16 +256,24 @@ fun AgentScreen(
                 }
             }
 
-            // 1. Prompt & Skill Selector Section
+            // 1. Complete Prompt Input -> Standard Prompt Refiner -> Editable Confirmation Flow
             ToolSectionCard(accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
-                Text("۱) پرامپت ایده شما برای ایجنت", style = MaterialTheme.typography.titleMedium)
+                Text("۱) پرامپت کامل کاربر برای ساخت ویدئو", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "تمام جزئیات مدنظر خود را (موضوع، محصول، جو ویدئو، موسیقی، زیرنویس، شخصیت و لحن راوی، سکانس‌ها، قالب و تم) تا جای ممکن کامل بنویسید:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 OutlinedTextField(
                     value = promptDraft,
-                    onValueChange = { promptDraft = it },
-                    label = { Text("موضوع، محصول یا ایده ویدئو را توضیح دهید") },
-                    placeholder = { Text("مثلاً: یک ویدئوی ۴۵ ثانیه‌ای پرانرژی برای معرفی دوره آموزش هوش مصنوعی با لحن صمیمی...") },
-                    minLines = 2,
-                    maxLines = 5,
+                    onValueChange = {
+                        promptDraft = it
+                        persistSession(activeSession.copy(userPrompt = it))
+                    },
+                    label = { Text("پرامپت کامل شما") },
+                    placeholder = { Text("مثلاً: یک ویدئوی معرفی ۵ شاته با تم مدرن تاریک و نور آبی، موسیقی پرانرژی، گوینده خانم با لحن صمیمی تهرانی، زیرنویس دوخطی ریتمیک برای معرفی...") },
+                    minLines = 4,
+                    maxLines = 8,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -278,6 +291,42 @@ fun AgentScreen(
                             selected = activeSession.aspectRatio == ratio,
                             onClick = { persistSession(activeSession.copy(aspectRatio = ratio)) },
                             label = { Text(ratio.labelFa) }
+                        )
+                    }
+                }
+
+                Text("تعداد سکانس‌ها / شات‌های ویدئو ($shotCountDraft شات):", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        enabled = shotCountDraft > 2,
+                        onClick = {
+                            val next = (shotCountDraft - 1).coerceIn(2, 12)
+                            shotCountDraft = next
+                            persistSession(activeSession.copy(requestedShotCount = next))
+                        }
+                    ) { Text("−") }
+                    Text("$shotCountDraft سکانس", style = MaterialTheme.typography.titleSmall)
+                    OutlinedButton(
+                        enabled = shotCountDraft < 12,
+                        onClick = {
+                            val next = (shotCountDraft + 1).coerceIn(2, 12)
+                            shotCountDraft = next
+                            persistSession(activeSession.copy(requestedShotCount = next))
+                        }
+                    ) { Text("+") }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(3, 4, 5, 6, 8, 10).forEach { cnt ->
+                        FilterChip(
+                            selected = shotCountDraft == cnt,
+                            onClick = {
+                                shotCountDraft = cnt
+                                persistSession(activeSession.copy(requestedShotCount = cnt))
+                            },
+                            label = { Text("$cnt شات") }
                         )
                     }
                 }
@@ -333,45 +382,121 @@ fun AgentScreen(
                     }
                 }
 
-                Button(
-                    enabled = !designing && promptDraft.isNotBlank(),
-                    onClick = {
-                        scope.launch {
-                            designing = true
-                            val res = orchestrator.designSessionFromPrompt(
-                                userPrompt = promptDraft,
-                                outputKind = activeSession.outputKind,
-                                aspectRatio = activeSession.aspectRatio,
-                                settings = settings,
-                                library = creativeLibrary,
-                                appliedSkill = selectedSkill,
-                                existingSession = activeSession
-                            )
-                            designing = false
-                            res.onSuccess { designed ->
-                                customThemes = creativeLibrary.loadCustomThemes()
-                                customMusicLib = creativeLibrary.loadCustomMusicLibrary()
-                                persistSession(designed)
-                                showMsg("سناریو (${designed.scenes.size} سکانس)، تم، قالب و آهنگ اختصاصی آماده شد ✅")
-                            }.onFailure { err ->
-                                showMsg(err.localizedMessage ?: "خطا در طراحی توسط ایجنت")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(
+                        enabled = !refiningPrompt && !designing && promptDraft.isNotBlank(),
+                        onClick = {
+                            scope.launch {
+                                refiningPrompt = true
+                                val res = orchestrator.enhanceToStandardVideoPrompt(
+                                    rawPrompt = promptDraft,
+                                    outputKind = activeSession.outputKind,
+                                    aspectRatio = activeSession.aspectRatio,
+                                    requestedShotCount = shotCountDraft,
+                                    settings = settings,
+                                    appliedSkill = selectedSkill
+                                )
+                                refiningPrompt = false
+                                res.onSuccess { refined ->
+                                    standardPromptDraft = refined
+                                    showStandardEditorDirectly = true
+                                    persistSession(
+                                        activeSession.copy(
+                                            userPrompt = promptDraft,
+                                            standardizedPrompt = refined,
+                                            requestedShotCount = shotCountDraft
+                                        )
+                                    )
+                                    showMsg("پرامپت به فرمت استاندارد ویدئو ویراستاری شد؛ می‌توانید قبل از تایید نهایی آن را ویرایش کنید ✅")
+                                }.onFailure { err ->
+                                    showMsg(err.localizedMessage ?: "خطا در ویراستاری پرامپت")
+                                }
                             }
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (designing) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
-                        Spacer(Modifier.width(8.dp))
-                        Text("ایجنت در حال طراحی کامل سناریو، تم و موسیقی...", color = Color.Black)
-                    } else {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.Black)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            if (activeSession.scenes.isEmpty()) "طراحی کامل سناریو و پکیج ویدئو توسط ایجنت"
-                            else "طراحی مجدد کامل بر اساس پرامپت",
-                            color = Color.Black
-                        )
+                    ) {
+                        if (refiningPrompt) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                            Spacer(Modifier.width(8.dp))
+                            Text("در حال ویراستاری و استانداردسازی پرامپت...", color = Color.Black)
+                        } else {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.Black)
+                            Spacer(Modifier.width(6.dp))
+                            Text("ویراستاری و بهبود به پرامپت استاندارد ویدئو ✨", color = Color.Black)
+                        }
+                    }
+
+                    if (!showStandardEditorDirectly) {
+                        OutlinedButton(onClick = { showStandardEditorDirectly = true }) {
+                            Text("نمایش کادر ویرایش پرامپت استاندارد")
+                        }
+                    }
+                }
+
+                if (showStandardEditorDirectly || standardPromptDraft.isNotBlank()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                    Text(
+                        "۲) پرامپت استاندارد تولیدشده (قابل ویرایش پیش از تایید نهایی)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        "موضوع، موسیقی، زیرنویس، شخصیت و لحن راوی، سکانس‌ها، جو ویدئو، قالب و تم را در کادر زیر بررسی و دلخواه‌تان اصلاح کنید و سپس تایید نهایی را بزنید:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = standardPromptDraft,
+                        onValueChange = {
+                            standardPromptDraft = it
+                            persistSession(activeSession.copy(standardizedPrompt = it))
+                        },
+                        label = { Text("پرامپت استاندارد و ساختاریافته ویدئو") },
+                        minLines = 8,
+                        maxLines = 18,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        enabled = !designing && !refiningPrompt && (standardPromptDraft.isNotBlank() || promptDraft.isNotBlank()),
+                        onClick = {
+                            scope.launch {
+                                designing = true
+                                val res = orchestrator.designSessionFromPrompt(
+                                    userPrompt = promptDraft,
+                                    outputKind = activeSession.outputKind,
+                                    aspectRatio = activeSession.aspectRatio,
+                                    settings = settings,
+                                    library = creativeLibrary,
+                                    appliedSkill = selectedSkill,
+                                    existingSession = activeSession,
+                                    standardizedPrompt = standardPromptDraft,
+                                    requestedShotCount = shotCountDraft
+                                )
+                                designing = false
+                                res.onSuccess { designed ->
+                                    customThemes = creativeLibrary.loadCustomThemes()
+                                    customMusicLib = creativeLibrary.loadCustomMusicLibrary()
+                                    persistSession(designed)
+                                    showMsg("پرامپت تایید شد ✅ سناریوی ${designed.scenes.size} سکانسه، تم، قالب و موسیقی ساخته شد.")
+                                }.onFailure { err ->
+                                    showMsg(err.localizedMessage ?: "خطا در ساخت سناریو توسط ایجنت")
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (designing) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                            Spacer(Modifier.width(8.dp))
+                            Text("ایجنت در حال تولید سناریو، تم، قالب و موسیقی از پرامپت تاییدشده...", color = Color.Black)
+                        } else {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.Black)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (activeSession.scenes.isEmpty()) "تایید نهایی پرامپت و ساخت سناریو و عناصر ویدئو ✅"
+                                else "تایید نهایی پرامپت و بازسازی کامل سناریو ✅",
+                                color = Color.Black
+                            )
+                        }
                     }
                 }
             }

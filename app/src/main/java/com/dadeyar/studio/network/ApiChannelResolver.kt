@@ -233,6 +233,26 @@ object ApiChannelResolver {
         )
     }
 
+    /**
+     * Resolves the `GET /v1beta/models?pageSize=100` request URL + headers matching
+     * [resolveGeminiAudioRequest] so model discovery works both through Dadeyar Relay
+     * (`/v1/relay/gemini/...`) and direct Google AI Studio REST.
+     */
+    fun resolveGeminiListModelsRequest(
+        settings: AppSettings,
+        explicitKeyOverride: String? = null
+    ): ResolvedGeminiAudioRequest {
+        val audioReq = resolveGeminiAudioRequest(
+            settings = settings,
+            model = "gemini-3.8-flash-tts",
+            explicitKeyOverride = explicitKeyOverride
+        )
+        val cleanUrl = audioReq.url
+            .replace("/models/gemini-3.8-flash-tts:generateContent", "/models?pageSize=100")
+            .replace(":generateContent", "?pageSize=100")
+        return audioReq.copy(url = cleanUrl)
+    }
+
     fun resolveElevenLabsChannel(settings: AppSettings): ResolvedApiChannel {
         val cleanBase = settings.elevenLabsBaseUrl.trim().ifBlank { DEFAULT_ELEVENLABS_BASE }
         val cleanKey = settings.elevenLabsApiKey.trim()

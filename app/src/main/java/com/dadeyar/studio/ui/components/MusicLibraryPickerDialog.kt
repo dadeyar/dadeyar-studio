@@ -254,9 +254,10 @@ fun <T> MusicLibraryPickerDialog(
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                     )
                                     Text(
-                                        "${track.bpm.toInt()} BPM • ${track.moodTagFa.ifBlank { track.scaleName }}",
+                                        "${track.bpm.toInt()} BPM • ${track.moodTagFa.ifBlank { track.scaleName }}" +
+                                            if (track.isCopiedFromVideo) " • کپی‌شده از ویدئو 🎵" else "",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (track.isCopiedFromVideo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1
                                     )
                                 }
@@ -268,14 +269,17 @@ fun <T> MusicLibraryPickerDialog(
                                         } else {
                                             previewingKey = pKey
                                             scope.launch {
-                                                val sampleWav = File(context.cacheDir, "repo_bgm_prev_${track.id}.wav")
-                                                withContext(Dispatchers.IO) {
-                                                    if (!sampleWav.exists() || sampleWav.length() < 1024L) {
-                                                        val pcm = ParametricMusicEngine.generateMono44100(track, 5.0f)
-                                                        WavUtils.writeWav(sampleWav, WavUtils.normalizeAndSoftLimit(pcm), 44100, 1)
+                                                val directFile = track.wavFilePath.takeIf { it.isNotBlank() }?.let(::File)
+                                                    ?.takeIf { it.exists() && it.length() > 1024L }
+                                                val playFile = directFile ?: File(context.cacheDir, "repo_bgm_prev_${track.id}.wav").also { sampleWav ->
+                                                    withContext(Dispatchers.IO) {
+                                                        if (!sampleWav.exists() || sampleWav.length() < 1024L) {
+                                                            val pcm = ParametricMusicEngine.generateMono44100(track, 5.0f)
+                                                            WavUtils.writeWav(sampleWav, WavUtils.normalizeAndSoftLimit(pcm), 44100, 1)
+                                                        }
                                                     }
                                                 }
-                                                previewPlayer.play(sampleWav) { previewingKey = null }
+                                                previewPlayer.play(playFile) { previewingKey = null }
                                             }
                                         }
                                     },

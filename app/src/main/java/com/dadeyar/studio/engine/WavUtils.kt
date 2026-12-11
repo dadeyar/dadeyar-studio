@@ -567,4 +567,42 @@ object WavUtils {
         writeWav(wavFile, normalizeAndSoftLimit(trimmed), sampleRate = 44100, channels = 1)
         return trimmed.size / 44100f
     }
+
+    /**
+     * Deterministic cache signature for synthesized speech so unchanged scenes
+     * in batch TTS runs do not waste daily Gemini/ElevenLabs quota.
+     */
+    fun computeAudioCacheKey(
+        text: String,
+        engineTag: String,
+        voiceTag: String,
+        moodTag: String = ""
+    ): String {
+        val raw = "tts_v2|${engineTag.trim()}|${voiceTag.trim()}|${moodTag.trim()}|${text.trim()}"
+        return runCatching {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            md.digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        }.getOrElse { raw.hashCode().toString() }
+    }
+
+    fun isAudioCacheHit(wavFile: File, expectedKey: String): Boolean {
+        if (!wavFile.exists() || wavFile.length() <= 128L) return false
+        val sigFile = File("${wavFile.absolutePath}.sig")
+        if (!sigFile.exists()) return false
+        val saved = runCatching { sigFile.readText().trim() }.getOrNull() ?: return false
+        return saved == expectedKey
+    }
+
+    fun writeAudioCacheTag(wavFile: File, cacheKey: String) {
+        runCatching {
+            File("${wavFile.absolutePath}.sig").writeText(cacheKey)
+        }
+    }
+
+    fun clearAudioCacheTag(wavFile: File) {
+        runCatching {
+            val sigFile = File("${wavFile.absolutePath}.sig")
+            if (sigFile.exists()) sigFile.delete()
+        }
+    }
 }

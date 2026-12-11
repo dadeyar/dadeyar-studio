@@ -29,6 +29,44 @@ interface MotionThemeColors {
 }
 
 @Serializable
+enum class MotionEasingStyle(val titleFa: String) {
+    SMOOTH_CINEMATIC("سینمایی نرم"),
+    SNAP_BOUNCE("ضربه‌ای و پرانرژی"),
+    SPRING_POP("فنری و پرشی"),
+    LINEAR_TECH("دقیق و خطی تکنولوژی")
+}
+
+@Serializable
+enum class MotionEntranceDirection(val titleFa: String) {
+    BOTTOM_RISE("ورود از پایین به بالا"),
+    RIGHT_SLIDE("ورود افقی راست‌به‌چپ"),
+    LEFT_SLIDE("ورود افقی چپ‌به‌راست"),
+    CENTER_ZOOM("زوم و گشودگی از مرکز")
+}
+
+@Serializable
+enum class MotionShapeMotif(val titleFa: String) {
+    ROUNDED_GLASS("کادرهای شیشه‌ای نرم"),
+    HEXAGON_TECH("المان‌های هندسی و شش‌ضلعی"),
+    NEON_RINGS("حلقه‌ها و موج‌های نورانی"),
+    EDITORIAL_LINES("خطوط ظریف و قاب مجله‌ای")
+}
+
+@Serializable
+data class SkillMotionProfile(
+    val easingStyle: MotionEasingStyle = MotionEasingStyle.SNAP_BOUNCE,
+    val entranceDirection: MotionEntranceDirection = MotionEntranceDirection.BOTTOM_RISE,
+    val shapeMotif: MotionShapeMotif = MotionShapeMotif.ROUNDED_GLASS,
+    val kineticTempo: Float = 1.0f,
+    val cornerRadiusPx: Float = 28f,
+    val identityDescriptionFa: String = "",
+    val visualElementsFa: String = "",
+    val presentationLogicFa: String = "",
+    val animationNotesFa: String = "",
+    val extractedEmblemPath: String = ""
+)
+
+@Serializable
 data class CustomThemeSpec(
     val id: String = UUID.randomUUID().toString(),
     override val titleFa: String,
@@ -48,6 +86,7 @@ data class CustomThemeSpec(
     val subtitleStyleTagFa: String = "کادر شیشه‌ای وسط پایین",
     val colorSummaryFa: String = "",
     val typographyNoteFa: String = "تایپوگرافی پرکنتراست و خوانا",
+    val motionProfile: SkillMotionProfile? = null,
     val createdAtMillis: Long = System.currentTimeMillis()
 ) : MotionThemeColors
 
@@ -80,6 +119,7 @@ data class CustomMusicRecipe(
     val bassPresence: Float = 0.28f,
     val arpDecaySpeed: Double = 7.0,
     val wavFilePath: String = "",
+    val isCopiedFromVideo: Boolean = false,
     val createdAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -107,6 +147,7 @@ data class SkillTemplateBlueprint(
     val preferredMood: VoiceMood = VoiceMood.EXCITED,
     val preferredBgmStyle: MotionBgmStyle = MotionBgmStyle.UPBEAT_REELS,
     val avgShotDurationSec: Float = 5.0f,
+    val motionProfile: SkillMotionProfile? = null,
     val slots: List<SkillTemplateSlot> = emptyList()
 )
 

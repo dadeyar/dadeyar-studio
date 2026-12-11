@@ -44,10 +44,12 @@ class CreativeLibraryStorage(private val context: Context) {
 
     @Synchronized
     fun upsertSkill(skill: LearnedVideoSkill): List<LearnedVideoSkill> {
-        val next = listOf(skill) + loadSkills().filterNot { it.id == skill.id }
-        saveSkills(next)
-        upsertCustomTheme(skill.themeSpec)
-        skill.musicRecipe?.let { upsertCustomMusic(it, autoRenderWav = true) }
+        val syncedMusic = skill.musicRecipe?.let { upsertCustomMusic(it, autoRenderWav = true) }
+        val normalizedSkill = skill.copy(musicRecipe = syncedMusic)
+        upsertCustomTheme(normalizedSkill.themeSpec)
+        val next = listOf(normalizedSkill) + loadSkills().filterNot { it.id == normalizedSkill.id }
+        baseDir.mkdirs()
+        skillsFile.writeText(json.encodeToString(next), Charsets.UTF_8)
         return next
     }
 
@@ -57,9 +59,29 @@ class CreativeLibraryStorage(private val context: Context) {
     fun createSkillVideoFile(ext: String = "mp4"): File =
         File(skillVideosDir(), "skill_src_${System.currentTimeMillis()}.${ext.ifBlank { "mp4" }}")
 
+    @Synchronized
+    fun skillVisualsDir(): File = File(baseDir, "skill_visuals").apply { mkdirs() }
+
+    fun createSkillVisualFile(ext: String = "png"): File =
+        File(skillVisualsDir(), "skill_emblem_${System.currentTimeMillis()}.${ext.ifBlank { "png" }}")
+
+    fun createCustomMusicWavFile(recipeId: String = UUID.randomUUID().toString()): File {
+        musicDir.mkdirs()
+        return File(musicDir, "${recipeId}.wav")
+    }
+
+    fun loadSkillSampleVideos(): List<LearnedVideoSkill> =
+        loadSkills().filter { sk ->
+            val p = sk.sourceVideoLocalPath
+            p.isNotBlank() && File(p).exists() && File(p).length() > 1024L
+        }
+
     fun deleteSkill(id: String): List<LearnedVideoSkill> {
         val target = loadSkills().firstOrNull { it.id == id }
         target?.sourceVideoLocalPath?.takeIf { it.isNotBlank() }?.let { path ->
+            runCatching { File(path).delete() }
+        }
+        target?.themeSpec?.motionProfile?.extractedEmblemPath?.takeIf { it.isNotBlank() }?.let { path ->
             runCatching { File(path).delete() }
         }
         val next = loadSkills().filterNot { it.id == id }
@@ -145,7 +167,14 @@ class CreativeLibraryStorage(private val context: Context) {
     fun upsertCustomMusic(recipe: CustomMusicRecipe, autoRenderWav: Boolean = true): CustomMusicRecipe {
         musicDir.mkdirs()
         val wavFile = File(musicDir, "${recipe.id}.wav")
-        if (autoRenderWav && (!wavFile.exists() || wavFile.length() < 44)) {
+        val existingSource = recipe.wavFilePath.takeIf { it.isNotBlank() }
+            ?.let(::File)
+            ?.takeIf { it.exists() && it.length() > 44L }
+        if (existingSource != null) {
+            if (runCatching { existingSource.canonicalPath != wavFile.canonicalPath }.getOrDefault(true)) {
+                runCatching { existingSource.copyTo(wavFile, overwrite = true) }
+            }
+        } else if (autoRenderWav && (!wavFile.exists() || wavFile.length() < 44)) {
             ParametricMusicEngine.renderRecipeToWavFile(recipe, wavFile, durationSec = 24f, stereo = true)
         }
         val finalized = recipe.copy(wavFilePath = wavFile.absolutePath)

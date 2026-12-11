@@ -22,12 +22,14 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
     suspend fun generateMotionScript(
         settings: AppSettings,
         currentProject: MotionProject,
-        topic: String
+        topic: String,
+        requestedSceneCount: Int = currentProject.requestedSceneCount
     ): Result<MotionProject> {
         val cleanTopic = topic.trim()
         if (cleanTopic.isBlank()) {
             return Result.failure(IllegalArgumentException("موضوع ویدئو را بنویسید."))
         }
+        val targetScenes = requestedSceneCount.coerceIn(2, 15)
 
         val allTemplateNames = SceneTemplate.entries.joinToString(", ") { it.name }
         val allThemeNames = ColorTheme.entries.joinToString(", ") { "${it.name} (${it.styleBadgeFa})" }
@@ -59,7 +61,7 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
               ]
             }
             Design rules:
-            - Pick 4 to 6 diverse templates fitting the topic from: [$allTemplateNames]
+            - Pick EXACTLY $targetScenes diverse templates matching $targetScenes distinct scenes in the "scenes" array from: [$allTemplateNames]
             - Pick matching visual theme from: [$allThemeNames] (consider light editorial/pastel/minimal themes for lifestyle, beauty, education, cafe; dark neon/brutalist/crimson for tech, cinema, bold hooks!)
             - Pick transition from: [$allTransitions]
             - Write narration strictly in fluent contemporary Iranian Tehrani Persian (NEVER Afghan Dari/Tajik vocabulary), with light clarifying diacritics only (کسره اضافه و رفع ابهام، بدون سکون/تنوین غیرطبیعی) and natural punctuation so edge-tts pronounces every sentence smoothly.
@@ -68,7 +70,7 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
         val res = aiService.generateText(
             settings = settings,
             systemPrompt = systemPrompt,
-            userPrompt = "موضوع ریلز / موشن‌گرافیک: $cleanTopic\nفرمت خروجی: ${currentProject.aspectRatio.labelFa}"
+            userPrompt = "موضوع ریلز / موشن‌گرافیک: $cleanTopic\nفرمت خروجی: ${currentProject.aspectRatio.labelFa}\nتعداد سکانس دقیق مورد نیاز: $targetScenes شات"
         )
 
         return res.mapCatching { raw ->
@@ -116,6 +118,7 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
             }
 
             require(parsedScenes.isNotEmpty()) { "سکانسی در خروجی هوش مصنوعی یافت نشد." }
+            val normalizedScenes = normalizeSceneCount(parsedScenes, targetScenes, cleanTopic)
 
             currentProject.copy(
                 title = title,
@@ -124,11 +127,45 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
                 theme = theme,
                 transitionStyle = transition,
                 bgmStyle = bgm,
+                requestedSceneCount = targetScenes,
                 instagramCaption = igCap.ifBlank { currentProject.instagramCaption },
                 commentCta = currentProject.commentCta.copy(keyword = ctaKw),
-                scenes = parsedScenes
+                scenes = normalizedScenes
             )
         }
+    }
+
+    private fun normalizeSceneCount(
+        scenes: List<MotionSceneItem>,
+        targetCount: Int,
+        topic: String
+    ): List<MotionSceneItem> {
+        if (scenes.size == targetCount) return scenes.mapIndexed { idx, s -> s.copy(orderIndex = idx) }
+        if (scenes.size > targetCount) return scenes.take(targetCount).mapIndexed { idx, s -> s.copy(orderIndex = idx) }
+        val extras = mutableListOf<MotionSceneItem>()
+        extras.addAll(scenes)
+        val templates = SceneTemplate.entries
+        val startOffset = scenes.size
+        while (extras.size < targetCount) {
+            val idx = extras.size
+            val tpl = templates[(startOffset + idx * 3) % templates.size]
+            extras.add(
+                MotionSceneItem(
+                    orderIndex = idx,
+                    template = tpl,
+                    headline = if (idx == targetCount - 1) "جمع‌بندی و اقدام نهایی" else "نکته کلیدی ${idx + 1}",
+                    subheadline = topic.take(40),
+                    narrationText = if (idx == targetCount - 1) {
+                        "برای دریافت اطلاعات بیشتر و استفاده از «${topic.take(36)}»، همین حالا اقدام کنید."
+                    } else {
+                        "در بخش ${idx + 1} به جزئیات کاربردی «${topic.take(36)}» می‌پردازیم."
+                    },
+                    captions = listOf("نکته ${idx + 1}", topic.take(28)),
+                    durationSec = 5.5f
+                )
+            )
+        }
+        return extras
     }
 
     private val codeFenceRegex = Regex("""```(?:json)?\s*([\s\S]*?)```""", RegexOption.IGNORE_CASE)

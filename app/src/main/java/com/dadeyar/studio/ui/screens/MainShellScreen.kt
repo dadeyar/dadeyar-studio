@@ -105,7 +105,7 @@ fun MainShellScreen(
         val loaded = agentStorage.loadSessions()
         mutableStateOf(
             loaded.ifEmpty {
-                val init = AgentSession(title = "ایده جدید")
+                val init = AgentSession(title = "پرامپت جدید")
                 agentStorage.upsertSession(init)
             }
         )
@@ -369,7 +369,7 @@ fun MainShellScreen(
                         onAgentSessionsChanged = { agentSessions = it },
                         onCreateBlankAgentSession = {
                             val fresh = AgentSession(
-                                title = "ایده ${agentSessions.size + 1}",
+                                title = "پروژه ${agentSessions.size + 1}",
                                 aspectRatio = settings.defaultAspectRatio,
                                 transitionStyle = settings.defaultTransitionStyle,
                                 ttsEngine = settings.aiTtsMode,
@@ -382,7 +382,7 @@ fun MainShellScreen(
                         },
                         onDeleteAgentSession = { id ->
                             val next = agentStorage.deleteSession(id)
-                            val ensured = next.ifEmpty { agentStorage.upsertSession(AgentSession(title = "ایده جدید")) }
+                            val ensured = next.ifEmpty { agentStorage.upsertSession(AgentSession(title = "پرامپت جدید")) }
                             agentSessions = ensured
                             if (activeAgentSessionId == id) activeAgentSessionId = ensured.first().id
                         },
@@ -480,7 +480,7 @@ fun MainShellScreen(
                         onAgentSessionsChanged = { agentSessions = it },
                         onCreateBlankAgentSession = {
                             val fresh = AgentSession(
-                                title = "ایده ${agentSessions.size + 1}",
+                                title = "پروژه ${agentSessions.size + 1}",
                                 aspectRatio = settings.defaultAspectRatio,
                                 transitionStyle = settings.defaultTransitionStyle,
                                 ttsEngine = settings.aiTtsMode,
@@ -493,7 +493,7 @@ fun MainShellScreen(
                         },
                         onDeleteAgentSession = { id ->
                             val next = agentStorage.deleteSession(id)
-                            val ensured = next.ifEmpty { agentStorage.upsertSession(AgentSession(title = "ایده جدید")) }
+                            val ensured = next.ifEmpty { agentStorage.upsertSession(AgentSession(title = "پرامپت جدید")) }
                             agentSessions = ensured
                             if (activeAgentSessionId == id) activeAgentSessionId = ensured.first().id
                         },

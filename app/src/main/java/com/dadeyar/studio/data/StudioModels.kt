@@ -368,6 +368,7 @@ data class StudioProject(
     val projectType: ProjectType = ProjectType.COMMERCIAL_AD,
     val aspectRatio: AspectRatio = AspectRatio.PORTRAIT_9_16,
     val targetDurationSec: Int = 48,
+    val targetShotCount: Int = 0,
     val stage: ProjectStage = ProjectStage.BRIEF,
     val subtitlesEnabled: Boolean = true,
     val bgmStyle: BgmStyle = BgmStyle.NONE,
@@ -400,6 +401,9 @@ data class StudioProject(
 
     fun resolveOutroEnabled(): Boolean =
         outroEnabled ?: (outroBrandName.isNotBlank() || outroBrandHandle.isNotBlank())
+
+    fun resolvedShotCount(): Int =
+        if (targetShotCount in 2..12) targetShotCount else (targetDurationSec / 8).coerceIn(2, 12)
 }
 
 @Serializable

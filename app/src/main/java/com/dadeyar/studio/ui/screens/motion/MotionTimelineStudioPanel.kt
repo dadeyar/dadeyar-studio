@@ -164,11 +164,11 @@ fun MotionTimelineStudioPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            StudioTooltip("باز کردن سناریوساز هوشمند AI و تنظیمات کل پروژه موشن") {
+            StudioTooltip("باز کردن سناریوساز هوشمند AI و تنظیم تعداد شات و کل پروژه موشن") {
                 OutlinedButton(onClick = { onOpenClassicTab(0) }) {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("سناریوساز هوشمند AI / پروژه‌ها")
+                    Text("سناریوساز AI (${project.scenes.size}/${project.requestedSceneCount} شات)")
                 }
             }
             StudioTooltip("انتخاب از ۲۸ تم رنگی متنوع و تم‌های سفارشی کارگاه مهارت/ایجنت") {
@@ -594,7 +594,8 @@ fun MotionTimelineStudioPanel(
                                                 settings = settings,
                                                 voiceProfiles = voiceProfiles,
                                                 geminiTtsService = geminiTtsService,
-                                                elevenLabsService = elevenLabsService
+                                                elevenLabsService = elevenLabsService,
+                                                skipIfCached = true
                                             )
                                             if (r.isSuccess) {
                                                 val vr = r.getOrThrow()
@@ -603,6 +604,9 @@ fun MotionTimelineStudioPanel(
                                                     durationSec = (vr.durationSec + settings.scenePostAudioPadSec.coerceIn(0.05f, 1.0f)).coerceIn(2.5f, 180f)
                                                 )
                                                 successCount++
+                                                if (!vr.usedCache && project.voiceSource == MotionVoiceSource.GEMINI_AUDIO_TTS && i < updatedList.lastIndex) {
+                                                    kotlinx.coroutines.delay(750L)
+                                                }
                                             } else {
                                                 val err = r.exceptionOrNull()
                                                 if (OfflineAndroidTtsEngine.isMissingPersianPackError(err)) {

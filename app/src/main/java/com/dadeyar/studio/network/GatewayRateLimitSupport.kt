@@ -80,16 +80,44 @@ object GatewayRateLimitSupport {
 
     fun isRetryableStatus(code: Int): Boolean = code == 429 || code in TRANSIENT_GATEWAY_CODES
 
+    fun parseGoogleRetryDelaySec(bodyStr: String): Long? {
+        val mJson = Regex(""""retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"""", RegexOption.IGNORE_CASE).find(bodyStr)
+        mJson?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { return ceil(it).toLong().coerceAtLeast(1L) }
+
+        val mMinSec = Regex("""retry\s+in\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*(\d+(?:\.\d+)?)s""", RegexOption.IGNORE_CASE).find(bodyStr)
+        if (mMinSec != null) {
+            val h = mMinSec.groupValues[1].toLongOrNull() ?: 0L
+            val m = mMinSec.groupValues[2].toLongOrNull() ?: 0L
+            val s = ceil(mMinSec.groupValues[3].toDoubleOrNull() ?: 0.0).toLong()
+            val tot = h * 3600L + m * 60L + s
+            if (tot > 0L) return tot
+        }
+        return null
+    }
+
+    fun isZeroLimitQuota(bodyStr: String): Boolean {
+        val lower = bodyStr.lowercase()
+        return lower.contains("limit: 0") ||
+            Regex(""""quotavalue"\s*:\s*"0"""").containsMatchIn(lower)
+    }
+
     /**
-     * Detects multi-hour upstream quota lockouts (like HuggingFace ZeroGPU daily quota
-     * or exhausted RPD) where short 5-20s retries cannot help and immediate fallback is better.
+     * Detects multi-hour / daily upstream quota lockouts (ZeroGPU, Free-Tier PerDay, or limit: 0)
+     * where short 5-20s retries cannot help and immediate switch/failover is better.
+     * Short RPM rate-limits (even if Google sets status RESOURCE_EXHAUSTED) remain retryable!
      */
     fun isLongQuotaLockout(bodyStr: String): Boolean {
         val lower = bodyStr.lowercase()
-        return lower.contains("zerogpu") ||
-            lower.contains("resource_exhausted") ||
-            lower.contains("requests per day") ||
-            (lower.contains("huggingface") && lower.contains("quota"))
+        if (lower.contains("zerogpu") || (lower.contains("huggingface") && lower.contains("quota"))) return true
+        if (isZeroLimitQuota(bodyStr)) return true
+        if (lower.contains("requests per day") ||
+            lower.contains("perday") ||
+            lower.contains("per_day") ||
+            lower.contains("generaterequestsperday")
+        ) return true
+        val googleDelaySec = parseGoogleRetryDelaySec(bodyStr)
+        if (googleDelaySec != null && googleDelaySec > 90L) return true
+        return false
     }
 
     /**
@@ -108,8 +136,9 @@ object GatewayRateLimitSupport {
         val advice = parseRateLimitAdvice(retryAfterHeader, rateLimitReasonHeader, bodyStr)
         val idx = attemptIndex.coerceAtLeast(0)
         if (code == 429) {
-            return if (advice.reason.equals("rpm_limit", ignoreCase = true)) {
-                val baseSec = advice.retryAfterSeconds ?: (10L * (idx + 1))
+            val googleRetry = parseGoogleRetryDelaySec(bodyStr)
+            return if (advice.reason.equals("rpm_limit", ignoreCase = true) || googleRetry != null) {
+                val baseSec = advice.retryAfterSeconds ?: googleRetry ?: (10L * (idx + 1))
                 ((baseSec * 1000L) + 600L).coerceIn(1_500L, 65_000L)
             } else {
                 val baseSec = advice.retryAfterSeconds ?: (5L + idx * 3L)

@@ -27,9 +27,13 @@ import com.dadeyar.studio.motion.engine.templates.TypoCompareTemplates
 import com.dadeyar.studio.motion.model.MotionThemeColors
 import com.dadeyar.studio.motion.model.MediaPlacement
 import com.dadeyar.studio.motion.model.MotionBackgroundPattern
+import com.dadeyar.studio.motion.model.MotionEasingStyle
+import com.dadeyar.studio.motion.model.MotionEntranceDirection
 import com.dadeyar.studio.motion.model.MotionProject
+import com.dadeyar.studio.motion.model.MotionShapeMotif
 import com.dadeyar.studio.motion.model.MotionTimeline
 import com.dadeyar.studio.motion.model.MotionTimelineEntry
+import com.dadeyar.studio.motion.model.SkillMotionProfile
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -60,6 +64,17 @@ class MotionCanvasRenderer(context: Context) {
     private val decorPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val emblemBitmapCache = mutableMapOf<String, Bitmap?>()
+
+    private fun resolveEmblemBitmap(path: String): Bitmap? {
+        if (path.isBlank()) return null
+        emblemBitmapCache[path]?.takeIf { !it.isRecycled }?.let { return it }
+        val f = java.io.File(path)
+        if (!f.exists() || f.length() <= 64L) return null
+        val decoded = runCatching { android.graphics.BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
+        emblemBitmapCache[path] = decoded
+        return decoded
+    }
     private var cachedCaptionKey: String = ""
     private var cachedCaptionLayout: StaticLayout? = null
 
@@ -102,6 +117,8 @@ class MotionCanvasRenderer(context: Context) {
         val w = width.toFloat().coerceAtLeast(1f)
         val h = height.toFloat().coerceAtLeast(1f)
         val theme = project.resolvedTheme()
+        val motionProfile = project.resolvedMotionProfile()
+        p.configureMotionProfile(motionProfile)
 
         // 1. Draw edge-to-edge full canvas background (fits both 9:16 and 16:9 cleanly without black bars)
         if (backgroundFrame != null && !backgroundFrame.isRecycled) {
@@ -161,6 +178,19 @@ class MotionCanvasRenderer(context: Context) {
             }
 
             canvas.save()
+            if (motionProfile != null) {
+                drawSkillMotifAtmosphere(canvas, motionProfile, theme, lt)
+                val enterP = p.animSpring(lt, 0.0f, 0.50f).coerceIn(0f, 1.12f)
+                when (motionProfile.entranceDirection) {
+                    MotionEntranceDirection.RIGHT_SLIDE -> canvas.translate((1f - enterP) * 240f, 0f)
+                    MotionEntranceDirection.LEFT_SLIDE -> canvas.translate(-(1f - enterP) * 240f, 0f)
+                    MotionEntranceDirection.BOTTOM_RISE -> canvas.translate(0f, (1f - enterP) * 160f)
+                    MotionEntranceDirection.CENTER_ZOOM -> {
+                        val s = 0.88f + 0.12f * enterP
+                        canvas.scale(s, s, LOGICAL_W / 2f, 860f)
+                    }
+                }
+            }
             // Apply scene transition transform
             when (project.transitionStyle) {
                 SceneTransitionStyle.WHIP_PAN_LEFT -> {
@@ -193,6 +223,19 @@ class MotionCanvasRenderer(context: Context) {
             }
             if (overlay != null && sceneOverlayBitmap != null && !overlayIsFullBg) {
                 MediaOverlayRenderer.drawOverlay(canvas, sceneOverlayBitmap, overlay, theme, lt, sc.durationSec)
+            }
+            motionProfile?.extractedEmblemPath?.let { emp ->
+                resolveEmblemBitmap(emp)?.let { embBmp ->
+                    val badgeRect = RectF(66f, 206f, 168f, 308f)
+                    val path = Path().apply { addRoundRect(badgeRect, 22f, 22f, Path.Direction.CW) }
+                    canvas.save()
+                    canvas.clipPath(path)
+                    canvas.drawBitmap(embBmp, null, badgeRect, bitmapPaint)
+                    canvas.restore()
+                    p.strokePaint.color = p.withAlpha(theme.accentPrimary.toInt(), 180)
+                    p.strokePaint.strokeWidth = 3f
+                    canvas.drawRoundRect(badgeRect, 22f, 22f, p.strokePaint)
+                }
             }
             canvas.restore()
             canvas.restore()
@@ -633,5 +676,50 @@ class MotionCanvasRenderer(context: Context) {
     companion object {
         const val LOGICAL_W = 1080f
         const val LOGICAL_H = 1920f
+    }
+
+    private fun drawSkillMotifAtmosphere(
+        canvas: Canvas,
+        profile: SkillMotionProfile,
+        theme: MotionThemeColors,
+        lt: Float
+    ) {
+        val col1 = p.withAlpha(theme.accentPrimary.toInt(), 58)
+        val col2 = p.withAlpha(theme.accentSecondary.toInt(), 46)
+        when (profile.shapeMotif) {
+            MotionShapeMotif.HEXAGON_TECH -> {
+                gridPaint.color = col1
+                gridPaint.strokeWidth = 2.5f
+                val drift = sin(lt * 1.4f * profile.kineticTempo) * 18f
+                val cx = 920f
+                val cy = 360f + drift
+                val r = 74f
+                val hex = Path()
+                for (i in 0..5) {
+                    val ang = Math.toRadians((i * 60).toDouble() + lt * 12f)
+                    val px = cx + (r * cos(ang)).toFloat()
+                    val py = cy + (r * sin(ang)).toFloat()
+                    if (i == 0) hex.moveTo(px, py) else hex.lineTo(px, py)
+                }
+                hex.close()
+                canvas.drawPath(hex, gridPaint)
+            }
+            MotionShapeMotif.NEON_RINGS -> {
+                gridPaint.color = col2
+                gridPaint.strokeWidth = 3f
+                val pulse = 1f + 0.10f * sin(lt * 2.2f * profile.kineticTempo)
+                canvas.drawCircle(930f, 350f, 68f * pulse, gridPaint)
+                gridPaint.color = col1
+                canvas.drawCircle(150f, 1420f, 92f * pulse, gridPaint)
+            }
+            MotionShapeMotif.EDITORIAL_LINES -> {
+                gridPaint.color = col1
+                gridPaint.strokeWidth = 2f
+                val lineW = 240f + 60f * p.easeOutCubic((lt / 0.5f).coerceIn(0f, 1f))
+                canvas.drawLine(64f, 198f, 64f + lineW, 198f, gridPaint)
+                canvas.drawLine(LOGICAL_W - 64f - lineW, 1525f, LOGICAL_W - 64f, 1525f, gridPaint)
+            }
+            MotionShapeMotif.ROUNDED_GLASS -> Unit
+        }
     }
 }

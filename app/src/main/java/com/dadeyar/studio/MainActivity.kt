@@ -38,6 +38,9 @@ class MainActivity : ComponentActivity() {
         val geminiTtsService = GeminiTtsService()
         val deviceId = licenseManager.getDeviceId()
         com.dadeyar.studio.quality.StudioQualityMonitor.init(applicationContext, deviceId)
+        com.dadeyar.studio.network.GeminiKeyPoolTracker.attachQuotaCacheFile(
+            java.io.File(applicationContext.filesDir, "gemini_tts_quota_cache.txt")
+        )
 
         setContent {
             DadeyarStudioTheme {

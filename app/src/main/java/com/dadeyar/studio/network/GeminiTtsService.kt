@@ -76,6 +76,9 @@ class GeminiTtsService(
     suspend fun testGeminiAudio(settings: AppSettings): Result<String> =
         geminiAudioService.testConnection(settings)
 
+    suspend fun discoverGeminiAudioModels(settings: AppSettings): Result<List<String>> =
+        geminiAudioService.discoverAvailableTtsModels(settings)
+
     companion object {
         fun canUseOnlineTts(settings: AppSettings): Boolean =
             EdgeTtsService.canUse(settings) || GeminiAudioTtsService.canUse(settings)

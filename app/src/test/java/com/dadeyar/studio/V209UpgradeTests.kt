@@ -49,9 +49,22 @@ class V209UpgradeTests {
             responseBody = "Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, generate_requests_per_model_per_day",
             nowMs = 1_000_000L
         )
-        val ordered = GeminiKeyPoolTracker.orderModelsForKey(key, models, nowMs = 1_005_000L)
-        assertEquals("gemini-3.8-flash-tts", ordered.first())
-        assertEquals("gemini-2.5-flash-preview-tts", ordered.last())
+        // Daily-exhausted model is quarantined out of candidate order until reset/cooldown expiry
+        val orderedAfterDaily = GeminiKeyPoolTracker.orderModelsForKey(key, models, nowMs = 1_005_000L)
+        assertEquals("gemini-3.8-flash-tts", orderedAfterDaily.first())
+        assertFalse(orderedAfterDaily.contains("gemini-2.5-flash-preview-tts"))
+
+        // Short RPM limit keeps the model in list, moved to the end behind ready models
+        GeminiKeyPoolTracker.markModelKeyFailure(
+            key = key,
+            model = "gemini-3.8-flash-tts",
+            httpCode = 429,
+            responseBody = """{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"retryDelay":"12s"}]}}""",
+            nowMs = 1_006_000L
+        )
+        val orderedAfterRpm = GeminiKeyPoolTracker.orderModelsForKey(key, models, nowMs = 1_007_000L)
+        assertEquals("gemini-3.8-flash-lite-tts", orderedAfterRpm.first())
+        assertEquals("gemini-3.8-flash-tts", orderedAfterRpm.last())
         GeminiKeyPoolTracker.reset()
     }
 

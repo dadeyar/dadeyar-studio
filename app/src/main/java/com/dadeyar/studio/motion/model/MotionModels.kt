@@ -836,6 +836,7 @@ data class MotionProject(
     val theme: ColorTheme = ColorTheme.CYBER_NEON,
     val customTheme: CustomThemeSpec? = null,
     val appliedSkillId: String? = null,
+    val appliedMotionProfile: SkillMotionProfile? = null,
     val customMusicRecipe: CustomMusicRecipe? = null,
     val transitionStyle: SceneTransitionStyle = SceneTransitionStyle.CROSS_FADE,
     val bgmStyle: MotionBgmStyle = MotionBgmStyle.UPBEAT_REELS,
@@ -848,6 +849,7 @@ data class MotionProject(
     val edgeVoice: EdgePersianVoice = EdgePersianVoice.DILARA,
     val narratorVoice: GeminiVoice = GeminiVoice.DESPINA,
     val narratorMood: VoiceMood = VoiceMood.LUXURY,
+    val requestedSceneCount: Int = 5,
     val scenes: List<MotionSceneItem> = emptyList(),
     val commentCta: CommentCtaConfig = CommentCtaConfig(),
     val brandOutro: BrandOutroConfig? = null,
@@ -862,6 +864,8 @@ data class MotionProject(
     fun resolveBrandOutro(fallback: BrandOutroConfig): BrandOutroConfig = brandOutro ?: fallback
 
     fun resolvedTheme(): MotionThemeColors = customTheme ?: theme
+
+    fun resolvedMotionProfile(): SkillMotionProfile? = appliedMotionProfile ?: customTheme?.motionProfile
 }
 
 @Serializable

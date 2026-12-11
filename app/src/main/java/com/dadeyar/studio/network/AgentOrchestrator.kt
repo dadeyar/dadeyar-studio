@@ -69,6 +69,125 @@ class AgentOrchestrator(
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    /**
+     * Rewrites and structures a raw user prompt into a comprehensive, editable
+     * Standard Video Production Prompt covering Subject, Music, Subtitles, Narrator
+     * Persona & Mood, Video Atmosphere, Template, Theme, CTA, and exact Scene Breakdown.
+     */
+    suspend fun enhanceToStandardVideoPrompt(
+        rawPrompt: String,
+        outputKind: AgentOutputKind,
+        aspectRatio: AspectRatio,
+        requestedShotCount: Int = 5,
+        settings: AppSettings,
+        appliedSkill: LearnedVideoSkill? = null
+    ): Result<String> {
+        val clean = rawPrompt.trim()
+        if (clean.isBlank()) {
+            return Result.failure(IllegalArgumentException("ابتدا پرامپت کامل خود را وارد کنید."))
+        }
+        val targetShots = requestedShotCount.coerceIn(2, 12)
+        val deterministicFallback = buildDeterministicStandardVideoPrompt(
+            cleanPrompt = clean,
+            outputKind = outputKind,
+            aspectRatio = aspectRatio,
+            requestedShotCount = targetShots,
+            appliedSkill = appliedSkill
+        )
+        if (settings.aiApiKey.isBlank()) {
+            return Result.success(deterministicFallback)
+        }
+
+        val skillInfo = appliedSkill?.let {
+            "الگوی مهارت انتخابی: «${it.nameFa}» • تم: ${it.themeSpec.titleFa} • قالب: ${it.templateBlueprint.nameFa}"
+        }.orEmpty()
+
+        val sysPrompt = """
+            You are an expert Iranian Persian Creative Director and Prompt Engineer for video & motion graphics production.
+            Your task: Take the user's raw prompt and REWRITE + UPGRADE it into a crystal-clear, structured, production-ready **Standard Persian Video Prompt** that the user can review and edit directly before generating the video.
+            Include ALL of these clearly labeled sections in fluent contemporary Iranian Tehrani Persian (NO arbitrary Arabic harakat/diacritics like کُردُن; plain clean Persian script only, no JSON or markdown code blocks):
+            موضوع و هدف ویدئو: (مشخصات دقیق سوژه، پیام اصلی و هدف)
+            جو، فضا و لحن کلی ویدئو: (انرژی، اتمسفر بصری و احساس حاکم بر ویدئو)
+            تم ویدئو (پالت رنگی، نور و پس‌زمینه): (توصیف دقیق تم روشن یا تیره، رنگ‌های اصلی و مکمل)
+            قالب ویدئو و ترنزیشن‌ها: (ساختار ارائه، نوع چینش سکانس‌ها، انیمیشن و افکت تغییر صحنه)
+            موسیقی پس‌زمینه: (سبک موسیقی، سرعت/ریتم، سازبندی و حجم نسبت به صدا)
+            شخصیت و لحن صحبت راوی: (جنسیت گوینده، شخصیت و لحن دقیق گویش فارسی معیار تهرانی)
+            وضعیت و سبک زیرنویس: (نمایش فعال/غیرفعال، نوع نمایش دوخطی ریتمیک و کادر زیرنویس)
+            فراخوان پایانی (CTA) و برند: (نیاز یا عدم نیاز به فراخوان کامنت/خرید در انتها)
+            سکانس‌ها ($targetShots سکانس دقیق):
+            سکانس ۱ (مدت پیشنهادی): [نقش سکانس] — [توصیف صحنه، تیتر نمایشی و خلاصه گفتار راوی]
+            ... دقیقاً به تعداد $targetShots سکانس بنویس.
+        """.trimIndent()
+
+        val userMsg = """
+            پرامپت خام کاربر:
+            $clean
+
+            مشخصات فنی فعلی:
+            نوع خروجی: ${outputKind.titleFa}
+            ابعاد تصویر: ${aspectRatio.labelFa}
+            تعداد سکانس درخواستی: $targetShots شات
+            $skillInfo
+        """.trimIndent()
+
+        val aiRes = aiService.generateText(
+            settings = settings,
+            systemPrompt = sysPrompt,
+            userPrompt = userMsg,
+            temperature = 0.4f
+        )
+        val formatted = aiRes.fold(
+            onSuccess = { raw ->
+                val stripped = raw.trim()
+                    .removePrefix("```")
+                    .removeSuffix("```")
+                    .trim()
+                if (stripped.length >= 60) PersianSpeechNormalizer.sanitizeBrokenHarakat(stripped) else deterministicFallback
+            },
+            onFailure = { deterministicFallback }
+        )
+        return Result.success(formatted)
+    }
+
+    fun buildDeterministicStandardVideoPrompt(
+        cleanPrompt: String,
+        outputKind: AgentOutputKind,
+        aspectRatio: AspectRatio,
+        requestedShotCount: Int = 5,
+        appliedSkill: LearnedVideoSkill? = null
+    ): String {
+        val shots = requestedShotCount.coerceIn(2, 12)
+        val topicLine = cleanPrompt.trim().lineSequence().firstOrNull()?.take(110).orEmpty()
+        val themeHint = appliedSkill?.themeSpec?.let { "${it.titleFa} (${it.styleBadgeFa})" }
+            ?: "تم مدرن و پرکنتراست متناسب با موضوع"
+        val templateHint = appliedSkill?.templateBlueprint?.let { "${it.nameFa} با ترنزیشن ${it.transitionStyle.titleFa}" }
+            ?: "ساختار قلاب ۳ ثانیه‌ای، معرفی مسئله، ارائه راه‌حل/مزایا و جمع‌بندی"
+        val musicHint = appliedSkill?.musicRecipe?.let { "${it.titleFa} (${it.bpm.toInt()} BPM)" }
+            ?: "موسیقی اختصاصی پرانرژی و هماهنگ با ریتم (${if (outputKind == AgentOutputKind.COMMERCIAL_VIDEO) "تبلیغاتی مدرن" else "موشن ریتمیک"})"
+
+        return buildString {
+            appendLine("موضوع و هدف ویدئو: $topicLine — معرفی حرفه‌ای و اثرگذار بر اساس پرامپت کاربر ($cleanPrompt)")
+            appendLine("نوع خروجی و ابعاد: ${outputKind.titleFa} • ${aspectRatio.labelFa}")
+            appendLine("جو، فضا و لحن کلی ویدئو: پرانرژی، مدرن، شفاف و متمرکز بر جذب سریع مخاطب در ۳ ثانیه اول")
+            appendLine("تم ویدئو (رنگ، نور و پس‌زمینه): $themeHint")
+            appendLine("قالب ویدئو و ترنزیشن‌ها: $templateHint")
+            appendLine("موسیقی پس‌زمینه: $musicHint با کاهش خودکار صدا هنگام صحبت راوی")
+            appendLine("شخصیت و لحن صحبت راوی: راوی حرفه‌ای فارسی‌زبان معیار تهرانی با لحن صمیمی، مطمئن و پرانرژی")
+            appendLine("وضعیت و سبک زیرنویس: زیرنویس فارسی دقیق و هماهنگ با زمان گفتار، بدون غلط املایی و با کادر خوانا")
+            appendLine("فراخوان پایانی (CTA): بر اساس نیاز پرامپت، دعوت واضح و محترمانه در سکانس پایانی")
+            appendLine("سکانس‌ها ($shots سکانس):")
+            for (i in 0 until shots) {
+                val role = when (i) {
+                    0 -> "قلاب آغازین (جذب توجه)"
+                    shots - 1 -> "جمع‌بندی و نتیجه‌گیری"
+                    1 -> "معرفی موضوع و چالش"
+                    else -> "نکته کلیدی و مزیت ${i}"
+                }
+                appendLine("سکانس ${i + 1} (~۵ ثانیه): [$role] — نمایش تیتر متناسب و توضیح کوتاه به زبان روان تهرانی")
+            }
+        }.trim()
+    }
+
     suspend fun designSessionFromPrompt(
         userPrompt: String,
         outputKind: AgentOutputKind,
@@ -77,12 +196,17 @@ class AgentOrchestrator(
         library: CreativeLibraryStorage,
         appliedSkill: LearnedVideoSkill? = null,
         existingSession: AgentSession? = null,
-        refinementFeedback: String = ""
+        refinementFeedback: String = "",
+        standardizedPrompt: String = existingSession?.standardizedPrompt.orEmpty(),
+        requestedShotCount: Int = existingSession?.requestedShotCount ?: 5
     ): Result<AgentSession> {
         val cleanPrompt = userPrompt.trim()
-        if (cleanPrompt.isBlank()) {
-            return Result.failure(IllegalArgumentException("ابتدا ایده یا پرامپت خود را برای ایجنت بنویسید."))
+        val cleanStandard = standardizedPrompt.trim()
+        val effectivePrompt = cleanStandard.ifBlank { cleanPrompt }
+        if (effectivePrompt.isBlank()) {
+            return Result.failure(IllegalArgumentException("ابتدا پرامپت ویدئو را بنویسید یا پرامپت استاندارد را تکمیل کنید."))
         }
+        val targetShots = requestedShotCount.coerceIn(2, 12)
 
         val tplNames = SceneTemplate.entries.joinToString(", ") { it.name }
         val trNames = SceneTransitionStyle.entries.joinToString(", ") { it.name }
@@ -104,7 +228,7 @@ class AgentOrchestrator(
         } else ""
 
         val sysPrompt = """
-            You are Dadeyar Autonomous Video Director AI. Design a complete production package from the user's idea.
+            You are Dadeyar Autonomous Video Director AI. Design a complete production package strictly following the user's confirmed Standard Video Prompt.
             Output ONLY valid JSON:
             {
               "title": "عنوان کوتاه فارسی",
@@ -150,7 +274,7 @@ class AgentOrchestrator(
             }
             Rules:
             - Write ALL Persian text in natural fluent Iranian Tehrani Persian WITHOUT arbitrary Arabic harakat (no کُردُن / شُدُن diacritics).
-            - Produce 4 to 6 cohesive scenes. Each `narrationText` should naturally match its `durationSec` (~2.2 Persian words per second).
+            - Produce EXACTLY $targetShots cohesive scenes matching the sequence and narrator/music/subtitle choices in the confirmed prompt. Each `narrationText` should match its `durationSec` (~2.2 Persian words per second).
             ${skillContext}
             ${refineNote}
         """.trimIndent()
@@ -163,15 +287,33 @@ class AgentOrchestrator(
                 settings = settings,
                 library = library,
                 appliedSkill = appliedSkill,
-                existingSession = existingSession
+                existingSession = existingSession,
+                standardizedPrompt = cleanStandard,
+                requestedShotCount = targetShots
             )
             return Result.success(offline)
         }
 
+        val combinedUserPrompt = buildString {
+            if (cleanStandard.isNotBlank()) {
+                appendLine("=== پرامپت استاندارد و ویرایش‌شده تاییدشده توسط کاربر ===")
+                appendLine(cleanStandard)
+                appendLine()
+            }
+            if (cleanPrompt.isNotBlank()) {
+                appendLine("=== پرامپت اولیه کاربر ===")
+                appendLine(cleanPrompt)
+                appendLine()
+            }
+            appendLine("نوع خروجی: ${outputKind.titleFa}")
+            appendLine("ابعاد: ${aspectRatio.labelFa}")
+            appendLine("تعداد دقیق سکانس‌ها: $targetShots سکانس")
+        }.trim()
+
         val res = aiService.generateText(
             settings = settings,
             systemPrompt = sysPrompt,
-            userPrompt = "ایده کاربر: $cleanPrompt\nنوع خروجی: ${outputKind.titleFa}\nابعاد: ${aspectRatio.labelFa}",
+            userPrompt = combinedUserPrompt,
             temperature = 0.35f
         )
 
@@ -185,7 +327,9 @@ class AgentOrchestrator(
                     settings = settings,
                     library = library,
                     appliedSkill = appliedSkill,
-                    existingSession = existingSession
+                    existingSession = existingSession,
+                    standardizedPrompt = cleanStandard,
+                    requestedShotCount = targetShots
                 )
             },
             onFailure = {
@@ -196,7 +340,9 @@ class AgentOrchestrator(
                     settings = settings,
                     library = library,
                     appliedSkill = appliedSkill,
-                    existingSession = existingSession
+                    existingSession = existingSession,
+                    standardizedPrompt = cleanStandard,
+                    requestedShotCount = targetShots
                 )
             }
         )
@@ -379,6 +525,7 @@ class AgentOrchestrator(
         val updatedScenes = session.scenes.toMutableList()
         var synthesized = 0
         var firstErr: String? = null
+        val engineVoiceId = if (session.ttsEngine == AiTtsMode.GEMINI_AUDIO) session.geminiVoice.apiName else session.edgeVoice.neuralName
 
         for (i in updatedScenes.indices) {
             val sc = updatedScenes[i]
@@ -393,21 +540,44 @@ class AgentOrchestrator(
                 continue
             }
             if (sc.narrationText.isBlank()) continue
+            val cleanNarration = PersianSpeechNormalizer.sanitizeBrokenHarakat(sc.narrationText)
+            val cacheKey = com.dadeyar.studio.engine.WavUtils.computeAudioCacheKey(
+                text = cleanNarration,
+                engineTag = session.ttsEngine.name,
+                voiceTag = engineVoiceId,
+                moodTag = session.voiceMood.name
+            )
+            if (com.dadeyar.studio.engine.WavUtils.isAudioCacheHit(wavFile, cacheKey)) {
+                val stats = com.dadeyar.studio.engine.WavUtils.analyzeWavAudio(wavFile)
+                if (stats != null && stats.isAudible) {
+                    onStatus("استفاده از صدای آماده سکانس ${i + 1} از ${updatedScenes.size} (صرفه‌جویی سهمیه)...")
+                    updatedScenes[i] = sc.copy(
+                        audioFileName = wavFile.name,
+                        durationSec = (stats.durationSec + settings.scenePostAudioPadSec).coerceIn(2.5f, 180f)
+                    )
+                    synthesized++
+                    continue
+                }
+            }
             onStatus("تولید صدای سکانس ${i + 1} از ${updatedScenes.size}...")
             val res = geminiTtsService.synthesizeSpeechDetailed(
                 settings = settings,
-                text = PersianSpeechNormalizer.sanitizeBrokenHarakat(sc.narrationText),
+                text = cleanNarration,
                 voiceConfig = voiceCfg,
                 outWavFile = wavFile,
                 preferredModeOverride = session.ttsEngine
             )
             if (res.isSuccess) {
                 val out = res.getOrThrow()
+                com.dadeyar.studio.engine.WavUtils.writeAudioCacheTag(wavFile, cacheKey)
                 updatedScenes[i] = sc.copy(
                     audioFileName = wavFile.name,
                     durationSec = (out.durationSec + settings.scenePostAudioPadSec).coerceIn(2.5f, 180f)
                 )
                 synthesized++
+                if (session.ttsEngine == AiTtsMode.GEMINI_AUDIO && i < updatedScenes.lastIndex) {
+                    kotlinx.coroutines.delay(750L)
+                }
             } else if (firstErr == null) {
                 firstErr = res.exceptionOrNull()?.localizedMessage
             }
@@ -521,7 +691,9 @@ class AgentOrchestrator(
             theme = session.builtInTheme,
             customTheme = if (session.useCustomTheme) session.customTheme else null,
             appliedSkillId = session.appliedSkillId,
+            appliedMotionProfile = session.customTheme?.motionProfile,
             customMusicRecipe = if (session.musicMode == AgentMusicMode.CUSTOM_COMPOSED) session.customMusicRecipe else null,
+            requestedSceneCount = scenes.size.coerceIn(2, 15),
             transitionStyle = session.transitionStyle,
             bgmStyle = if (session.musicMode == AgentMusicMode.LIBRARY_PRESET) session.builtInBgmStyle else MotionBgmStyle.NONE,
             bgmVolume = session.bgmVolume,
@@ -560,6 +732,9 @@ class AgentOrchestrator(
         }
         return session.copy(
             title = project.title,
+            userPrompt = session.userPrompt,
+            standardizedPrompt = session.standardizedPrompt,
+            requestedShotCount = mappedScenes.size.coerceIn(2, 12),
             aspectRatio = project.aspectRatio,
             transitionStyle = project.transitionStyle,
             useCustomTheme = project.customTheme != null,
@@ -707,6 +882,8 @@ class AgentOrchestrator(
             id = session.id,
             title = project.name,
             userPrompt = session.userPrompt,
+            standardizedPrompt = session.standardizedPrompt,
+            requestedShotCount = mapped.size.coerceIn(2, 12),
             outputKind = session.outputKind,
             aspectRatio = project.aspectRatio,
             transitionStyle = project.transitionStyle,
@@ -823,10 +1000,21 @@ class AgentOrchestrator(
         settings: AppSettings,
         library: CreativeLibraryStorage,
         appliedSkill: LearnedVideoSkill?,
-        existingSession: AgentSession?
+        existingSession: AgentSession?,
+        standardizedPrompt: String = "",
+        requestedShotCount: Int = 5
     ): AgentSession {
+        val targetShots = requestedShotCount.coerceIn(2, 12)
         val fallback = buildDeterministicSession(
-            cleanPrompt, outputKind, aspectRatio, settings, library, appliedSkill, existingSession
+            cleanPrompt = cleanPrompt,
+            outputKind = outputKind,
+            aspectRatio = aspectRatio,
+            settings = settings,
+            library = library,
+            appliedSkill = appliedSkill,
+            existingSession = existingSession,
+            standardizedPrompt = standardizedPrompt,
+            requestedShotCount = targetShots
         )
         return runCatching {
             val root = json.parseToJsonElement(extractJsonObject(rawJson)).jsonObject
@@ -910,11 +1098,14 @@ class AgentOrchestrator(
                     visualPromptEn = o["visualPromptEn"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 )
             }.orEmpty().ifEmpty { fallback.scenes }
+            val normalizedScenes = normalizeAgentSceneCount(parsedScenes, targetShots, title)
 
             AgentSession(
                 id = existingSession?.id ?: UUID.randomUUID().toString(),
                 title = title,
-                userPrompt = cleanPrompt,
+                userPrompt = cleanPrompt.ifBlank { cleanTitleHint(standardizedPrompt) },
+                standardizedPrompt = standardizedPrompt.ifBlank { existingSession?.standardizedPrompt.orEmpty() },
+                requestedShotCount = targetShots,
                 outputKind = outputKind,
                 aspectRatio = aspectRatio,
                 transitionStyle = transition,
@@ -933,12 +1124,47 @@ class AgentOrchestrator(
                 voiceMood = vMood,
                 commentCta = existingSession?.commentCta ?: CommentCtaConfig(enabled = false, keyword = "", headline = ""),
                 brandOutro = existingSession?.brandOutro ?: BrandOutroConfig(enabled = false, brandTitle = "", pageHandle = ""),
-                scenes = parsedScenes,
+                scenes = normalizedScenes,
                 instagramCaption = root["instagramCaption"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 linkedMotionProjectId = existingSession?.linkedMotionProjectId,
                 linkedCommercialProjectId = existingSession?.linkedCommercialProjectId
             )
         }.getOrDefault(fallback)
+    }
+
+    private fun cleanTitleHint(stdPrompt: String): String =
+        stdPrompt.lineSequence().firstOrNull()?.take(80).orEmpty()
+
+    private fun normalizeAgentSceneCount(
+        scenes: List<AgentSceneDraft>,
+        targetCount: Int,
+        topic: String
+    ): List<AgentSceneDraft> {
+        val count = targetCount.coerceIn(2, 12)
+        if (scenes.size == count) return scenes.mapIndexed { idx, s -> s.copy(orderIndex = idx) }
+        if (scenes.size > count) return scenes.take(count).mapIndexed { idx, s -> s.copy(orderIndex = idx) }
+        val list = scenes.toMutableList()
+        val templates = SceneTemplate.entries
+        while (list.size < count) {
+            val idx = list.size
+            val isLast = idx == count - 1
+            list.add(
+                AgentSceneDraft(
+                    orderIndex = idx,
+                    headline = if (isLast) "جمع‌بندی و اقدام نهایی" else "نکته کلیدی ${idx + 1}",
+                    subheadline = topic.take(32),
+                    narrationText = if (isLast) {
+                        "برای تجربه حرفه‌ای «${topic.take(36)}»، همین حالا اقدام کنید."
+                    } else {
+                        "در بخش ${idx + 1} ویژگی مهم «${topic.take(32)}» را با هم می‌بینیم."
+                    },
+                    captions = listOf(if (isLast) "جمع‌بندی نهایی" else "نکته ${idx + 1}"),
+                    template = if (isLast) SceneTemplate.BOLD_CTA else templates[(idx * 3 + 2) % templates.size],
+                    durationSec = 5.2f
+                )
+            )
+        }
+        return list.mapIndexed { idx, s -> s.copy(orderIndex = idx) }
     }
 
     private fun buildDeterministicSession(
@@ -948,11 +1174,15 @@ class AgentOrchestrator(
         settings: AppSettings,
         library: CreativeLibraryStorage,
         appliedSkill: LearnedVideoSkill?,
-        existingSession: AgentSession?
+        existingSession: AgentSession?,
+        standardizedPrompt: String = "",
+        requestedShotCount: Int = 5
     ): AgentSession {
-        val baseTitle = cleanPrompt.take(30).trim()
+        val targetShots = requestedShotCount.coerceIn(2, 12)
+        val sourceSummary = cleanPrompt.ifBlank { standardizedPrompt }.trim()
+        val baseTitle = sourceSummary.take(30).trim().ifBlank { "پروژه ویدئویی جدید" }
         val slots = appliedSkill?.templateBlueprint?.slots
-        val scenes = if (!slots.isNullOrEmpty()) {
+        val initialScenes = if (!slots.isNullOrEmpty()) {
             slots.mapIndexed { idx, slot ->
                 AgentSceneDraft(
                     orderIndex = idx,
@@ -999,6 +1229,7 @@ class AgentOrchestrator(
                 )
             )
         }
+        val scenes = normalizeAgentSceneCount(initialScenes, targetShots, baseTitle)
         val (chords, arps) = VideoSkillLearner.defaultChordsAndArpForScale("Minor")
         val music = appliedSkill?.musicRecipe ?: library.upsertCustomMusic(
             CustomMusicRecipe(
@@ -1015,6 +1246,8 @@ class AgentOrchestrator(
             id = existingSession?.id ?: UUID.randomUUID().toString(),
             title = baseTitle,
             userPrompt = cleanPrompt,
+            standardizedPrompt = standardizedPrompt,
+            requestedShotCount = targetShots,
             outputKind = outputKind,
             aspectRatio = aspectRatio,
             transitionStyle = appliedSkill?.templateBlueprint?.transitionStyle ?: SceneTransitionStyle.CROSS_FADE,
@@ -1022,7 +1255,7 @@ class AgentOrchestrator(
             builtInTheme = ColorTheme.CYBER_NEON,
             customTheme = appliedSkill?.themeSpec,
             appliedSkillId = appliedSkill?.id,
-            templateBlueprintNameFa = appliedSkill?.templateBlueprint?.nameFa ?: "الگوی ساختاریافته سه‌بخشی",
+            templateBlueprintNameFa = appliedSkill?.templateBlueprint?.nameFa ?: "الگوی ساختاریافته ${scenes.size} بخشی",
             musicMode = AgentMusicMode.CUSTOM_COMPOSED,
             customMusicRecipe = music,
             subtitlesEnabled = true,

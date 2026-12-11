@@ -25,9 +25,11 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.AssistChip
@@ -44,6 +46,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,14 +63,18 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.StudioStorage
+import com.dadeyar.studio.engine.PreviewAudioPlayer
 import com.dadeyar.studio.engine.VideoSkillLearner
 import com.dadeyar.studio.motion.model.LearnedVideoSkill
 import com.dadeyar.studio.motion.storage.CreativeLibraryStorage
 import com.dadeyar.studio.network.AiProviderService
 import com.dadeyar.studio.network.StudioAiWorkflows
 import com.dadeyar.studio.ui.components.InlineVideoPreviewCard
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -93,6 +100,11 @@ fun VideoSkillWorkshopScreen(
     var learnProgress by remember { mutableFloatStateOf(0f) }
     var learnMsg by remember { mutableStateOf<String?>(null) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
+    val musicPlayer = remember { PreviewAudioPlayer() }
+    var playingMusicSkillId by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { musicPlayer.stop() }
+    }
     var pendingExportSkill by remember { mutableStateOf<LearnedVideoSkill?>(null) }
 
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -201,6 +213,8 @@ fun VideoSkillWorkshopScreen(
                         learnProgress = 0.05f
                         learnMsg = "آغاز یادگیری مهارت از ویدئو..."
                         val persistVideoFile = library.createSkillVideoFile()
+                        val persistAudioFile = library.createCustomMusicWavFile(UUID.randomUUID().toString())
+                        val persistBadgeFile = library.createSkillVisualFile("png")
                         val res = learner.learnSkillFromVideo(
                             context = context,
                             videoUri = uri,
@@ -209,6 +223,8 @@ fun VideoSkillWorkshopScreen(
                             settings = settings,
                             workDir = storage.mediaDir("skill_workshop"),
                             persistSourceVideoTo = persistVideoFile,
+                            persistAudioMusicTo = persistAudioFile,
+                            persistVisualBadgeTo = persistBadgeFile,
                             onProgress = { p, m ->
                                 learnProgress = p
                                 learnMsg = m
@@ -217,7 +233,8 @@ fun VideoSkillWorkshopScreen(
                         isLearning = false
                         res.onSuccess { learned ->
                             skills = library.upsertSkill(learned)
-                            statusNotice = "مهارت جدید «${learned.nameFa}» ساخته و همراه با پیش‌نمایش ویدئوی الگو ثبت شد ✅"
+                            val musicNote = if (learned.musicRecipe?.isCopiedFromVideo == true) " + موسیقی واقعی کپی‌شده در مخزن" else ""
+                            statusNotice = "مهارت جدید «${learned.nameFa}» همراه با پروفایل انیمیشن، پیش‌نمایش ویدئو$musicNote ثبت شد ✅"
                         }.onFailure { err ->
                             statusNotice = err.localizedMessage ?: "خطا در تحلیل ویدئوی نمونه"
                         }
@@ -237,7 +254,13 @@ fun VideoSkillWorkshopScreen(
             }
         }
 
-        Text("۲) کتابخانه مهارت‌های آموخته‌شده (${skills.size})", style = MaterialTheme.typography.titleLarge)
+        val savedSampleCount = remember(skills) {
+            skills.count { it.sourceVideoLocalPath.isNotBlank() && File(it.sourceVideoLocalPath).exists() }
+        }
+        Text(
+            "۲) کتابخانه مهارت‌های آموخته‌شده (${skills.size} مهارت • $savedSampleCount کلیپ در بانک ویدئو)",
+            style = MaterialTheme.typography.titleLarge
+        )
         if (skills.isEmpty()) {
             ToolSectionCard {
                 Text(
@@ -248,8 +271,32 @@ fun VideoSkillWorkshopScreen(
             }
         } else {
             skills.forEach { sk ->
+                val isPlayingAudio = playingMusicSkillId == sk.id
                 LearnedSkillCard(
                     skill = sk,
+                    isPlayingAudio = isPlayingAudio,
+                    onTogglePlayMusic = {
+                        val recipe = sk.musicRecipe ?: return@LearnedSkillCard
+                        if (isPlayingAudio) {
+                            musicPlayer.stop()
+                            playingMusicSkillId = null
+                        } else {
+                            playingMusicSkillId = sk.id
+                            scope.launch {
+                                val wavFile = recipe.wavFilePath.takeIf { it.isNotBlank() }?.let(::File)
+                                    ?.takeIf { it.exists() && it.length() > 44L }
+                                if (wavFile != null) {
+                                    musicPlayer.play(wavFile) { playingMusicSkillId = null }
+                                } else {
+                                    val rendered = withContext(Dispatchers.IO) {
+                                        val tmp = File(context.cacheDir, "skill_mus_${sk.id}.wav")
+                                        com.dadeyar.studio.engine.ParametricMusicEngine.renderRecipeToWavFile(recipe, tmp, 6f, stereo = true)
+                                    }
+                                    musicPlayer.play(rendered) { playingMusicSkillId = null }
+                                }
+                            }
+                        }
+                    },
                     onApplyThemeOnly = { onCreateMotionProjectFromSkill(sk, true, false) },
                     onApplyTemplateOnly = { onCreateMotionProjectFromSkill(sk, false, true) },
                     onApplyFullSkill = { onCreateMotionProjectFromSkill(sk, true, true) },
@@ -286,6 +333,8 @@ fun VideoSkillWorkshopScreen(
 @Composable
 private fun LearnedSkillCard(
     skill: LearnedVideoSkill,
+    isPlayingAudio: Boolean = false,
+    onTogglePlayMusic: () -> Unit = {},
     onApplyThemeOnly: () -> Unit,
     onApplyTemplateOnly: () -> Unit,
     onApplyFullSkill: () -> Unit,
@@ -401,6 +450,55 @@ private fun LearnedSkillCard(
                                 )
                             }
                         )
+                    }
+                }
+            }
+        }
+
+        val motionProfile = skill.themeSpec.motionProfile ?: skill.templateBlueprint.motionProfile
+        val skillMusic = skill.musicRecipe
+        if (motionProfile != null || skillMusic != null) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("قسمت ۳ — منطق انیمیشن، هویت بصری و موسیقی ویدئو", style = MaterialTheme.typography.titleSmall)
+                    motionProfile?.let { mp ->
+                        Text(
+                            "انیمیشن: ${mp.easingStyle.titleFa} • ورود: ${mp.entranceDirection.titleFa} • المان‌ها: ${mp.shapeMotif.titleFa}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (mp.identityDescriptionFa.isNotBlank()) {
+                            Text("هویت و سوژه: ${mp.identityDescriptionFa}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (mp.presentationLogicFa.isNotBlank()) {
+                            Text("منطق ارائه و حرکت: ${mp.presentationLogicFa}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (mp.animationNotesFa.isNotBlank()) {
+                            Text("جزئیات حس حرکت: ${mp.animationNotesFa}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    skillMusic?.let { mr ->
+                        OutlinedButton(onClick = onTogglePlayMusic) {
+                            Icon(
+                                if (isPlayingAudio) Icons.Rounded.Stop else Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                when {
+                                    isPlayingAudio -> "توقف پخش موسیقی مهارت"
+                                    mr.isCopiedFromVideo -> "پخش موسیقی واقعی استخراج‌شده (${mr.titleFa}) 🎵"
+                                    else -> "پخش موسیقی الهام‌گرفته (${mr.bpm.toInt()} BPM)"
+                                }
+                            )
+                        }
                     }
                 }
             }

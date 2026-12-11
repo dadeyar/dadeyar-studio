@@ -20,6 +20,8 @@ object ParametricMusicEngine {
     fun generateStereo44100(recipe: CustomMusicRecipe, durationSec: Float): ShortArray {
         val dur = durationSec.coerceAtLeast(1.0f)
         val frameCount = (SAMPLE_RATE * dur).roundToInt().coerceAtLeast(1)
+        loadLoopedRealAudioStereo(recipe.wavFilePath, frameCount)?.let { return it }
+
         val out = ShortArray(frameCount * 2)
         val bpm = recipe.bpm.coerceIn(58.0, 155.0)
         val beatLen = 60.0 / bpm
@@ -97,6 +99,66 @@ object ParametricMusicEngine {
             val r = tanh(((padR + bass + arp * 1.10 + kick + hat) * fade * 0.85)).coerceIn(-0.95, 0.95)
             out[i * 2] = (l * 32767.0).roundToInt().toShort()
             out[i * 2 + 1] = (r * 32767.0).roundToInt().toShort()
+        }
+        return out
+    }
+
+    private fun loadLoopedRealAudioStereo(wavPath: String, targetFrames: Int): ShortArray? {
+        val clean = wavPath.trim()
+        if (clean.isBlank()) return null
+        val file = File(clean)
+        if (!file.exists() || file.length() <= 44L) return null
+        val wav = runCatching { WavUtils.readWav(file) }.getOrNull() ?: return null
+        if (wav.samples.size < 4096) return null
+
+        val out = ShortArray(targetFrames * 2)
+        val startFade = min(SAMPLE_RATE / 2, targetFrames / 10)
+        val endFade = min(SAMPLE_RATE, targetFrames / 8)
+
+        if (wav.channels == 2 && wav.sampleRate == SAMPLE_RATE) {
+            val srcFrames = wav.samples.size / 2
+            if (srcFrames < 2048) return null
+            val crossFade = min(SAMPLE_RATE / 5, srcFrames / 10)
+            for (i in 0 until targetFrames) {
+                val srcIdx = i % srcFrames
+                var l = wav.samples[srcIdx * 2].toFloat()
+                var r = wav.samples[srcIdx * 2 + 1].toFloat()
+                if (i >= srcFrames && srcIdx < crossFade && crossFade > 0) {
+                    val tailIdx = srcFrames - crossFade + srcIdx
+                    val blend = srcIdx.toFloat() / crossFade.toFloat()
+                    l = wav.samples[tailIdx * 2] * (1f - blend) + l * blend
+                    r = wav.samples[tailIdx * 2 + 1] * (1f - blend) + r * blend
+                }
+                var env = 1f
+                if (startFade > 0 && i < startFade) env = i.toFloat() / startFade.toFloat()
+                if (endFade > 0 && i >= targetFrames - endFade) {
+                    env *= (targetFrames - 1 - i).toFloat().coerceAtLeast(0f) / endFade.toFloat()
+                }
+                out[i * 2] = (l * env).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                out[i * 2 + 1] = (r * env).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            }
+            return out
+        }
+
+        val mono = WavUtils.toMono44100(wav)
+        if (mono.size < 2048) return null
+        val crossFade = min(SAMPLE_RATE / 5, mono.size / 10)
+        for (i in 0 until targetFrames) {
+            val srcIdx = i % mono.size
+            var s = mono[srcIdx].toFloat()
+            if (i >= mono.size && srcIdx < crossFade && crossFade > 0) {
+                val tailIdx = mono.size - crossFade + srcIdx
+                val blend = srcIdx.toFloat() / crossFade.toFloat()
+                s = mono[tailIdx] * (1f - blend) + s * blend
+            }
+            var env = 1f
+            if (startFade > 0 && i < startFade) env = i.toFloat() / startFade.toFloat()
+            if (endFade > 0 && i >= targetFrames - endFade) {
+                env *= (targetFrames - 1 - i).toFloat().coerceAtLeast(0f) / endFade.toFloat()
+            }
+            val finalSample = (s * env).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            out[i * 2] = finalSample
+            out[i * 2 + 1] = finalSample
         }
         return out
     }

@@ -130,6 +130,10 @@ fun CommercialShotInspector(
     }
     var recentDownloadsDialogOpen by remember { mutableStateOf(false) }
     var recentVideos by remember { mutableStateOf<List<RecentDeviceVideo>>(emptyList()) }
+    var skillVideosDialogOpen by remember { mutableStateOf(false) }
+    val skillSampleBank = remember(context) {
+        com.dadeyar.studio.motion.storage.CreativeLibraryStorage(context).loadSkillSampleVideos()
+    }
     var checkingQuality by remember { mutableStateOf(false) }
     var showFlowPrompt by remember { mutableStateOf(false) }
     var diacritizing by remember { mutableStateOf(false) }
@@ -259,6 +263,15 @@ fun CommercialShotInspector(
                             Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(if (hasClip) "تعویض فایل" else "فایل MP4")
+                        }
+                    }
+                    if (skillSampleBank.isNotEmpty()) {
+                        StudioTooltip("انتخاب از بانک ویدئوهای نمونه ذخیره‌شده در کارگاه مهارت") {
+                            OutlinedButton(onClick = { skillVideosDialogOpen = true }) {
+                                Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("بانک ویدئوهای مهارت (${skillSampleBank.size})")
+                            }
                         }
                     }
                     StudioTooltip("باز کردن سایت Google Flow در مرورگر دستگاه") {
@@ -873,6 +886,46 @@ fun CommercialShotInspector(
             },
             confirmButton = {
                 TextButton(onClick = { recentDownloadsDialogOpen = false }) { Text("بستن") }
+            }
+        )
+    }
+
+    if (skillVideosDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { skillVideosDialogOpen = false },
+            title = { Text("بانک ویدئوهای استخراج‌شده از کارگاه مهارت") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    skillSampleBank.forEach { sk ->
+                        OutlinedButton(
+                            onClick = {
+                                skillVideosDialogOpen = false
+                                val srcFile = File(sk.sourceVideoLocalPath)
+                                if (srcFile.exists() && srcFile.length() > 1024L) {
+                                    val out = File(storage.mediaDir("flow_clips"), "skillclip_${selSceneIdx + 1}_${System.currentTimeMillis()}.mp4")
+                                    srcFile.copyTo(out, overwrite = true)
+                                    val list = project.scenes.toMutableList().also {
+                                        it[selSceneIdx] = selectedScene.copy(
+                                            renderedClipPath = out.absolutePath,
+                                            isCompletedInFlow = true,
+                                            trimStartSec = 0f,
+                                            trimEndSec = 0f
+                                        )
+                                    }
+                                    onUpdate(project.copy(scenes = list, stage = ProjectStage.FLOW_IN_PROGRESS))
+                                    onVoiceUpdated()
+                                    onShowMessage("کلیپ از مهارت «${sk.nameFa}» به شات ${selSceneIdx + 1} اضافه شد ✅")
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("${sk.nameFa} (${sk.sourceVideoName.ifBlank { "نمونه" }})")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { skillVideosDialogOpen = false }) { Text("بستن") }
             }
         )
     }

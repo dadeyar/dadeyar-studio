@@ -248,12 +248,49 @@ fun BriefAndTemplatesDialog(
                 }
             }
 
-            Text("مدت هدف ویدئو (تقسیم به شات‌های ۸ ثانیه‌ای):", style = MaterialTheme.typography.labelLarge)
+            Text("تعداد شات و مدت هدف ویدئو (هر شات ۸ ثانیه):", style = MaterialTheme.typography.labelLarge)
+            val curShots = project.resolvedShotCount()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    enabled = curShots > 2,
+                    onClick = {
+                        val next = (curShots - 1).coerceIn(2, 12)
+                        onUpdate(project.copy(targetShotCount = next, targetDurationSec = next * 8))
+                    }
+                ) { Text("−") }
+                Text(
+                    "$curShots شات (${curShots * 8} ثانیه)",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                OutlinedButton(
+                    enabled = curShots < 12,
+                    onClick = {
+                        val next = (curShots + 1).coerceIn(2, 12)
+                        onUpdate(project.copy(targetShotCount = next, targetDurationSec = next * 8))
+                    }
+                ) { Text("+") }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(2, 3, 4, 5, 6, 8, 10, 12).forEach { count ->
+                    FilterChip(
+                        selected = curShots == count,
+                        onClick = {
+                            onUpdate(project.copy(targetShotCount = count, targetDurationSec = count * 8))
+                        },
+                        label = { Text("$count شات (${count * 8}s)") }
+                    )
+                }
+            }
+            Text("انتخاب سریع بر اساس مدت زمان استاندارد:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 durations.forEach { sec ->
                     FilterChip(
-                        selected = project.targetDurationSec == sec,
-                        onClick = { onUpdate(project.copy(targetDurationSec = sec)) },
+                        selected = project.targetDurationSec == sec && project.targetShotCount == 0,
+                        onClick = { onUpdate(project.copy(targetDurationSec = sec, targetShotCount = sec / 8)) },
                         label = { Text("$sec ثانیه (${sec / 8} شات)") }
                     )
                 }

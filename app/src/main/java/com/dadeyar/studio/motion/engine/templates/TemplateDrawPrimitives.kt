@@ -33,6 +33,23 @@ class TemplateDrawPrimitives(
     }
     val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
 
+    private var profileEasing: com.dadeyar.studio.motion.model.MotionEasingStyle =
+        com.dadeyar.studio.motion.model.MotionEasingStyle.SNAP_BOUNCE
+    private var profileTempo: Float = 1.0f
+    private var profileCornerRadius: Float? = null
+
+    fun configureMotionProfile(profile: com.dadeyar.studio.motion.model.SkillMotionProfile?) {
+        if (profile == null) {
+            profileEasing = com.dadeyar.studio.motion.model.MotionEasingStyle.SNAP_BOUNCE
+            profileTempo = 1.0f
+            profileCornerRadius = null
+        } else {
+            profileEasing = profile.easingStyle
+            profileTempo = profile.kineticTempo.coerceIn(0.65f, 1.45f)
+            profileCornerRadius = profile.cornerRadiusPx.coerceIn(6f, 44f)
+        }
+    }
+
     fun drawGlassRect(
         canvas: Canvas,
         rect: RectF,
@@ -41,10 +58,15 @@ class TemplateDrawPrimitives(
         borderCol: Int? = null,
         strokeWidth: Float = 2f
     ) {
-        val effectiveRadius = if (theme.pattern == MotionBackgroundPattern.BRUTALIST_DIAGONAL) {
-            radius.coerceAtMost(10f)
+        val baseRadius = if (radius >= 18f && profileCornerRadius != null) {
+            profileCornerRadius!!
         } else {
             radius
+        }
+        val effectiveRadius = if (theme.pattern == MotionBackgroundPattern.BRUTALIST_DIAGONAL) {
+            baseRadius.coerceAtMost(10f)
+        } else {
+            baseRadius
         }
 
         // Soft elevation shadow on light themes so cards pop crisply
@@ -194,8 +216,18 @@ class TemplateDrawPrimitives(
     }
 
     fun animSpring(localT: Float, delay: Float, dur: Float = 0.48f): Float {
-        val p = ((localT - delay) / dur).coerceIn(0f, 1f)
-        return easeOutBack(p)
+        val scaledDur = (dur / profileTempo).coerceIn(0.18f, 0.95f)
+        val p = ((localT - (delay / profileTempo)) / scaledDur).coerceIn(0f, 1f)
+        return when (profileEasing) {
+            com.dadeyar.studio.motion.model.MotionEasingStyle.SMOOTH_CINEMATIC -> easeOutCubic(p)
+            com.dadeyar.studio.motion.model.MotionEasingStyle.LINEAR_TECH -> (p * p * (3f - 2f * p))
+            com.dadeyar.studio.motion.model.MotionEasingStyle.SNAP_BOUNCE -> easeOutBack(p)
+            com.dadeyar.studio.motion.model.MotionEasingStyle.SPRING_POP -> {
+                val c1 = 2.25f
+                val c3 = c1 + 1f
+                1f + c3 * (p - 1f).pow(3) + c1 * (p - 1f).pow(2)
+            }
+        }
     }
 
     fun animLinear(localT: Float, delay: Float, dur: Float = 0.5f): Float =

@@ -1003,12 +1003,68 @@ private fun MotionProjectAndAiTab(
             label = { Text("موضوع ویدئو (مثلاً: معرفی ۳ ترفند هوش مصنوعی برای افزایش فروش)") },
             modifier = Modifier.fillMaxWidth()
         )
+        val curSceneCount = activeProject.requestedSceneCount.coerceIn(2, 15)
+        var sceneCountText by remember(activeProject.id, curSceneCount) { mutableStateOf(curSceneCount.toString()) }
+        Text("تعداد شات / سکانس‌های ویدئو (۲ تا ۱۵):", style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                enabled = curSceneCount > 2,
+                onClick = {
+                    val next = (curSceneCount - 1).coerceIn(2, 15)
+                    sceneCountText = next.toString()
+                    onUpdateProject(activeProject.copy(requestedSceneCount = next))
+                }
+            ) { Text("−") }
+            OutlinedTextField(
+                value = sceneCountText,
+                onValueChange = { raw ->
+                    val digits = raw.filter { it.isDigit() }.take(2)
+                    sceneCountText = digits
+                    digits.toIntOrNull()?.let { n ->
+                        if (n in 2..15) onUpdateProject(activeProject.copy(requestedSceneCount = n))
+                    }
+                },
+                label = { Text("تعداد شات") },
+                singleLine = true,
+                modifier = Modifier.width(108.dp)
+            )
+            OutlinedButton(
+                enabled = curSceneCount < 15,
+                onClick = {
+                    val next = (curSceneCount + 1).coerceIn(2, 15)
+                    sceneCountText = next.toString()
+                    onUpdateProject(activeProject.copy(requestedSceneCount = next))
+                }
+            ) { Text("+") }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(3, 4, 5, 6, 8, 10).forEach { cnt ->
+                FilterChip(
+                    selected = curSceneCount == cnt,
+                    onClick = {
+                        sceneCountText = cnt.toString()
+                        onUpdateProject(activeProject.copy(requestedSceneCount = cnt))
+                    },
+                    label = { Text("$cnt شات") }
+                )
+            }
+        }
         Button(
-            enabled = !generatingAi,
+            enabled = !generatingAi && topicInput.isNotBlank(),
             onClick = {
                 scope.launch {
                     generatingAi = true
-                    val res = aiGenerator.generateMotionScript(settings, activeProject, topicInput)
+                    val reqCount = sceneCountText.toIntOrNull()?.coerceIn(2, 15) ?: curSceneCount
+                    val res = aiGenerator.generateMotionScript(
+                        settings = settings,
+                        currentProject = activeProject,
+                        topic = topicInput,
+                        requestedSceneCount = reqCount
+                    )
                     generatingAi = false
                     res.onSuccess { updated ->
                         onUpdateProject(updated)
@@ -1027,7 +1083,39 @@ private fun MotionProjectAndAiTab(
             } else {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.Black)
                 Spacer(Modifier.width(6.dp))
-                Text("تولید خودکار موشن‌گرافیک با ${settings.aiModelName}", color = Color.Black)
+                Text("تولید خودکار موشن‌گرافیک ($curSceneCount شات) با ${settings.aiModelName}", color = Color.Black)
+            }
+        }
+        if (activeProject.scenes.isNotEmpty() && activeProject.scenes.size != curSceneCount) {
+            OutlinedButton(
+                onClick = {
+                    val existing = activeProject.scenes
+                    val resized = if (existing.size > curSceneCount) {
+                        existing.take(curSceneCount).mapIndexed { i, sc -> sc.copy(orderIndex = i) }
+                    } else {
+                        val list = existing.toMutableList()
+                        val templates = com.dadeyar.studio.motion.model.SceneTemplate.entries
+                        while (list.size < curSceneCount) {
+                            val idx = list.size
+                            list.add(
+                                com.dadeyar.studio.motion.model.MotionSceneItem(
+                                    orderIndex = idx,
+                                    template = templates[(idx * 3) % templates.size],
+                                    headline = "سکانس ${idx + 1}",
+                                    subheadline = activeProject.topic.take(36),
+                                    narrationText = "",
+                                    durationSec = 5.0f
+                                )
+                            )
+                        }
+                        list.mapIndexed { i, sc -> sc.copy(orderIndex = i) }
+                    }
+                    onUpdateProject(activeProject.copy(scenes = resized))
+                    onShowMessage("تعداد سکانس‌های فعلی به $curSceneCount شات تنظیم شد ✅")
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("تنظیم تعداد سکانس‌های فعلی تایم‌لاین به $curSceneCount شات")
             }
         }
     }
@@ -1328,6 +1416,7 @@ private fun MotionScenesAndTemplatesTab(
         scope.launch {
             val outWav = motionStorage.sceneAudioFile(project.id, scene.id)
             AudioDecoder.decodeUriToMono44100Wav(context, uri, outWav).onSuccess { dur ->
+                com.dadeyar.studio.engine.WavUtils.clearAudioCacheTag(outWav)
                 val list = project.scenes.toMutableList()
                 list[safeIdx] = scene.copy(
                     audioFileName = outWav.name,
@@ -1703,7 +1792,8 @@ private fun MotionScenesAndTemplatesTab(
                                     voiceProfiles = voiceProfiles,
                                     geminiTtsService = geminiTtsService,
                                     elevenLabsService = elevenLabsService,
-                                    selectedProfileIdOverride = selectedCloneProfileId
+                                    selectedProfileIdOverride = selectedCloneProfileId,
+                                    skipIfCached = true
                                 )
                                 if (r.isSuccess) {
                                     val vr = r.getOrThrow()
@@ -1712,6 +1802,9 @@ private fun MotionScenesAndTemplatesTab(
                                         durationSec = (vr.durationSec + settings.scenePostAudioPadSec.coerceIn(0.05f, 1.0f)).coerceIn(2.5f, 180f)
                                     )
                                     okCount++
+                                    if (!vr.usedCache && project.voiceSource == MotionVoiceSource.GEMINI_AUDIO_TTS && i < list.lastIndex) {
+                                        kotlinx.coroutines.delay(750L)
+                                    }
                                 } else {
                                     val e = r.exceptionOrNull()
                                     if (OfflineAndroidTtsEngine.isMissingPersianPackError(e)) {

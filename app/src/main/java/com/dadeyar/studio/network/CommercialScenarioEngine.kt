@@ -40,9 +40,10 @@ class CommercialScenarioEngine(private val aiService: AiProviderService) {
         environment: EnvironmentPreset?,
         product: ProductAsset?,
         outfitOverrideEn: String = "",
-        outfitOverrideFa: String = ""
+        outfitOverrideFa: String = "",
+        requestedShotCount: Int = 0
     ): Result<List<SceneItem>> {
-        val shotCount = (targetDurationSec / 8).coerceIn(2, 8)
+        val shotCount = if (requestedShotCount in 2..12) requestedShotCount else (targetDurationSec / 8).coerceIn(2, 12)
         val charSummary = CharacterOutfitPresets.resolveCharacterPromptWithOutfit(
             character = character,
             overrideOutfitEn = outfitOverrideEn,
