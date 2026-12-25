@@ -277,19 +277,12 @@ fun AgentScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("نوع خروجی و ابعاد:", style = MaterialTheme.typography.labelLarge)
+                Text("ابعاد خروجی موشن‌گرافیک:", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AgentOutputKind.entries.forEach { kind ->
-                        FilterChip(
-                            selected = activeSession.outputKind == kind,
-                            onClick = { persistSession(activeSession.copy(outputKind = kind)) },
-                            label = { Text(kind.titleFa) }
-                        )
-                    }
                     AspectRatio.entries.forEach { ratio ->
                         FilterChip(
                             selected = activeSession.aspectRatio == ratio,
-                            onClick = { persistSession(activeSession.copy(aspectRatio = ratio)) },
+                            onClick = { persistSession(activeSession.copy(outputKind = AgentOutputKind.MOTION_GRAPHICS, aspectRatio = ratio)) },
                             label = { Text(ratio.labelFa) }
                         )
                     }

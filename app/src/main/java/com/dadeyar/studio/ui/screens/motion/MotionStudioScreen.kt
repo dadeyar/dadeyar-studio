@@ -349,9 +349,12 @@ fun MotionStudioScreen(
             )
             exportJob = null
             res.onSuccess {
+                exportProgress = 1.0f
+                exportMsg = null
                 lastExportedFile = outCopy
                 showMsg("ویدئو در گالری (Movies/DadeyarStudio) ذخیره شد ✅")
             }.onFailure { err ->
+                exportMsg = null
                 showMsg(err.localizedMessage ?: "خطا در رندر ویدئو")
             }
         }

@@ -47,7 +47,6 @@ import com.dadeyar.studio.R
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
 import com.dadeyar.studio.data.CharacterPreset
-import com.dadeyar.studio.data.CommercialAdTemplate
 import com.dadeyar.studio.data.EnvironmentPreset
 import com.dadeyar.studio.data.ProductAsset
 import com.dadeyar.studio.data.ProjectType
@@ -70,9 +69,9 @@ import com.dadeyar.studio.security.LicenseStatus
 import com.dadeyar.studio.ui.components.StudioTooltip
 
 enum class StudioDestination(val labelFa: String, val icon: ImageVector, val tooltipFa: String) {
-    HOME("خانه", Icons.Rounded.Home, "نمای کلی پروژه‌ها، قالب‌های آماده و شروع سریع"),
-    AGENT("ایجنت", Icons.Rounded.AutoAwesome, "طراحی هوشمند ویدئو و موشن‌گرافیک با پرامپت + آهنگ‌سازی و ویرایش زنده"),
-    STUDIO("استودیو", Icons.Rounded.MovieCreation, "استودیوی یکپارچه ویدئو، تبلیغات و موشن‌گرافیک"),
+    HOME("خانه", Icons.Rounded.Home, "نمای کلی پروژه‌های موشن‌گرافیک و شروع سریع"),
+    AGENT("ایجنت", Icons.Rounded.AutoAwesome, "طراحی هوشمند موشن‌گرافیک با پرامپت + آهنگ‌سازی و ویرایش زنده"),
+    STUDIO("استودیو", Icons.Rounded.MovieCreation, "استودیوی تخصصی موشن‌گرافیک فارسی (مدرن ۸ سبک و کلاسیک)"),
     TOOLS("ابزارها", Icons.Rounded.Build, "کارگاه مهارت ویدئو، دوبله، کلون صدا، گفتار به متن، کاراکتر و محیط"),
     SETTINGS("تنظیمات", Icons.Rounded.Settings, "کلیدهای API، موتورهای صدای ایرانی و گزارش‌ها"),
     ABOUT("درباره ما", Icons.Rounded.Info, "معرفی راهکار های داده یار و سازنده برنامه")
@@ -94,7 +93,6 @@ fun MainShellScreen(
     val agentOrchestrator = remember(aiService, geminiTtsService) { AgentOrchestrator(aiService, geminiTtsService) }
 
     var destination by remember { mutableStateOf(StudioDestination.HOME) }
-    var studioMode by remember { mutableStateOf(StudioMode.COMMERCIAL) }
     var directToolRoute by remember { mutableStateOf<ToolRoute?>(null) }
     var returnDestinationAfterTool by remember { mutableStateOf<StudioDestination?>(null) }
 
@@ -105,7 +103,7 @@ fun MainShellScreen(
         val loaded = agentStorage.loadSessions()
         mutableStateOf(
             loaded.ifEmpty {
-                val init = AgentSession(title = "پرامپت جدید")
+                val init = AgentSession(title = "پرامپت جدید", outputKind = AgentOutputKind.MOTION_GRAPHICS)
                 agentStorage.upsertSession(init)
             }
         )
@@ -116,12 +114,6 @@ fun MainShellScreen(
     var products by remember { mutableStateOf(storage.getProducts()) }
     var voiceProfiles by remember { mutableStateOf(storage.getVoiceProfiles()) }
 
-    val commercialProjects = remember(projects) {
-        projects.filter { it.projectType == ProjectType.COMMERCIAL_AD }
-    }
-    var activeCommercialProjectId by remember {
-        mutableStateOf(commercialProjects.firstOrNull()?.id)
-    }
     var activeMotionProjectId by remember {
         mutableStateOf(motionProjects.first().id)
     }
@@ -134,45 +126,28 @@ fun MainShellScreen(
         motionProjects = motionStorage.loadProjects()
     }
 
-    val activeCommercialProject = commercialProjects.firstOrNull { it.id == activeCommercialProjectId }
-        ?: commercialProjects.firstOrNull()
     val activeMotionProject = motionProjects.firstOrNull { it.id == activeMotionProjectId }
         ?: motionProjects.first()
     val activeAgentSession = agentSessions.firstOrNull { it.id == activeAgentSessionId }
         ?: agentSessions.first()
 
     val onSendAgentSessionToStudio: (AgentSession) -> Unit = { session ->
-        if (session.outputKind == AgentOutputKind.MOTION_GRAPHICS) {
-            val converted = agentOrchestrator.toMotionProject(session, session.linkedMotionProjectId)
-            motionProjects = motionStorage.upsertProject(converted)
-            agentOrchestrator.copySessionAudiosToMotionProject(session, converted.id, agentStorage, motionStorage)
-            val savedSession = session.copy(linkedMotionProjectId = converted.id)
-            agentSessions = agentStorage.upsertSession(savedSession)
-            activeAgentSessionId = savedSession.id
-            activeMotionProjectId = converted.id
-            studioMode = StudioMode.MOTION
-            destination = StudioDestination.STUDIO
-        } else {
-            val converted = agentOrchestrator.toCommercialDraftProject(session, agentStorage, session.linkedCommercialProjectId)
-            projects = storage.upsertProject(converted)
-            val savedSession = session.copy(linkedCommercialProjectId = converted.id)
-            agentSessions = agentStorage.upsertSession(savedSession)
-            activeAgentSessionId = savedSession.id
-            activeCommercialProjectId = converted.id
-            studioMode = StudioMode.COMMERCIAL
-            destination = StudioDestination.STUDIO
-        }
+        val motionSession = session.copy(outputKind = AgentOutputKind.MOTION_GRAPHICS)
+        val converted = agentOrchestrator.toMotionProject(motionSession, motionSession.linkedMotionProjectId)
+        motionProjects = motionStorage.upsertProject(converted)
+        agentOrchestrator.copySessionAudiosToMotionProject(motionSession, converted.id, agentStorage, motionStorage)
+        val savedSession = motionSession.copy(linkedMotionProjectId = converted.id)
+        agentSessions = agentStorage.upsertSession(savedSession)
+        activeAgentSessionId = savedSession.id
+        activeMotionProjectId = converted.id
+        destination = StudioDestination.STUDIO
     }
 
     val onReturnToAgentFromStudio: (String) -> Unit = { sessionId ->
         val existing = agentSessions.firstOrNull { it.id == sessionId }
         if (existing != null) {
-            val synced = if (studioMode == StudioMode.COMMERCIAL && activeCommercialProject != null) {
-                agentOrchestrator.syncBackFromCommercialProject(existing, activeCommercialProject)
-            } else {
-                agentOrchestrator.copyMotionAudiosToSession(activeMotionProject, existing.id, motionStorage, agentStorage)
-                agentOrchestrator.syncBackFromMotionProject(existing, activeMotionProject)
-            }
+            agentOrchestrator.copyMotionAudiosToSession(activeMotionProject, existing.id, motionStorage, agentStorage)
+            val synced = agentOrchestrator.syncBackFromMotionProject(existing, activeMotionProject)
             agentSessions = agentStorage.upsertSession(synced)
             activeAgentSessionId = synced.id
         }
@@ -183,7 +158,6 @@ fun MainShellScreen(
         val created = com.dadeyar.studio.engine.VideoSkillLearner.createMotionProjectFromSkill(skill, applyTheme, applyTemplate)
         motionProjects = motionStorage.upsertProject(created)
         activeMotionProjectId = created.id
-        studioMode = StudioMode.MOTION
         directToolRoute = null
         returnDestinationAfterTool = null
         destination = StudioDestination.STUDIO
@@ -204,6 +178,7 @@ fun MainShellScreen(
         }
         val nextSession = AgentSession(
             title = "ساخت با «${skill.nameFa}»",
+            outputKind = AgentOutputKind.MOTION_GRAPHICS,
             aspectRatio = bp.aspectRatio,
             transitionStyle = bp.transitionStyle,
             useCustomTheme = true,
@@ -222,72 +197,20 @@ fun MainShellScreen(
         destination = StudioDestination.AGENT
     }
 
-    val onCreateProject: (String, String, ProjectType, AspectRatio) -> Unit = { name, client, type, ratio ->
-        if (type == ProjectType.COMMERCIAL_AD) {
-            val created = StudioProject(
-                name = name,
-                clientName = client,
-                projectType = ProjectType.COMMERCIAL_AD,
-                aspectRatio = ratio,
-                subtitlesEnabled = settings.defaultSubtitlesEnabled,
-                transitionStyle = settings.defaultTransitionStyle,
-                introEnabled = false,
-                ctaEnabled = false,
-                ctaKeywordOrPhone = "",
-                ctaMessageFa = "",
-                outroEnabled = false,
-                outroBrandName = "",
-                outroBrandHandle = "",
-                scenes = emptyList()
-            )
-            projects = storage.upsertProject(created)
-            activeCommercialProjectId = created.id
-            studioMode = StudioMode.COMMERCIAL
-            destination = StudioDestination.STUDIO
-        } else {
-            val createdMotion = SampleMotionProjects.createBlankMotionProject(
-                title = name,
-                ratio = ratio,
-                transition = settings.defaultTransitionStyle
-            )
-            motionProjects = motionStorage.upsertProject(createdMotion)
-            activeMotionProjectId = createdMotion.id
-            studioMode = StudioMode.MOTION
-            destination = StudioDestination.STUDIO
-        }
-    }
-
-    val onCreateFromTemplate: (CommercialAdTemplate) -> Unit = { tpl ->
-        val base = StudioProject(
-            name = "تبلیغ ${tpl.titleFa}",
-            subtitlesEnabled = settings.defaultSubtitlesEnabled,
-            outroBrandName = settings.defaultBrandName,
-            outroBrandHandle = settings.defaultBrandHandle
+    val onCreateProject: (String, String, ProjectType, AspectRatio) -> Unit = { name, _, _, ratio ->
+        val createdMotion = SampleMotionProjects.createBlankMotionProject(
+            title = name,
+            ratio = ratio,
+            transition = settings.defaultTransitionStyle
         )
-        val created = tpl.applyToProject(base)
-        projects = storage.upsertProject(created)
-        activeCommercialProjectId = created.id
-        studioMode = StudioMode.COMMERCIAL
-        destination = StudioDestination.STUDIO
-    }
-
-    val onOpenCommercialProject: (StudioProject) -> Unit = { proj ->
-        activeCommercialProjectId = proj.id
-        studioMode = StudioMode.COMMERCIAL
+        motionProjects = motionStorage.upsertProject(createdMotion)
+        activeMotionProjectId = createdMotion.id
         destination = StudioDestination.STUDIO
     }
 
     val onOpenMotionProject: (MotionProject) -> Unit = { proj ->
         activeMotionProjectId = proj.id
-        studioMode = StudioMode.MOTION
         destination = StudioDestination.STUDIO
-    }
-
-    val onDeleteCommercialProject: (String) -> Unit = { id ->
-        projects = storage.deleteProject(id)
-        if (activeCommercialProjectId == id) {
-            activeCommercialProjectId = projects.firstOrNull { it.projectType == ProjectType.COMMERCIAL_AD }?.id
-        }
     }
 
     val onDeleteMotionProject: (String) -> Unit = { id ->
@@ -349,8 +272,6 @@ fun MainShellScreen(
 
                     DestinationContent(
                         destination = destination,
-                        studioMode = studioMode,
-                        onChangeStudioMode = { studioMode = it },
                         storage = storage,
                         motionStorage = motionStorage,
                         agentStorage = agentStorage,
@@ -359,8 +280,6 @@ fun MainShellScreen(
                         deviceId = deviceId,
                         licenseStatus = licenseStatus,
                         allStudioProjects = projects,
-                        commercialProjects = commercialProjects,
-                        activeCommercialProject = activeCommercialProject,
                         motionProjects = motionProjects,
                         activeMotionProject = activeMotionProject,
                         agentSessions = agentSessions,
@@ -370,6 +289,7 @@ fun MainShellScreen(
                         onCreateBlankAgentSession = {
                             val fresh = AgentSession(
                                 title = "پروژه ${agentSessions.size + 1}",
+                                outputKind = AgentOutputKind.MOTION_GRAPHICS,
                                 aspectRatio = settings.defaultAspectRatio,
                                 transitionStyle = settings.defaultTransitionStyle,
                                 ttsEngine = settings.aiTtsMode,
@@ -382,7 +302,7 @@ fun MainShellScreen(
                         },
                         onDeleteAgentSession = { id ->
                             val next = agentStorage.deleteSession(id)
-                            val ensured = next.ifEmpty { agentStorage.upsertSession(AgentSession(title = "پرامپت جدید")) }
+                            val ensured = next.ifEmpty { agentStorage.upsertSession(AgentSession(title = "پرامپت جدید", outputKind = AgentOutputKind.MOTION_GRAPHICS)) }
                             agentSessions = ensured
                             if (activeAgentSessionId == id) activeAgentSessionId = ensured.first().id
                         },
@@ -398,10 +318,7 @@ fun MainShellScreen(
                         elevenLabsService = elevenLabsService,
                         geminiTtsService = geminiTtsService,
                         onCreateProject = onCreateProject,
-                        onCreateFromTemplate = onCreateFromTemplate,
-                        onOpenCommercialProject = onOpenCommercialProject,
                         onOpenMotionProject = onOpenMotionProject,
-                        onDeleteCommercialProject = onDeleteCommercialProject,
                         onDeleteMotionProject = onDeleteMotionProject,
                         onProjectsChanged = { projects = it },
                         onMotionProjectsChanged = { motionProjects = it },
@@ -460,8 +377,6 @@ fun MainShellScreen(
                 Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                     DestinationContent(
                         destination = destination,
-                        studioMode = studioMode,
-                        onChangeStudioMode = { studioMode = it },
                         storage = storage,
                         motionStorage = motionStorage,
                         agentStorage = agentStorage,
@@ -470,8 +385,6 @@ fun MainShellScreen(
                         deviceId = deviceId,
                         licenseStatus = licenseStatus,
                         allStudioProjects = projects,
-                        commercialProjects = commercialProjects,
-                        activeCommercialProject = activeCommercialProject,
                         motionProjects = motionProjects,
                         activeMotionProject = activeMotionProject,
                         agentSessions = agentSessions,
@@ -481,6 +394,7 @@ fun MainShellScreen(
                         onCreateBlankAgentSession = {
                             val fresh = AgentSession(
                                 title = "پروژه ${agentSessions.size + 1}",
+                                outputKind = AgentOutputKind.MOTION_GRAPHICS,
                                 aspectRatio = settings.defaultAspectRatio,
                                 transitionStyle = settings.defaultTransitionStyle,
                                 ttsEngine = settings.aiTtsMode,
@@ -493,7 +407,7 @@ fun MainShellScreen(
                         },
                         onDeleteAgentSession = { id ->
                             val next = agentStorage.deleteSession(id)
-                            val ensured = next.ifEmpty { agentStorage.upsertSession(AgentSession(title = "پرامپت جدید")) }
+                            val ensured = next.ifEmpty { agentStorage.upsertSession(AgentSession(title = "پرامپت جدید", outputKind = AgentOutputKind.MOTION_GRAPHICS)) }
                             agentSessions = ensured
                             if (activeAgentSessionId == id) activeAgentSessionId = ensured.first().id
                         },
@@ -509,10 +423,7 @@ fun MainShellScreen(
                         elevenLabsService = elevenLabsService,
                         geminiTtsService = geminiTtsService,
                         onCreateProject = onCreateProject,
-                        onCreateFromTemplate = onCreateFromTemplate,
-                        onOpenCommercialProject = onOpenCommercialProject,
                         onOpenMotionProject = onOpenMotionProject,
-                        onDeleteCommercialProject = onDeleteCommercialProject,
                         onDeleteMotionProject = onDeleteMotionProject,
                         onProjectsChanged = { projects = it },
                         onMotionProjectsChanged = { motionProjects = it },
@@ -551,8 +462,6 @@ fun MainShellScreen(
 @Composable
 private fun DestinationContent(
     destination: StudioDestination,
-    studioMode: StudioMode,
-    onChangeStudioMode: (StudioMode) -> Unit,
     storage: StudioStorage,
     motionStorage: MotionStorage,
     agentStorage: AgentStorage,
@@ -561,8 +470,6 @@ private fun DestinationContent(
     deviceId: String,
     licenseStatus: LicenseStatus,
     allStudioProjects: List<StudioProject>,
-    commercialProjects: List<StudioProject>,
-    activeCommercialProject: StudioProject?,
     motionProjects: List<MotionProject>,
     activeMotionProject: MotionProject,
     agentSessions: List<AgentSession>,
@@ -583,10 +490,7 @@ private fun DestinationContent(
     elevenLabsService: ElevenLabsService,
     geminiTtsService: GeminiTtsService,
     onCreateProject: (String, String, ProjectType, AspectRatio) -> Unit,
-    onCreateFromTemplate: (CommercialAdTemplate) -> Unit,
-    onOpenCommercialProject: (StudioProject) -> Unit,
     onOpenMotionProject: (MotionProject) -> Unit,
-    onDeleteCommercialProject: (String) -> Unit,
     onDeleteMotionProject: (String) -> Unit,
     onProjectsChanged: (List<StudioProject>) -> Unit,
     onMotionProjectsChanged: (List<MotionProject>) -> Unit,
@@ -604,13 +508,9 @@ private fun DestinationContent(
         StudioDestination.HOME -> HomeScreen(
             settings = settings,
             licenseStatus = licenseStatus,
-            commercialProjects = commercialProjects,
             motionProjects = motionProjects,
             onCreateProject = onCreateProject,
-            onCreateFromTemplate = onCreateFromTemplate,
-            onOpenCommercialProject = onOpenCommercialProject,
             onOpenMotionProject = onOpenMotionProject,
-            onDeleteCommercialProject = onDeleteCommercialProject,
             onDeleteMotionProject = onDeleteMotionProject,
             onGoSettings = { onNavigate(StudioDestination.SETTINGS) },
             onGoTools = { onNavigate(StudioDestination.TOOLS) }
@@ -631,34 +531,18 @@ private fun DestinationContent(
             onSendSessionToStudio = onSendAgentSessionToStudio
         )
         StudioDestination.STUDIO -> UnifiedStudioScreen(
-            studioMode = studioMode,
-            onChangeStudioMode = onChangeStudioMode,
-            storage = storage,
             motionStorage = motionStorage,
             settings = settings,
-            commercialProjects = commercialProjects,
-            activeCommercialProject = activeCommercialProject,
             motionProjects = motionProjects,
             activeMotionProject = activeMotionProject,
-            characters = characters,
-            environments = environments,
-            products = products,
             voiceProfiles = voiceProfiles,
             aiService = aiService,
             elevenLabsService = elevenLabsService,
             geminiTtsService = geminiTtsService,
-            onSelectCommercialProject = onOpenCommercialProject,
-            onDeleteCommercialProject = onDeleteCommercialProject,
-            onCommercialProjectUpdated = { updated -> onProjectsChanged(storage.upsertProject(updated)) },
             onSelectMotionProject = onOpenMotionProject,
             onDeleteMotionProject = onDeleteMotionProject,
             onMotionProjectsChanged = onMotionProjectsChanged,
             onCreateProject = onCreateProject,
-            onProductsChanged = onProductsChanged,
-            onEnvironmentsChanged = onEnvironmentsChanged,
-            onVoiceProfilesChanged = onVoiceProfilesChanged,
-            onSettingsAutoUpdated = onSaveSettings,
-            onOpenDirectTool = onOpenDirectTool,
             onReturnToAgent = onReturnToAgentFromStudio
         )
         StudioDestination.TOOLS -> ToolsHubScreen(
