@@ -281,9 +281,9 @@ class GatewayAndMultiModelTests {
     }
 
     @Test
-    fun newEmptyMotionProjectDefaultsToEdgeTtsIranian() {
+    fun newEmptyMotionProjectDefaultsToGeminiAudioTts() {
         val proj = SampleMotionProjects.createEmptyManualProject("تست")
-        assertEquals(MotionVoiceSource.EDGE_TTS_IRANIAN, proj.voiceSource)
+        assertEquals(MotionVoiceSource.GEMINI_AUDIO_TTS, proj.voiceSource)
     }
 
     @Test

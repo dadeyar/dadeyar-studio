@@ -9,6 +9,19 @@ data class TimedSubtitleCue(
     val endSec: Float
 )
 
+data class TimedWord(
+    val text: String,
+    val startSec: Float,
+    val endSec: Float
+)
+
+data class TimedWordCue(
+    val text: String,
+    val startSec: Float,
+    val endSec: Float,
+    val words: List<TimedWord>
+)
+
 /**
  * Computes word-weighted, strictly non-overlapping subtitle cue windows so bottom captions
  * track real Persian speaking pace smoothly without stacking, clipping, or drifting ahead/behind voiceover.
@@ -114,5 +127,73 @@ object SubtitleTimingEngine {
             }
         }
         return out
+    }
+
+    /**
+     * Splits a single subtitle cue into character-weighted non-overlapping word timings.
+     */
+    fun buildTimedWords(cue: TimedSubtitleCue): List<TimedWord> {
+        val tokens = cue.text.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return emptyList()
+        val cueDur = (cue.endSec - cue.startSec).coerceAtLeast(0.15f)
+        val weights = tokens.map { tok ->
+            val punctBonus = if (tok.lastOrNull() in setOf('،', '؛', '.', '!', '؟')) 1.4f else 0f
+            max(tok.length, 2).toFloat() + punctBonus
+        }
+        val totalW = weights.sum().coerceAtLeast(1f)
+        val out = mutableListOf<TimedWord>()
+        var cursor = cue.startSec
+        tokens.forEachIndexed { idx, tok ->
+            val slice = if (idx == tokens.lastIndex) {
+                (cue.endSec - cursor).coerceAtLeast(0.05f)
+            } else {
+                (cueDur * (weights[idx] / totalW)).coerceAtLeast(0.08f)
+            }
+            val end = (cursor + slice).coerceAtMost(cue.endSec)
+            out += TimedWord(text = tok, startSec = cursor, endSec = max(end, cursor + 0.01f))
+            cursor = end
+        }
+        return out
+    }
+
+    /**
+     * Compact 4-5 word cues with word-by-word highlight windows for modern vertical reels.
+     */
+    fun buildCompactWordCues(
+        rawCaptions: List<String>,
+        fallbackNarration: String,
+        sceneDurationSec: Float,
+        startOffsetSec: Float = 0.0f,
+        endMarginSec: Float = 0.08f,
+        maxWordsPerCue: Int = 5
+    ): List<TimedWordCue> {
+        val compactSegments = when {
+            fallbackNarration.isNotBlank() -> splitLongPhrase(
+                PersianSpeechNormalizer.normalizePersianGlyphs(fallbackNarration).trim(),
+                maxWordsPerCue = maxWordsPerCue
+            )
+            rawCaptions.isNotEmpty() -> rawCaptions.flatMap {
+                splitLongPhrase(
+                    PersianSpeechNormalizer.normalizePersianGlyphs(it).trim(),
+                    maxWordsPerCue = maxWordsPerCue
+                )
+            }
+            else -> emptyList()
+        }
+        val baseCues = buildTimedCues(
+            rawCaptions = compactSegments,
+            fallbackNarration = fallbackNarration,
+            sceneDurationSec = sceneDurationSec,
+            startOffsetSec = startOffsetSec,
+            endMarginSec = endMarginSec
+        )
+        return baseCues.map { cue ->
+            TimedWordCue(
+                text = cue.text,
+                startSec = cue.startSec,
+                endSec = cue.endSec,
+                words = buildTimedWords(cue)
+            )
+        }
     }
 }

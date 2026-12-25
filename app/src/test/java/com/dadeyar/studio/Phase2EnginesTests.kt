@@ -28,7 +28,7 @@ class Phase2EnginesTests {
     @Test
     fun appSettingsSeparatesEdgeTtsAndGeminiAudioEnginesAndNormalizesIranianPersian() {
         val settings = AppSettings()
-        assertEquals(AiTtsMode.EDGE_TTS, settings.aiTtsMode)
+        assertEquals(AiTtsMode.GEMINI_AUDIO, settings.aiTtsMode)
         assertEquals("edge-tts", settings.edgeTtsModelName)
         assertEquals("gemini-3.8-flash-tts", settings.geminiTtsModelName)
         assertFalse(settings.geminiTtsFallbackToEdge)

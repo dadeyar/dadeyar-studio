@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -404,6 +405,7 @@ fun MotionStudioScreen(
                         onRestart = { playTimeSec = 0f; seekNonce++; isPlaying = true },
                         onSeek = { playTimeSec = it; seekNonce++ },
                         onToggleRatio = { nextRatio -> persistProject(activeProject.copy(aspectRatio = nextRatio)) },
+                        onUpdateProject = persistProject,
                         onStartExport = startMotionExport,
                         onCancelExport = cancelMotionExport,
                         onShareExported = shareMotionExported,
@@ -547,6 +549,7 @@ fun MotionStudioScreen(
                         onRestart = { playTimeSec = 0f; seekNonce++; isPlaying = true },
                         onSeek = { playTimeSec = it; seekNonce++ },
                         onToggleRatio = { nextRatio -> persistProject(activeProject.copy(aspectRatio = nextRatio)) },
+                        onUpdateProject = persistProject,
                         onStartExport = startMotionExport,
                         onCancelExport = cancelMotionExport,
                         onShareExported = shareMotionExported,
@@ -685,6 +688,7 @@ private fun MotionPreviewColumn(
     onRestart: () -> Unit,
     onSeek: (Float) -> Unit,
     onToggleRatio: (AspectRatio) -> Unit,
+    onUpdateProject: (MotionProject) -> Unit = {},
     onStartExport: () -> Unit,
     onCancelExport: () -> Unit,
     onShareExported: (File) -> Unit,
@@ -693,6 +697,7 @@ private fun MotionPreviewColumn(
     val activeEntry = timeline.entryAt(playTimeSec)
     val overlayBmp = activeEntry?.scene?.mediaOverlay?.fileName?.let { overlayImageCache[it] }
     val previewAspect = if (project.aspectRatio == AspectRatio.PORTRAIT_9_16) 9f / 16f else 16f / 9f
+    val isWebV2 = project.renderEngine == com.dadeyar.studio.motion.model.MotionRenderEngine.MODERN_WEB_V2
 
     ToolSectionCard(modifier = modifier, accent = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
         Row(
@@ -700,7 +705,7 @@ private fun MotionPreviewColumn(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("پیش‌نمایش زنده ۶۰ فریم", style = MaterialTheme.typography.titleMedium)
+            Text(if (isWebV2) "پیش‌نمایش مدرن نسل ۲" else "پیش‌نمایش کلاسیک", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 FilterChip(
                     selected = project.aspectRatio == AspectRatio.PORTRAIT_9_16,
@@ -715,6 +720,48 @@ private fun MotionPreviewColumn(
             }
         }
 
+        // Engine switcher & SFX toggle
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(
+                selected = isWebV2,
+                onClick = { onUpdateProject(project.copy(renderEngine = com.dadeyar.studio.motion.model.MotionRenderEngine.MODERN_WEB_V2)) },
+                label = { Text("موتور مدرن (۸ سبک)") }
+            )
+            FilterChip(
+                selected = !isWebV2,
+                onClick = { onUpdateProject(project.copy(renderEngine = com.dadeyar.studio.motion.model.MotionRenderEngine.CLASSIC_NATIVE)) },
+                label = { Text("کلاسیک") }
+            )
+            FilterChip(
+                selected = project.enableSfx,
+                onClick = { onUpdateProject(project.copy(enableSfx = !project.enableSfx)) },
+                label = { Text(if (project.enableSfx) "افکت صوتی ✓" else "افکت صوتی") }
+            )
+        }
+
+        if (isWebV2) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = project.v2AutoMixStyles,
+                    onClick = { onUpdateProject(project.copy(v2AutoMixStyles = !project.v2AutoMixStyles)) },
+                    label = { Text("تنوع خودکار سبک") }
+                )
+                com.dadeyar.studio.motion.model.MotionV2Style.entries.forEach { st ->
+                    FilterChip(
+                        selected = project.v2Style == st,
+                        onClick = { onUpdateProject(project.copy(v2Style = st)) },
+                        label = { Text(st.titleFa) }
+                    )
+                }
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -724,18 +771,27 @@ private fun MotionPreviewColumn(
                 .background(Color.Black)
                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawIntoCanvas { canvas ->
-                    renderer.renderFrame(
-                        canvas = canvas.nativeCanvas,
-                        width = size.width.toInt().coerceAtLeast(1),
-                        height = size.height.toInt().coerceAtLeast(1),
-                        project = project,
-                        timeline = timeline,
-                        timeSec = playTimeSec,
-                        brandLogoBitmap = brandLogoBitmap,
-                        sceneOverlayBitmap = overlayBmp
-                    )
+            if (isWebV2) {
+                com.dadeyar.studio.ui.components.WebMotionPreviewBox(
+                    project = project,
+                    timeline = timeline,
+                    playTimeSec = playTimeSec,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawIntoCanvas { canvas ->
+                        renderer.renderFrame(
+                            canvas = canvas.nativeCanvas,
+                            width = size.width.toInt().coerceAtLeast(1),
+                            height = size.height.toInt().coerceAtLeast(1),
+                            project = project,
+                            timeline = timeline,
+                            timeSec = playTimeSec,
+                            brandLogoBitmap = brandLogoBitmap,
+                            sceneOverlayBitmap = overlayBmp
+                        )
+                    }
                 }
             }
         }

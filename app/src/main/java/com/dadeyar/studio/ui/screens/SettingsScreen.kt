@@ -196,6 +196,7 @@ fun SettingsScreen(
     }
 
     val quickModels = listOf(
+        "gemini-helium",
         "gemini-4-hydrogen",
         "gemini-2.5-flash",
         "gpt-4o",
@@ -320,7 +321,7 @@ fun SettingsScreen(
                                 savedToast = false
                             },
                             label = { Text("نام مدل هوش مصنوعی") },
-                            placeholder = { Text("gemini-4-hydrogen") },
+                            placeholder = { Text("gemini-helium") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )

@@ -41,7 +41,7 @@ class AiProviderService {
         val model = settings.aiModelName.trim()
             .takeUnless { looksLikeApiKey(it) }
             .orEmpty()
-            .ifBlank { "gemini-4-hydrogen" }
+            .ifBlank { "gemini-helium" }
 
         val res = generateText(
             settings = settings,
@@ -111,7 +111,7 @@ class AiProviderService {
         val model = settings.aiModelName.trim()
             .takeUnless { looksLikeApiKey(it) }
             .orEmpty()
-            .ifBlank { "gemini-4-hydrogen" }
+            .ifBlank { "gemini-helium" }
         val effort = settings.aiThinkingEffort
 
         return@withContext when (settings.aiProviderType) {
@@ -183,7 +183,7 @@ class AiProviderService {
 
         val sttCandidate = settings.aiSttModelName.trim().takeUnless { looksLikeApiKey(it) }.orEmpty()
         val visionCandidate = settings.aiVisionModelName.trim().takeUnless { looksLikeApiKey(it) }.orEmpty()
-        val defaultModel = settings.aiModelName.trim().takeUnless { looksLikeApiKey(it) }.orEmpty().ifBlank { "gemini-4-hydrogen" }
+        val defaultModel = settings.aiModelName.trim().takeUnless { looksLikeApiKey(it) }.orEmpty().ifBlank { "gemini-helium" }
         val model = when {
             hasAudio && !hasImage && sttCandidate.isNotBlank() && !sttCandidate.contains("whisper", ignoreCase = true) -> sttCandidate
             hasImage && visionCandidate.isNotBlank() -> visionCandidate

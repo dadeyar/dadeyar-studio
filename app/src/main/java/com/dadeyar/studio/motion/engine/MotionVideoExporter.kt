@@ -88,7 +88,9 @@ class MotionVideoExporter(private val context: Context) {
                 rawVideoAudioFile = decodedRawAudio,
                 rawVideoAudioVolume = project.rawVideoAudioVolume,
                 customMusicRecipe = project.customMusicRecipe,
-                audioSceneLeadOffsetSec = audioSceneLeadOffsetSec
+                audioSceneLeadOffsetSec = audioSceneLeadOffsetSec,
+                enableSfx = project.enableSfx,
+                defaultV2Style = project.v2Style
             )
 
             onProgress(0.15f, "فشرده‌سازی صوت AAC...")
@@ -97,24 +99,45 @@ class MotionVideoExporter(private val context: Context) {
 
             val outW = project.aspectRatio.width
             val outH = project.aspectRatio.height
-            onProgress(0.22f, "رندر سخت‌افزاری ویدئو (${outW}×${outH})...")
             coroutineContext.ensureActive()
-            encodeAndMuxVideo(
-                project = project,
-                timeline = timeline,
-                width = outW,
-                height = outH,
-                totalFrames = totalFrames,
-                fps = fps,
-                audioFormat = audioFormat,
-                audioPackets = audioPackets,
-                rawVideoFiles = rawVideoFiles,
-                sceneOverlayImageFiles = sceneOverlayImageFiles,
-                brandLogoBitmap = brandLogoBitmap,
-                outMp4 = tempFile,
-                checkActive = { coroutineContext.ensureActive() }
-            ) { videoProg ->
-                onProgress(0.22f + videoProg * 0.72f, "رندر فریم‌ها ${(videoProg * 100).toInt()}٪")
+            if (project.renderEngine == com.dadeyar.studio.motion.model.MotionRenderEngine.MODERN_WEB_V2) {
+                onProgress(0.20f, "رندر مدرن نسل ۲ (${outW}×${outH})...")
+                WebMotionVideoExporter.encodeAndMuxWebV2(
+                    context = context,
+                    project = project,
+                    timeline = timeline,
+                    width = outW,
+                    height = outH,
+                    totalFrames = totalFrames,
+                    fps = fps,
+                    audioFormat = audioFormat,
+                    audioPackets = audioPackets.map { it.data to (it.presentationTimeUs to it.flags) },
+                    rawVideoFiles = rawVideoFiles,
+                    sceneOverlayImageFiles = sceneOverlayImageFiles,
+                    outMp4 = tempFile,
+                    checkActive = { coroutineContext.ensureActive() }
+                ) { videoProg ->
+                    onProgress(0.20f + videoProg * 0.74f, "رندر مدرن ${(videoProg * 100).toInt()}٪")
+                }
+            } else {
+                onProgress(0.22f, "رندر سخت‌افزاری ویدئو (${outW}×${outH})...")
+                encodeAndMuxVideo(
+                    project = project,
+                    timeline = timeline,
+                    width = outW,
+                    height = outH,
+                    totalFrames = totalFrames,
+                    fps = fps,
+                    audioFormat = audioFormat,
+                    audioPackets = audioPackets,
+                    rawVideoFiles = rawVideoFiles,
+                    sceneOverlayImageFiles = sceneOverlayImageFiles,
+                    brandLogoBitmap = brandLogoBitmap,
+                    outMp4 = tempFile,
+                    checkActive = { coroutineContext.ensureActive() }
+                ) { videoProg ->
+                    onProgress(0.22f + videoProg * 0.72f, "رندر فریم‌ها ${(videoProg * 100).toInt()}٪")
+                }
             }
 
             coroutineContext.ensureActive()

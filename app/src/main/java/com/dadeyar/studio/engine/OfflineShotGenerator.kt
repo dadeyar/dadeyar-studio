@@ -190,6 +190,8 @@ object OfflineShotGenerator {
             showCaptions = false,
             showHeaderPill = false,
             voiceSource = MotionVoiceSource.MANUAL_MIC,
+            renderEngine = com.dadeyar.studio.motion.model.MotionRenderEngine.CLASSIC_NATIVE,
+            enableSfx = false,
             scenes = listOf(sample),
             commentCta = CommentCtaConfig(enabled = false)
         )
