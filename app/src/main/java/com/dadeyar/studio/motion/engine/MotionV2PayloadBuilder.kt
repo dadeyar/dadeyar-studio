@@ -48,12 +48,15 @@ object MotionV2PayloadBuilder {
                         add(
                             buildJsonObject {
                                 put("id", sc.id)
+                                put("orderIndex", sc.orderIndex)
                                 put("startSec", entry.startSec.toDouble())
                                 put("endSec", entry.endSec.toDouble())
                                 put("template", sc.template.name)
                                 put("headline", sc.headline)
                                 put("subheadline", sc.subheadline)
+                                put("narration", sc.narrationText)
                                 put("highlightWord", sc.highlightWord)
+                                put("sfxCue", sc.sfxCue)
                                 val styleName = sc.v2Style?.name
                                 if (styleName != null) put("v2Style", styleName) else put("v2Style", JsonNull)
                                 put("v2Layout", sc.v2Layout.name)

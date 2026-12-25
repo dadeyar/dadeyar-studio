@@ -79,12 +79,21 @@ object MotionTopicImageFetcher {
         return clean.ifBlank { "technology minimal" }
     }
 
+    private val BAD_TITLE_TOKENS = listOf(
+        "map", "flag", "coat of arms", "seal", "signature", "stamp", "poster",
+        "scan", "book", "page", "document", "letter", "newspaper", "plaque",
+        "grave", "memorial", "statue", "diagram", "flowchart", "screenshot"
+    )
+
     fun parseBestImageUrl(jsonBody: String): String? {
         val root = runCatching { json.parseToJsonElement(jsonBody).jsonObject }.getOrNull() ?: return null
         val pages = root["query"]?.jsonObject?.get("pages")?.jsonObject ?: return null
         val candidates = mutableListOf<Pair<Int, String>>()
         for ((_, pageElem) in pages) {
-            val infoArr = runCatching { pageElem.jsonObject["imageinfo"]?.jsonArray }.getOrNull() ?: continue
+            val pageObj = runCatching { pageElem.jsonObject }.getOrNull() ?: continue
+            val title = pageObj["title"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
+            if (BAD_TITLE_TOKENS.any { title.contains(it) }) continue
+            val infoArr = runCatching { pageObj["imageinfo"]?.jsonArray }.getOrNull() ?: continue
             if (infoArr.isEmpty()) continue
             val info = runCatching { infoArr[0].jsonObject }.getOrNull() ?: continue
             val mime = info["mime"]?.jsonPrimitive?.contentOrNull.orEmpty().lowercase()
@@ -97,10 +106,17 @@ object MotionTopicImageFetcher {
             val w = info["thumbwidth"]?.jsonPrimitive?.intOrNull
                 ?: info["width"]?.jsonPrimitive?.intOrNull
                 ?: 0
-            val score = when {
+            val h = info["thumbheight"]?.jsonPrimitive?.intOrNull
+                ?: info["height"]?.jsonPrimitive?.intOrNull
+                ?: w
+            if (w > 0 && w < 300) continue
+            val ratio = if (h > 0) w.toFloat() / h.toFloat() else 1f
+            if (ratio > 2.6f || ratio < 0.38f) continue
+            val logoBonus = if (title.contains("logo") || title.contains("icon")) 120 else 0
+            val score = logoBonus + when {
                 mime == "image/png" -> 300 + minOf(w, 900) / 10
-                mime == "image/jpeg" -> 200 + minOf(w, 900) / 10
-                else -> 100
+                mime == "image/jpeg" -> 220 + minOf(w, 900) / 10
+                else -> 120
             }
             candidates.add(score to url)
         }

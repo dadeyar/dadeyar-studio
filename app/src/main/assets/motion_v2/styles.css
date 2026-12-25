@@ -752,3 +752,285 @@ html, body {
   transform: translate(-50%, -50%) scale(0);
   display: none;
 }
+
+/* ==================== V3.0 KINETIC BEAT-DRIVEN COMPONENTS (s1 / s2 / s3 inspired!) ==================== */
+
+/* Floating Brand / Topic Pill Header (s2_grid.jpg) */
+.kb-top-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 32px;
+  border-radius: 22px;
+  background: #FFFFFF;
+  color: #0F172A;
+  border: 3px solid #0F172A;
+  font-size: 32px;
+  font-weight: 900;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14);
+}
+
+/* Flow Board Transform Cards (Source -> Arrow -> Target + Push-Up Mockup!) */
+.kb-board-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 940px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+}
+#stage.landscape .kb-board-wrap { max-width: 1380px; gap: 16px; }
+.kb-pair {
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 88px;
+  align-items: center;
+}
+#stage.landscape .kb-pair { gap: 120px; }
+.kb-node-card {
+  background: #FFFFFF;
+  color: #0F172A;
+  border: 3.5px solid #0F172A;
+  border-radius: 30px;
+  padding: 28px 26px;
+  text-align: center;
+  box-shadow: 10px 14px 0 rgba(15, 23, 42, 0.10);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.kb-sticker-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  max-width: 900px;
+}
+.kb-sticker {
+  padding: 13px 28px;
+  border-radius: 16px;
+  font-size: 28px;
+  font-weight: 900;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.16);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+}
+.kb-sticker.amber { background: #FBBF24; color: #0F172A; border: 3px solid #0F172A; }
+.kb-sticker.rose { background: #F43F5E; color: #FFFFFF; border: 3px solid #881337; }
+.kb-sticker.ink { background: #0F172A; color: #FFFFFF; border: 3px solid #334155; }
+.kb-sticker.emerald { background: #10B981; color: #FFFFFF; border: 3px solid #065F46; }
+.kb-sticker.blue { background: #2563EB; color: #FFFFFF; border: 3px solid #1E3A8A; }
+
+/* Browser / App Mockup Window (s2_grid.jpg bottom + s3_grid.jpg) */
+.kb-browser {
+  width: 100%;
+  max-width: 900px;
+  background: #FFFFFF;
+  color: #0F172A;
+  border: 4px solid #0F172A;
+  border-radius: 30px;
+  overflow: hidden;
+  box-shadow: 0 28px 64px rgba(15, 23, 42, 0.22);
+}
+#stage.landscape .kb-browser { max-width: 1180px; }
+.kb-browser.dark {
+  background: #0F172A;
+  color: #F8FAFC;
+  border-color: #334155;
+}
+.kb-b-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 24px;
+  border-bottom: 3px solid currentColor;
+  font-size: 21px;
+  font-weight: 700;
+  opacity: 0.92;
+}
+.kb-b-dots { display: flex; gap: 9px; direction: ltr; }
+.kb-b-dots span { width: 14px; height: 14px; border-radius: 99px; display: block; }
+.kb-b-body {
+  padding: 28px 30px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  min-height: 280px;
+  position: relative;
+}
+#stage.landscape .kb-b-body { min-height: 200px; padding: 20px 28px; }
+
+/* Orbital Hub (s1_grid.jpg) */
+.orb-stage {
+  position: relative;
+  width: 880px;
+  height: 700px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#stage.landscape .orb-stage { width: 1120px; height: 520px; }
+.orb-core {
+  width: 240px;
+  height: 240px;
+  border-radius: 62px;
+  background: radial-gradient(circle at 35% 30%, #FDE047 0%, #F97316 48%, #EC4899 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 80px rgba(249, 115, 22, 0.55), 0 0 0 18px rgba(251, 191, 36, 0.14);
+  z-index: 4;
+  position: relative;
+}
+.orb-ring {
+  position: absolute;
+  border-radius: 999px;
+  border: 2.5px solid rgba(251, 191, 36, 0.32);
+  pointer-events: none;
+}
+.orb-callout {
+  position: absolute;
+  padding: 14px 26px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #FFFFFF;
+  border: 2.5px solid rgba(251, 191, 36, 0.65);
+  font-size: 25px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+  z-index: 6;
+  max-width: 320px;
+}
+.orb-sticker-free {
+  position: absolute;
+  width: 142px;
+  height: 142px;
+  border-radius: 999px;
+  background: #FBBF24;
+  color: #0F172A;
+  border: 5px solid #0F172A;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 29px;
+  line-height: 1.15;
+  box-shadow: 0 18px 36px rgba(251, 191, 36, 0.35);
+  z-index: 7;
+}
+.orb-meter-row {
+  width: 100%;
+  max-width: 820px;
+  background: rgba(19, 29, 52, 0.92);
+  border: 2.5px solid rgba(148, 163, 184, 0.28);
+  border-radius: 22px;
+  padding: 18px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.orb-meter-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 27px;
+  font-weight: 900;
+  color: #F8FAFC;
+}
+.orb-meter-track {
+  width: 100%;
+  height: 14px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.orb-meter-fill { height: 100%; border-radius: 99px; }
+
+/* Live Typing Blueprint Input Box (s3_grid.jpg) */
+.bp-num-ring {
+  position: relative;
+  width: 260px;
+  height: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 112px;
+  font-weight: 900;
+}
+.bp-input-box {
+  width: 100%;
+  max-width: 860px;
+  background: #FFFFFF;
+  color: #0F172A;
+  border: 4px solid #0F172A;
+  border-radius: 28px;
+  padding: 28px 34px;
+  font-size: 36px;
+  font-weight: 900;
+  text-align: right;
+  box-shadow: 0 22px 46px rgba(15, 23, 42, 0.12);
+  min-height: 138px;
+  position: relative;
+}
+.bp-input-label {
+  font-size: 20px;
+  font-weight: 700;
+  color: #64748B;
+  margin-bottom: 10px;
+}
+.typing-caret {
+  display: inline-block;
+  width: 4px;
+  height: 38px;
+  background: #2563EB;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+
+/* Before/After Comparison inside Non-Coding SPLIT_TABLET_DIFF */
+.cmp-line {
+  border-radius: 16px;
+  padding: 13px 16px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.42;
+}
+.cmp-line.bad { background: rgba(244, 63, 94, 0.18); color: #FECDD3; border-right: 5px solid #F43F5E; }
+.cmp-line.good { background: rgba(16, 185, 129, 0.18); color: #A7F3D0; border-right: 5px solid #10B981; }
+
+/* Giant Poster Words (s1_grid.jpg frame 6) */
+.poster-word {
+  font-size: 98px;
+  font-weight: 900;
+  line-height: 1.15;
+  color: #FFFFFF;
+  text-shadow: 0 8px 0 #0F172A, 0 18px 40px rgba(15, 23, 42, 0.35);
+}
+#stage.landscape .poster-word { font-size: 74px; }
+.poster-word.ink { color: #0F172A; text-shadow: none; }
+
+/* Full-width kinetic sub-stage backdrop */
+.kb-full-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 146px 56px 210px;
+  gap: 26px;
+}
+#stage.landscape .kb-full-layer { padding: 100px 92px 130px; gap: 16px; }
+

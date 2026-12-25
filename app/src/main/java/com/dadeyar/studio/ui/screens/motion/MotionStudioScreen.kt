@@ -1451,6 +1451,7 @@ private fun MotionScenesAndTemplatesTab(
     var showTemplatePicker by remember { mutableStateOf(false) }
     var showOverlayUpscaleDialog by remember { mutableStateOf(false) }
     var fetchingWebImage by remember { mutableStateOf(false) }
+    var generatingAiImage by remember { mutableStateOf(false) }
     var synthesizingVoice by remember { mutableStateOf(false) }
     var synthesizingAll by remember { mutableStateOf(false) }
     var isRecordingMic by remember { mutableStateOf(false) }
@@ -1937,7 +1938,49 @@ private fun MotionScenesAndTemplatesTab(
                 Text(if (scene.mediaOverlay?.fileName != null) "تغییر تصویر" else "افزودن تصویر به سکانس")
             }
             OutlinedButton(
-                enabled = !fetchingWebImage,
+                enabled = !generatingAiImage && !fetchingWebImage,
+                onClick = {
+                    scope.launch {
+                        generatingAiImage = true
+                        val topicHint = com.dadeyar.studio.motion.network.MotionTopicImageFetcher.buildSearchQuery(
+                            headline = scene.headline,
+                            narration = scene.narrationText,
+                            highlightWord = scene.highlightWord
+                        )
+                        val promptEn = "Clean modern flat editorial vector illustration about $topicHint, bold vibrant colors, high contrast, minimal clean composition, centered subject, NO text, NO letters, NO watermark"
+                        val fileName = "ov_ai_${scene.id}_${System.currentTimeMillis()}.png"
+                        val dest = motionStorage.overlayFile(fileName)
+                        com.dadeyar.studio.network.AiImageGeneratorService()
+                            .generateImage(
+                                settings = settings,
+                                promptEn = promptEn,
+                                aspectRatio = project.aspectRatio,
+                                outImageFile = dest
+                            )
+                            .onSuccess {
+                                val list = project.scenes.toMutableList()
+                                val curOv = scene.mediaOverlay ?: SceneMediaOverlay()
+                                list[safeIdx] = scene.copy(mediaOverlay = curOv.copy(fileName = fileName, isVideo = false))
+                                onUpdateProject(project.copy(scenes = list))
+                                onShowMessage("تصویر هوشمند اختصاصی سکانس ساخته شد ✅")
+                            }
+                            .onFailure { err ->
+                                onShowMessage(err.message ?: "ساخت تصویر هوشمند ناموفق بود")
+                            }
+                        generatingAiImage = false
+                    }
+                }
+            ) {
+                if (generatingAiImage) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(if (generatingAiImage) "در حال ساخت..." else "ساخت تصویر هوشمند AI")
+            }
+            OutlinedButton(
+                enabled = !fetchingWebImage && !generatingAiImage,
                 onClick = {
                     scope.launch {
                         fetchingWebImage = true

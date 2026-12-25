@@ -53,43 +53,50 @@ object MotionSfxSynthesizer {
                 addPop(leftBuf, rightBuf, start + 0.32f + c * 0.28f, 480f + c * 90f, 0.12f)
             }
 
-            // 3b. Subtle mid-shot card/checklist pops on longer shots (> 6s)
+            // 3b. Dynamic kinetic beat pops aligned with v3.0.0 visual action cadence (~every 1.6s)
             val sceneDur = (entry.endSec - entry.startSec).coerceAtLeast(0f)
-            if (sceneDur >= 6.0f) {
-                var beatT = 2.6f
+            val layoutName = entry.scene.v2Layout.name
+            if (sceneDur >= 4.5f) {
+                var beatT = 1.4f
                 var beatIdx = 0
-                while (beatT < sceneDur - 1.2f && beatIdx < 4) {
-                    addPop(leftBuf, rightBuf, start + beatT, 540f + (beatIdx % 3) * 85f, 0.085f)
-                    beatT += 2.6f
+                while (beatT < sceneDur - 0.9f && beatIdx < 6) {
+                    addPop(leftBuf, rightBuf, start + beatT, 490f + (beatIdx % 4) * 75f, 0.095f)
+                    beatT += 1.65f
                     beatIdx++
                 }
             }
 
-            // 4. Optional signature cue (stamp / approval click+chime / finale resolve)
-            val layoutName = entry.scene.v2Layout.name
+            // 4. Optional signature cue & v3.0.0 mid-shot stage transitions
             val isLast = idx == timeline.entries.lastIndex
             when {
+                layoutName == "HERO_HOOK" && sceneDur >= 6.5f ->
+                    addWhoosh(leftBuf, rightBuf, start + sceneDur * 0.59f, 0.36f, 0.17f, upward = true)
+                layoutName == "NODE_CONNECTOR" && sceneDur >= 5.5f -> {
+                    addMarkerScratch(leftBuf, rightBuf, start + sceneDur * 0.51f, 0.45f, 0.085f)
+                    addWhoosh(leftBuf, rightBuf, start + sceneDur * 0.61f, 0.38f, 0.18f, upward = true)
+                }
+                (layoutName == "TIMELINE_STEPS" || layoutName == "CHECKLIST_NOTE") && sceneDur >= 5.2f ->
+                    addWhoosh(leftBuf, rightBuf, start + sceneDur * 0.31f, 0.34f, 0.16f, upward = false)
                 cue == "stamp" || layoutName == "QUOTE_STAMP" || style == MotionV2Style.VINTAGE_EDITORIAL ->
-                    addStampThud(leftBuf, rightBuf, start + (sceneDur * 0.36f).coerceIn(0.8f, 2.1f), 0.20f)
+                    addStampThud(leftBuf, rightBuf, start + (sceneDur * 0.34f).coerceIn(0.8f, 1.9f), 0.21f)
                 layoutName == "SPLIT_TABLET_DIFF" -> {
-                    val clickAt = (sceneDur * 0.62f).coerceIn(2.6f, (sceneDur - 0.9f).coerceAtLeast(2.6f))
-                    addClick(leftBuf, rightBuf, start + clickAt, 0.22f)
-                    addChime(leftBuf, rightBuf, start + clickAt + 0.08f, floatArrayOf(587.33f, 880.0f), 0.15f, 0.65f)
+                    val clickAt = (sceneDur * 0.64f).coerceIn(2.4f, (sceneDur - 0.85f).coerceAtLeast(2.4f))
+                    addClick(leftBuf, rightBuf, start + clickAt, 0.23f)
+                    addChime(leftBuf, rightBuf, start + clickAt + 0.08f, floatArrayOf(587.33f, 880.0f), 0.16f, 0.65f)
                 }
                 isLast -> {
-                    val clickAt = if (sceneDur >= 4.8f) sceneDur * 0.78f else (sceneDur * 0.60f).coerceAtLeast(1.4f)
-                    val safeClick = clickAt.coerceAtMost((sceneDur - 0.8f).coerceAtLeast(0.4f))
-                    if (sceneDur >= 4.8f) {
-                        addWhoosh(leftBuf, rightBuf, start + sceneDur * 0.45f, 0.40f, 0.18f, upward = false)
+                    val clickAt = if (sceneDur >= 4.4f) sceneDur * 0.78f else (sceneDur * 0.60f).coerceAtLeast(1.3f)
+                    val safeClick = clickAt.coerceAtMost((sceneDur - 0.75f).coerceAtLeast(0.4f))
+                    if (sceneDur >= 4.4f) {
+                        addWhoosh(leftBuf, rightBuf, start + sceneDur * 0.45f, 0.40f, 0.19f, upward = false)
                     }
-                    addClick(leftBuf, rightBuf, start + safeClick, 0.22f)
-                    addChime(leftBuf, rightBuf, start + safeClick + 0.06f, floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f), 0.16f, 0.95f)
+                    addClick(leftBuf, rightBuf, start + safeClick, 0.23f)
+                    addChime(leftBuf, rightBuf, start + safeClick + 0.06f, floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f), 0.17f, 0.95f)
                 }
-                cue == "click" -> {
+                cue == "click" ->
                     addClick(leftBuf, rightBuf, start + 1.45f, 0.22f)
-                }
                 cue == "chime" ->
-                    addChime(leftBuf, rightBuf, start + 1.15f, floatArrayOf(587.33f, 880.0f), 0.14f, 0.60f)
+                    addChime(leftBuf, rightBuf, start + 1.15f, floatArrayOf(587.33f, 880.0f), 0.15f, 0.60f)
             }
         }
     }

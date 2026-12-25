@@ -156,6 +156,7 @@ class MotionV2EngineTests {
         assertEquals(8, entries.size)
         assertEquals("NIGHT_TO_DAWN", entries[5].jsonObject["v2Style"]!!.jsonPrimitive.content)
         assertEquals("۲۳:۳۰", entries[5].jsonObject["timeLabel"]!!.jsonPrimitive.content)
+        assertTrue(entries[0].jsonObject["narration"]!!.jsonPrimitive.content.contains("زیرنویس"))
         assertTrue(entries[0].jsonObject["cues"]!!.jsonArray.isNotEmpty())
 
         val landscape = portrait.copy(aspectRatio = AspectRatio.LANDSCAPE_16_9)
@@ -299,7 +300,12 @@ class MotionV2EngineTests {
                     "imageinfo": [{"mime": "image/jpeg", "thumburl": "https://example.com/photo.jpg", "thumbwidth": 800}]
                   },
                   "3": {
-                    "imageinfo": [{"mime": "image/png", "thumburl": "https://example.com/logo.png", "thumbwidth": 640}]
+                    "title": "File:Brand logo.png",
+                    "imageinfo": [{"mime": "image/png", "thumburl": "https://example.com/logo.png", "thumbwidth": 640, "thumbheight": 640}]
+                  },
+                  "4": {
+                    "title": "File:Iran map scan.png",
+                    "imageinfo": [{"mime": "image/png", "thumburl": "https://example.com/bad_map.png", "thumbwidth": 900, "thumbheight": 600}]
                   }
                 }
               }
