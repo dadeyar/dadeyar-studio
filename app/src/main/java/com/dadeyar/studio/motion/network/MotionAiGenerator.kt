@@ -5,8 +5,12 @@ import com.dadeyar.studio.data.SceneTransitionStyle
 import com.dadeyar.studio.motion.model.ColorTheme
 import com.dadeyar.studio.motion.model.MotionBgmStyle
 import com.dadeyar.studio.motion.model.MotionProject
+import com.dadeyar.studio.motion.model.MotionRenderEngine
 import com.dadeyar.studio.motion.model.MotionSceneCardItem
 import com.dadeyar.studio.motion.model.MotionSceneItem
+import com.dadeyar.studio.motion.model.MotionV2Layout
+import com.dadeyar.studio.motion.model.MotionV2Style
+import com.dadeyar.studio.motion.model.MotionVoiceSource
 import com.dadeyar.studio.motion.model.SceneTemplate
 import com.dadeyar.studio.network.AiProviderService
 import kotlinx.serialization.json.Json
@@ -30,13 +34,39 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
             return Result.failure(IllegalArgumentException("موضوع ویدئو را بنویسید."))
         }
         val targetScenes = requestedSceneCount.coerceIn(2, 15)
+        val isWebV2 = currentProject.renderEngine == MotionRenderEngine.MODERN_WEB_V2
 
         val allTemplateNames = SceneTemplate.entries.joinToString(", ") { it.name }
         val allThemeNames = ColorTheme.entries.joinToString(", ") { "${it.name} (${it.styleBadgeFa})" }
         val allTransitions = SceneTransitionStyle.entries.joinToString(", ") { it.name }
+        val allV2Styles = MotionV2Style.entries.joinToString(", ") { "${it.name} (${it.titleFa}: ${it.subtitleFa})" }
+        val allV2Layouts = MotionV2Layout.entries.filter { it != MotionV2Layout.AUTO }.joinToString(", ") { "${it.name} (${it.titleFa})" }
+
+        val voiceDirection = when (currentProject.voiceSource) {
+            MotionVoiceSource.GEMINI_AUDIO_TTS ->
+                "Write narration strictly in natural, warm, conversational Iranian Tehrani Persian (NEVER Afghan Dari/Tajik vocabulary). Do NOT add unnecessary Arabic diacritics/tashkeel or artificial sukun/tanwin because Google Gemini TTS understands fluent Persian natively; use only natural punctuation (، . ؟ !) and short punchy sentences."
+            else ->
+                "Write narration strictly in fluent contemporary Iranian Tehrani Persian (NEVER Afghan Dari/Tajik vocabulary), with light clarifying diacritics only (کسره اضافه و رفع ابهام، بدون سکون/تنوین غیرطبیعی) and natural punctuation so edge-tts pronounces every sentence smoothly."
+        }
+
+        val v2Direction = if (isWebV2) {
+            """
+            - Visual Engine V2 is ACTIVE! Pick cohesive, varied visual direction across shots:
+              * Available "v2Style" values (use ALL harmoniously or alternate thoughtfully when autoMix=${currentProject.v2AutoMixStyles}, preferred default=${currentProject.v2Style.name}): [$allV2Styles]
+              * Available "v2Layout" values (do NOT repeat the same layout consecutively): [$allV2Layouts]
+              * "highlightWord": EXACTLY 1-2 key Persian words copied verbatim from "headline" to circle/highlight with a hand-drawn marker oval.
+              * "sfxCue": one of "whoosh", "pop", "marker", "click", "paper", "stamp", "chime".
+              * "timeLabel": short time badge like "۲۳:۰۰" or "۰۷:۳۰" ONLY when v2Style is NIGHT_TO_DAWN (otherwise "").
+              * Keep copy ultra-concise for crisp motion graphics: headline <= 7 words, subheadline <= 10 words, each card title <= 5 words, card subtitle <= 8 words, 0 emojis inside headlines or card titles.
+              * For the opening shot (index 0), favor HERO_HOOK. For the closing shot (index ${targetScenes - 1}), favor OUTRO_CTA.
+              * When autoMix is false, keep v2Style fixed to "${currentProject.v2Style.name}".
+            """.trimIndent()
+        } else {
+            "- Keep headlines punchy and concise (<= 7 words), subheadline <= 10 words, card title <= 5 words."
+        }
 
         val systemPrompt = """
-            You are an expert Iranian Persian social media motion graphics scriptwriter and director.
+            You are an expert Iranian Persian social media motion graphics scriptwriter and art director.
             Output ONLY valid JSON with this exact schema:
             {
               "title": "short Persian title",
@@ -44,128 +74,231 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
               "theme": "exact enum name from ColorTheme list",
               "transitionStyle": "exact enum name from SceneTransitionStyle list",
               "bgmStyle": "UPBEAT_REELS | MODERN_TECH | CALM_EDU",
+              "v2Style": "exact enum name from MotionV2Style list",
               "instagramCaption": "engaging Persian caption with 4 relevant hashtags",
               "ctaKeyword": "short 1-word Persian comment keyword",
               "scenes": [
                 {
                   "template": "exact enum name from SceneTemplate list",
-                  "headline": "punchy Persian headline",
-                  "subheadline": "short Persian subheadline",
-                  "narrationText": "natural spoken Iranian Persian narration (2-3 sentences)",
+                  "v2Style": "exact enum name from MotionV2Style list",
+                  "v2Layout": "exact enum name from MotionV2Layout list",
+                  "headline": "punchy Persian headline (max 7 words, NO emojis)",
+                  "subheadline": "short Persian subheadline (max 10 words)",
+                  "highlightWord": "1-2 key words from headline",
+                  "sfxCue": "whoosh | pop | marker | click | paper | stamp | chime",
+                  "timeLabel": "",
+                  "narrationText": "natural spoken Iranian Persian narration (2-3 crisp sentences)",
                   "captions": ["short subtitle line 1", "short subtitle line 2"],
                   "cards": [
-                    {"title": "short title", "subtitle": "short desc", "badge": "جدید", "iconText": "✨"}
+                    {"title": "short title (max 5 words)", "subtitle": "short desc (max 8 words)", "badge": "جدید", "iconText": ""}
                   ],
-                  "durationSec": 6.5
+                  "durationSec": 6.0
                 }
               ]
             }
             Design rules:
-            - Pick EXACTLY $targetScenes diverse templates matching $targetScenes distinct scenes in the "scenes" array from: [$allTemplateNames]
-            - Pick matching visual theme from: [$allThemeNames] (consider light editorial/pastel/minimal themes for lifestyle, beauty, education, cafe; dark neon/brutalist/crimson for tech, cinema, bold hooks!)
-            - Pick transition from: [$allTransitions]
-            - Write narration strictly in fluent contemporary Iranian Tehrani Persian (NEVER Afghan Dari/Tajik vocabulary), with light clarifying diacritics only (کسره اضافه و رفع ابهام، بدون سکون/تنوین غیرطبیعی) and natural punctuation so edge-tts pronounces every sentence smoothly.
+            - Output EXACTLY $targetScenes distinct scenes in the "scenes" array.
+            - Pick diverse "template" values from: [$allTemplateNames]
+            - Pick matching visual "theme" from: [$allThemeNames]
+            - Pick "transitionStyle" from: [$allTransitions]
+            - For each scene, provide 2 to 4 crisp cards unless the layout is HERO_HOOK or OUTRO_CTA (which use 1-3 cards).
+            $v2Direction
+            - $voiceDirection
         """.trimIndent()
 
         val res = aiService.generateText(
             settings = settings,
             systemPrompt = systemPrompt,
-            userPrompt = "موضوع ریلز / موشن‌گرافیک: $cleanTopic\nفرمت خروجی: ${currentProject.aspectRatio.labelFa}\nتعداد سکانس دقیق مورد نیاز: $targetScenes شات"
+            userPrompt = "موضوع ریلز / موشن‌گرافیک: $cleanTopic\nفرمت خروجی: ${currentProject.aspectRatio.labelFa}\nموتور رندر: ${currentProject.renderEngine.titleFa}\nسبک پیش‌فرض V2: ${currentProject.v2Style.name} (${currentProject.v2Style.titleFa})\nتنوع خودکار سبک‌ها: ${if (currentProject.v2AutoMixStyles) "فعال" else "ثابت"}\nتعداد سکانس دقیق مورد نیاز: $targetScenes شات"
         )
 
         return res.mapCatching { raw ->
-            val cleaned = extractJsonObject(raw)
-            val root = json.parseToJsonElement(cleaned).jsonObject
+            parseAiResponse(raw, currentProject, cleanTopic, targetScenes)
+        }
+    }
 
-            val title = root["title"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: cleanTopic.take(36)
-            val header = root["headerLabel"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: title.take(28)
-            val theme = runCatching { ColorTheme.valueOf(root["theme"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
-                .getOrDefault(currentProject.theme)
-            val transition = runCatching { SceneTransitionStyle.valueOf(root["transitionStyle"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
-                .getOrDefault(currentProject.transitionStyle)
-            val bgm = runCatching { MotionBgmStyle.valueOf(root["bgmStyle"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
-                .getOrDefault(currentProject.bgmStyle)
-            val igCap = root["instagramCaption"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val ctaKw = root["ctaKeyword"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
-                ?: currentProject.commentCta.keyword
+    internal fun parseAiResponse(
+        raw: String,
+        currentProject: MotionProject,
+        cleanTopic: String,
+        targetScenes: Int
+    ): MotionProject {
+        val cleaned = extractJsonObject(raw)
+        val root = json.parseToJsonElement(cleaned).jsonObject
 
-            val scenesArray = root["scenes"]?.jsonArray.orEmpty()
-            val parsedScenes = scenesArray.mapIndexedNotNull { idx, elem ->
-                val obj = elem.jsonObject
-                val tpl = runCatching { SceneTemplate.valueOf(obj["template"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
-                    .getOrDefault(SceneTemplate.HERO_LOGO)
-                val cards = obj["cards"]?.jsonArray?.map { ce ->
-                    val c = ce.jsonObject
-                    MotionSceneCardItem(
-                        title = c["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        subtitle = c["subtitle"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                        badge = c["badge"]?.jsonPrimitive?.contentOrNull ?: "فعال",
-                        iconText = c["iconText"]?.jsonPrimitive?.contentOrNull ?: "✨"
-                    )
-                }.orEmpty()
-                val caps = obj["captions"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
-                val dur = obj["durationSec"]?.jsonPrimitive?.contentOrNull?.toFloatOrNull()?.coerceIn(3f, 15f) ?: 6.0f
-                MotionSceneItem(
-                    orderIndex = idx,
-                    template = tpl,
-                    headline = obj["headline"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    subheadline = obj["subheadline"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    narrationText = obj["narrationText"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    captions = caps,
-                    cards = cards,
-                    durationSec = dur
-                )
+        val title = root["title"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: cleanTopic.take(36)
+        val header = root["headerLabel"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: title.take(28)
+        val theme = runCatching { ColorTheme.valueOf(root["theme"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
+            .getOrDefault(currentProject.theme)
+        val transition = runCatching { SceneTransitionStyle.valueOf(root["transitionStyle"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
+            .getOrDefault(currentProject.transitionStyle)
+        val bgm = runCatching { MotionBgmStyle.valueOf(root["bgmStyle"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
+            .getOrDefault(currentProject.bgmStyle)
+        val rootV2Style = runCatching { MotionV2Style.valueOf(root["v2Style"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
+            .getOrDefault(currentProject.v2Style)
+        val igCap = root["instagramCaption"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val ctaKw = root["ctaKeyword"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+            ?: currentProject.commentCta.keyword
+
+        val validLayouts = MotionV2Layout.entries.filter { it != MotionV2Layout.AUTO }
+        val allowedSfx = setOf("whoosh", "pop", "marker", "click", "paper", "stamp", "chime")
+        val allStyles = MotionV2Style.entries
+
+        val scenesArray = root["scenes"]?.jsonArray.orEmpty()
+        val expectedLastIdx = maxOf(scenesArray.lastIndex, targetScenes - 1)
+        val parsedScenes = scenesArray.mapIndexedNotNull { idx, elem ->
+            val obj = elem.jsonObject
+            val tpl = runCatching { SceneTemplate.valueOf(obj["template"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
+                .getOrDefault(SceneTemplate.HERO_LOGO)
+            val sceneStyleRaw = obj["v2Style"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val parsedStyle = runCatching { MotionV2Style.valueOf(sceneStyleRaw) }.getOrNull()
+            val effectiveStyle = when {
+                !currentProject.v2AutoMixStyles -> rootV2Style
+                parsedStyle != null -> parsedStyle
+                else -> allStyles[(rootV2Style.ordinal + idx) % allStyles.size]
             }
+            val parsedLayout = runCatching { MotionV2Layout.valueOf(obj["v2Layout"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
+                .getOrDefault(MotionV2Layout.AUTO)
+            val fallbackLayout = when (idx) {
+                0 -> MotionV2Layout.HERO_HOOK
+                expectedLastIdx -> MotionV2Layout.OUTRO_CTA
+                else -> validLayouts[idx % validLayouts.size]
+            }
+            val finalLayout = if (parsedLayout == MotionV2Layout.AUTO) fallbackLayout else parsedLayout
+            val headline = obj["headline"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+            val rawHighlight = obj["highlightWord"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+            val highlightWord = rawHighlight.ifBlank {
+                pickHighlightFallback(headline)
+            }
+            val rawSfx = obj["sfxCue"]?.jsonPrimitive?.contentOrNull.orEmpty().trim().lowercase()
+            val sfxCue = if (rawSfx in allowedSfx) rawSfx else defaultSfxForStyle(effectiveStyle, idx, expectedLastIdx)
+            val timeLabel = obj["timeLabel"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+                .ifBlank { if (effectiveStyle == MotionV2Style.NIGHT_TO_DAWN) defaultTimeLabel(idx, maxOf(scenesArray.size, targetScenes)) else "" }
 
-            require(parsedScenes.isNotEmpty()) { "سکانسی در خروجی هوش مصنوعی یافت نشد." }
-            val normalizedScenes = normalizeSceneCount(parsedScenes, targetScenes, cleanTopic)
-
-            currentProject.copy(
-                title = title,
-                topic = cleanTopic,
-                headerLabel = header,
-                theme = theme,
-                transitionStyle = transition,
-                bgmStyle = bgm,
-                requestedSceneCount = targetScenes,
-                instagramCaption = igCap.ifBlank { currentProject.instagramCaption },
-                commentCta = currentProject.commentCta.copy(keyword = ctaKw),
-                scenes = normalizedScenes
+            val cards = obj["cards"]?.jsonArray?.map { ce ->
+                val c = ce.jsonObject
+                MotionSceneCardItem(
+                    title = c["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    subtitle = c["subtitle"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    badge = c["badge"]?.jsonPrimitive?.contentOrNull ?: "فعال",
+                    iconText = c["iconText"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                )
+            }.orEmpty()
+            val caps = obj["captions"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+            val dur = obj["durationSec"]?.jsonPrimitive?.contentOrNull?.toFloatOrNull()?.coerceIn(3f, 15f) ?: 6.0f
+            MotionSceneItem(
+                orderIndex = idx,
+                template = tpl,
+                headline = headline,
+                subheadline = obj["subheadline"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                narrationText = obj["narrationText"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                captions = caps,
+                cards = cards,
+                durationSec = dur,
+                highlightWord = highlightWord,
+                v2Style = effectiveStyle,
+                v2Layout = finalLayout,
+                sfxCue = sfxCue,
+                timeLabel = timeLabel
             )
         }
+
+        require(parsedScenes.isNotEmpty()) { "سکانسی در خروجی هوش مصنوعی یافت نشد." }
+        val normalizedScenes = normalizeSceneCount(
+            scenes = parsedScenes,
+            targetCount = targetScenes,
+            topic = cleanTopic,
+            defaultStyle = rootV2Style,
+            autoMixStyles = currentProject.v2AutoMixStyles
+        )
+
+        return currentProject.copy(
+            title = title,
+            topic = cleanTopic,
+            headerLabel = header,
+            theme = theme,
+            transitionStyle = transition,
+            bgmStyle = bgm,
+            v2Style = rootV2Style,
+            requestedSceneCount = targetScenes,
+            instagramCaption = igCap.ifBlank { currentProject.instagramCaption },
+            commentCta = currentProject.commentCta.copy(keyword = ctaKw),
+            scenes = normalizedScenes
+        )
     }
 
     private fun normalizeSceneCount(
         scenes: List<MotionSceneItem>,
         targetCount: Int,
-        topic: String
+        topic: String,
+        defaultStyle: MotionV2Style,
+        autoMixStyles: Boolean
     ): List<MotionSceneItem> {
         if (scenes.size == targetCount) return scenes.mapIndexed { idx, s -> s.copy(orderIndex = idx) }
         if (scenes.size > targetCount) return scenes.take(targetCount).mapIndexed { idx, s -> s.copy(orderIndex = idx) }
         val extras = mutableListOf<MotionSceneItem>()
         extras.addAll(scenes)
         val templates = SceneTemplate.entries
+        val styles = MotionV2Style.entries
+        val layouts = listOf(
+            MotionV2Layout.NODE_CONNECTOR,
+            MotionV2Layout.CHECKLIST_NOTE,
+            MotionV2Layout.TIMELINE_STEPS,
+            MotionV2Layout.CHART_METRICS,
+            MotionV2Layout.SPLIT_TABLET_DIFF,
+            MotionV2Layout.QUOTE_STAMP
+        )
         val startOffset = scenes.size
         while (extras.size < targetCount) {
             val idx = extras.size
+            val isLast = idx == targetCount - 1
             val tpl = templates[(startOffset + idx * 3) % templates.size]
+            val style = if (autoMixStyles) styles[(defaultStyle.ordinal + idx) % styles.size] else defaultStyle
+            val layout = if (isLast) MotionV2Layout.OUTRO_CTA else layouts[idx % layouts.size]
+            val headline = if (isLast) "همین حالا شروع کن" else "گام ${idx + 1}: اجرای سریع"
             extras.add(
                 MotionSceneItem(
                     orderIndex = idx,
                     template = tpl,
-                    headline = if (idx == targetCount - 1) "جمع‌بندی و اقدام نهایی" else "نکته کلیدی ${idx + 1}",
+                    headline = headline,
                     subheadline = topic.take(40),
-                    narrationText = if (idx == targetCount - 1) {
+                    narrationText = if (isLast) {
                         "برای دریافت اطلاعات بیشتر و استفاده از «${topic.take(36)}»، همین حالا اقدام کنید."
                     } else {
                         "در بخش ${idx + 1} به جزئیات کاربردی «${topic.take(36)}» می‌پردازیم."
                     },
-                    captions = listOf("نکته ${idx + 1}", topic.take(28)),
-                    durationSec = 5.5f
+                    captions = listOf(if (isLast) "اقدام نهایی" else "گام ${idx + 1}", topic.take(28)),
+                    durationSec = 5.5f,
+                    highlightWord = if (isLast) "شروع" else "سریع",
+                    v2Style = style,
+                    v2Layout = layout,
+                    sfxCue = defaultSfxForStyle(style, idx, targetCount - 1),
+                    timeLabel = if (style == MotionV2Style.NIGHT_TO_DAWN) defaultTimeLabel(idx, targetCount) else ""
                 )
             )
         }
         return extras
+    }
+
+    private fun pickHighlightFallback(headline: String): String {
+        val words = headline.split(Regex("\\s+")).filter { it.length >= 3 }
+        return words.lastOrNull().orEmpty()
+    }
+
+    private fun defaultSfxForStyle(style: MotionV2Style, idx: Int, lastIdx: Int): String = when {
+        idx == lastIdx -> "click"
+        style == MotionV2Style.PAPER_COLLAGE -> "paper"
+        style == MotionV2Style.VINTAGE_EDITORIAL -> "stamp"
+        style == MotionV2Style.MINIMAL_BLUEPRINT || style == MotionV2Style.CREAM_GRID_EDU -> "marker"
+        style == MotionV2Style.NIGHT_TO_DAWN -> "chime"
+        idx == 0 -> "whoosh"
+        else -> "pop"
+    }
+
+    private fun defaultTimeLabel(idx: Int, count: Int): String {
+        val labels = listOf("۲۳:۰۰", "۰۱:۳۰", "۰۴:۰۰", "۰۶:۰۰", "۰۷:۳۰")
+        val pos = if (count <= 1) 0 else ((idx.toFloat() / (count - 1).coerceAtLeast(1)) * labels.lastIndex).toInt()
+        return labels[pos.coerceIn(0, labels.lastIndex)]
     }
 
     private val codeFenceRegex = Regex("""```(?:json)?\s*([\s\S]*?)```""", RegexOption.IGNORE_CASE)

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="stage">
+    <img id="raw-bg-img" alt="" />
+    <div id="raw-bg-dim"></div>
+    <div id="scene-host"></div>
+
+    <!-- Top Persistent Progress & Stage Pill -->
+    <div id="hud">
+      <div id="hud-pill">شات ۱</div>
+      <div id="hud-right">
+        <div id="time-badge"></div>
+        <div id="hud-dots"></div>
+      </div>
+    </div>
+
+    <!-- Tap Ring & Animated Cursor -->
+    <div id="tap-ring"></div>
+    <svg id="cursor" viewBox="0 0 48 48" fill="none">
+      <path d="M8 6L38 22L24 26L18 40L8 6Z" fill="#FFFFFF" stroke="#0F172A" stroke-width="4" stroke-linejoin="round"/>
+    </svg>
+
+    <!-- Bottom Word-by-Word Dynamic Caption -->
+    <div id="caption-wrap">
+      <div id="caption-box"></div>
+    </div>
+  </div>
+  <script src="./engine.js"></script>
+</body>
+</html>

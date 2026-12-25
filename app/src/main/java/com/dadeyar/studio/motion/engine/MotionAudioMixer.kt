@@ -137,7 +137,9 @@ object MotionAudioMixer {
         rawVideoAudioFile: File? = null,
         rawVideoAudioVolume: Float = 0.25f,
         customMusicRecipe: CustomMusicRecipe? = null,
-        audioSceneLeadOffsetSec: Float = 0.0f
+        audioSceneLeadOffsetSec: Float = 0.0f,
+        enableSfx: Boolean = false,
+        defaultV2Style: com.dadeyar.studio.motion.model.MotionV2Style = com.dadeyar.studio.motion.model.MotionV2Style.PRODUCT_SAAS
     ): ShortArray {
         val sampleRate = 44100
         val totalFrames = (timeline.totalDurationSec * sampleRate).roundToInt().coerceAtLeast(sampleRate)
@@ -176,6 +178,13 @@ object MotionAudioMixer {
         } else {
             MotionBgmSynthesizer.generateStereo44100(bgmStyle, timeline.totalDurationSec)
         }
+
+        val sfxL = if (enableSfx) FloatArray(totalFrames) else null
+        val sfxR = if (enableSfx) FloatArray(totalFrames) else null
+        if (sfxL != null && sfxR != null) {
+            MotionSfxSynthesizer.mixTimelineSfxInto(timeline, defaultV2Style, sfxL, sfxR)
+        }
+
         val out = ShortArray(totalFrames * 2)
         val safeBgmVol = bgmVolume.coerceIn(0f, 1f)
         val safeRawVol = rawVideoAudioVolume.coerceIn(0f, 1f)
@@ -198,9 +207,11 @@ object MotionAudioMixer {
             } else 0f
             val bgmL = if (i * 2 < bgmStereo.size) (bgmStereo[i * 2] / 32767f) * safeBgmVol * duckEnvelope else 0f
             val bgmR = if (i * 2 + 1 < bgmStereo.size) (bgmStereo[i * 2 + 1] / 32767f) * safeBgmVol * duckEnvelope else 0f
+            val sl = sfxL?.get(i) ?: 0f
+            val sr = sfxR?.get(i) ?: 0f
 
-            val mixL = tanh((v + rawSample + bgmL).toDouble()).toFloat() * masterEnv
-            val mixR = tanh((v + rawSample + bgmR).toDouble()).toFloat() * masterEnv
+            val mixL = tanh((v + rawSample + bgmL + sl).toDouble()).toFloat() * masterEnv
+            val mixR = tanh((v + rawSample + bgmR + sr).toDouble()).toFloat() * masterEnv
 
             out[i * 2] = (mixL * 32767f).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
             out[i * 2 + 1] = (mixR * 32767f).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()

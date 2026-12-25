@@ -787,6 +787,43 @@ data class SceneMediaOverlay(
 )
 
 @Serializable
+enum class MotionRenderEngine(val titleFa: String, val descFa: String) {
+    CLASSIC_NATIVE("کلاسیک بومی (نسل ۱)", "رندر سریع قدیمی با کارت‌های Canvas"),
+    MODERN_WEB_V2("مدرن برداری (نسل ۲ • پیشنهادی)", "هر ۸ سبک جدید، زیرنویس کلمه‌به‌کلمه و افکت صوتی")
+}
+
+@Serializable
+enum class MotionV2Style(
+    val titleFa: String,
+    val subtitleFa: String,
+    val accentHex: String,
+    val isDark: Boolean
+) {
+    MINIMAL_BLUEPRINT("مینیمال بلوپرینت", "کاغذ سفید نقطه‌چین و ترسیم خطی آبی کبالت", "#2563EB", false),
+    PRODUCT_SAAS("محصول مدرن", "سرمه‌ای پرسپکتیو + تغییر ریتم به زرد پرانرژی", "#FBBF24", true),
+    CREAM_GRID_EDU("گرید کرم آموزشی", "گرید مربعی، کارت سفید/تیره و حلقه زرد دستی", "#EAB308", false),
+    PAPER_COLLAGE("کلاژ کاغذ پاره", "کاغذ کرافت بافت‌دار، چسب، هافتون و حلقه قرمز", "#DC2626", false),
+    MINT_MINIMAL_TALKING("مینیمال سفید-نعنایی", "فضای باز اپل‌مانند و حالت تاکینگ‌هد تیره", "#10B981", false),
+    NIGHT_TO_DAWN("داستان شب تا صبح", "گذار شب پرستاره به طلوع با نوار ساعتی", "#F59E0B", true),
+    ROOM_MASCOT_QA("اتاق کاراکتر Q&A", "ماسکوت دوبعدی، پنجره روز/شب و یادداشت چسبی", "#8B5CF6", false),
+    VINTAGE_EDITORIAL("چاپی وینتیج", "کاغذ گرم، نارنجی مرجانی، مهر قرمز و ورق صفحه", "#EA580C", false)
+}
+
+@Serializable
+enum class MotionV2Layout(val titleFa: String) {
+    AUTO("هوشمند خودکار"),
+    HERO_HOOK("قلاب تیتر و حلقه دستی"),
+    SPLIT_TABLET_DIFF("تبلت دوپنجره و کد"),
+    NODE_CONNECTOR("دو کارت متصل با فلش"),
+    CHECKLIST_NOTE("یادداشت کاغذ پاره و چک‌لیست"),
+    TIMELINE_STEPS("خط زمانی و گام‌ها"),
+    CHART_METRICS("نمودار و شمارنده رشد"),
+    COMMENT_QA("کامنت و پاسخ کاراکتر"),
+    QUOTE_STAMP("نقل‌قول و مُهر چاپی"),
+    OUTRO_CTA("دعوت به اقدام پایانی")
+}
+
+@Serializable
 data class MotionSceneItem(
     val id: String = UUID.randomUUID().toString(),
     val orderIndex: Int = 0,
@@ -800,7 +837,12 @@ data class MotionSceneItem(
     val rawVideoFileName: String? = null,
     val mediaOverlay: SceneMediaOverlay? = null,
     val durationSec: Float = 6.0f,
-    val voiceStartOffsetSec: Float = 0.0f
+    val voiceStartOffsetSec: Float = 0.0f,
+    val highlightWord: String = "",
+    val v2Style: MotionV2Style? = null,
+    val v2Layout: MotionV2Layout = MotionV2Layout.AUTO,
+    val sfxCue: String = "",
+    val timeLabel: String = ""
 )
 
 @Serializable
@@ -844,7 +886,7 @@ data class MotionProject(
     val showCaptions: Boolean = true,
     val showHeaderPill: Boolean = true,
     val headerLabel: String = "معرفی ابزار هوش مصنوعی",
-    val voiceSource: MotionVoiceSource = MotionVoiceSource.EDGE_TTS_IRANIAN,
+    val voiceSource: MotionVoiceSource = MotionVoiceSource.GEMINI_AUDIO_TTS,
     val selectedVoiceProfileId: String = "",
     val edgeVoice: EdgePersianVoice = EdgePersianVoice.DILARA,
     val narratorVoice: GeminiVoice = GeminiVoice.DESPINA,
@@ -859,6 +901,10 @@ data class MotionProject(
     val rawVideoAudioVolume: Float = 0.25f,
     val instagramCaption: String = "",
     val linkedAgentSessionId: String? = null,
+    val renderEngine: MotionRenderEngine = MotionRenderEngine.MODERN_WEB_V2,
+    val v2Style: MotionV2Style = MotionV2Style.PRODUCT_SAAS,
+    val v2AutoMixStyles: Boolean = true,
+    val enableSfx: Boolean = true,
     val updatedAtMillis: Long = System.currentTimeMillis()
 ) {
     fun resolveBrandOutro(fallback: BrandOutroConfig): BrandOutroConfig = brandOutro ?: fallback
@@ -1037,7 +1083,7 @@ object SampleMotionProjects {
             showCaptions = true,
             showHeaderPill = false,
             headerLabel = "",
-            voiceSource = MotionVoiceSource.EDGE_TTS_IRANIAN,
+            voiceSource = MotionVoiceSource.GEMINI_AUDIO_TTS,
             scenes = emptyList(),
             commentCta = CommentCtaConfig(
                 enabled = false,
@@ -1063,7 +1109,7 @@ object SampleMotionProjects {
             transitionStyle = SceneTransitionStyle.LIGHT_LEAK,
             bgmStyle = MotionBgmStyle.CALM_EDU,
             headerLabel = "استدیو داده یار",
-            voiceSource = MotionVoiceSource.EDGE_TTS_IRANIAN,
+            voiceSource = MotionVoiceSource.GEMINI_AUDIO_TTS,
             scenes = listOf(
                 MotionSceneItem(
                     orderIndex = 0,
