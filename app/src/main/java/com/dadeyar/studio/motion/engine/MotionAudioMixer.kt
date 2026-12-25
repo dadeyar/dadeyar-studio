@@ -23,9 +23,9 @@ object MotionBgmSynthesizer {
         if (style == MotionBgmStyle.NONE) return out
 
         val bpm = when (style) {
-            MotionBgmStyle.UPBEAT_REELS -> 116.0
-            MotionBgmStyle.MODERN_TECH -> 108.0
-            MotionBgmStyle.CALM_EDU -> 84.0
+            MotionBgmStyle.UPBEAT_REELS -> 120.0
+            MotionBgmStyle.MODERN_TECH -> 118.0
+            MotionBgmStyle.CALM_EDU -> 88.0
             MotionBgmStyle.NONE -> 100.0
         }
         val beatLen = 60.0 / bpm
@@ -100,9 +100,9 @@ object MotionBgmSynthesizer {
             val arp = (sin(2.0 * PI * arpFreq * t) + 0.28 * sin(2.0 * PI * arpFreq * 2.0 * t)) * arpAmp
 
             val kickStrength = when (style) {
-                MotionBgmStyle.UPBEAT_REELS -> 0.28
-                MotionBgmStyle.MODERN_TECH -> 0.22
-                else -> 0.08
+                MotionBgmStyle.UPBEAT_REELS -> 0.30
+                MotionBgmStyle.MODERN_TECH -> 0.25
+                else -> 0.10
             }
             val kickEnv = exp(-subBeat * 18.0)
             val kickFreq = 48.0 + 90.0 * exp(-subBeat * 34.0)
@@ -192,7 +192,7 @@ object MotionAudioMixer {
 
         val masterEndFade = min(660, totalFrames / 8)
         for (i in 0 until totalFrames) {
-            val targetDuck = if (voiceActive[i]) 0.42f else 1.0f
+            val targetDuck = if (voiceActive[i]) 0.54f else 1.0f
             duckEnvelope += (targetDuck - duckEnvelope) * 0.004f
 
             var masterEnv = 1.0f

@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.ViewCarousel
@@ -349,9 +350,12 @@ fun MotionStudioScreen(
             )
             exportJob = null
             res.onSuccess {
+                exportProgress = 1.0f
+                exportMsg = null
                 lastExportedFile = outCopy
                 showMsg("ویدئو در گالری (Movies/DadeyarStudio) ذخیره شد ✅")
             }.onFailure { err ->
+                exportMsg = null
                 showMsg(err.localizedMessage ?: "خطا در رندر ویدئو")
             }
         }
@@ -1446,6 +1450,8 @@ private fun MotionScenesAndTemplatesTab(
 
     var showTemplatePicker by remember { mutableStateOf(false) }
     var showOverlayUpscaleDialog by remember { mutableStateOf(false) }
+    var fetchingWebImage by remember { mutableStateOf(false) }
+    var generatingAiImage by remember { mutableStateOf(false) }
     var synthesizingVoice by remember { mutableStateOf(false) }
     var synthesizingAll by remember { mutableStateOf(false) }
     var isRecordingMic by remember { mutableStateOf(false) }
@@ -1752,6 +1758,13 @@ private fun MotionScenesAndTemplatesTab(
                 selectedMood = project.narratorMood,
                 onMoodSelected = {}
             )
+            if (project.voiceSource == MotionVoiceSource.EDGE_TTS_IRANIAN) {
+                Text(
+                    "پیشنهاد: صدای دلارا/فرید کمی رباتیک است. برای لحن گرم‌تر و طبیعی‌تر، گزینه «گوینده حرفه‌ای Gemini Audio» را انتخاب کنید.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+            }
         }
 
         val sceneWav = motionStorage.sceneAudioFile(project.id, scene.id)
@@ -1923,6 +1936,84 @@ private fun MotionScenesAndTemplatesTab(
                 Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(if (scene.mediaOverlay?.fileName != null) "تغییر تصویر" else "افزودن تصویر به سکانس")
+            }
+            OutlinedButton(
+                enabled = !generatingAiImage && !fetchingWebImage,
+                onClick = {
+                    scope.launch {
+                        generatingAiImage = true
+                        val topicHint = com.dadeyar.studio.motion.network.MotionTopicImageFetcher.buildSearchQuery(
+                            headline = scene.headline,
+                            narration = scene.narrationText,
+                            highlightWord = scene.highlightWord
+                        )
+                        val promptEn = "Clean modern flat editorial vector illustration about $topicHint, bold vibrant colors, high contrast, minimal clean composition, centered subject, NO text, NO letters, NO watermark"
+                        val fileName = "ov_ai_${scene.id}_${System.currentTimeMillis()}.png"
+                        val dest = motionStorage.overlayFile(fileName)
+                        com.dadeyar.studio.network.AiImageGeneratorService()
+                            .generateImage(
+                                settings = settings,
+                                promptEn = promptEn,
+                                aspectRatio = project.aspectRatio,
+                                outImageFile = dest
+                            )
+                            .onSuccess {
+                                val list = project.scenes.toMutableList()
+                                val curOv = scene.mediaOverlay ?: SceneMediaOverlay()
+                                list[safeIdx] = scene.copy(mediaOverlay = curOv.copy(fileName = fileName, isVideo = false))
+                                onUpdateProject(project.copy(scenes = list))
+                                onShowMessage("تصویر هوشمند اختصاصی سکانس ساخته شد ✅")
+                            }
+                            .onFailure { err ->
+                                onShowMessage(err.message ?: "ساخت تصویر هوشمند ناموفق بود")
+                            }
+                        generatingAiImage = false
+                    }
+                }
+            ) {
+                if (generatingAiImage) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(if (generatingAiImage) "در حال ساخت..." else "ساخت تصویر هوشمند AI")
+            }
+            OutlinedButton(
+                enabled = !fetchingWebImage && !generatingAiImage,
+                onClick = {
+                    scope.launch {
+                        fetchingWebImage = true
+                        val query = com.dadeyar.studio.motion.network.MotionTopicImageFetcher.buildSearchQuery(
+                            headline = scene.headline,
+                            narration = scene.narrationText,
+                            highlightWord = scene.highlightWord
+                        )
+                        val fileName = "ov_web_${scene.id}_${System.currentTimeMillis()}.png"
+                        val dest = motionStorage.overlayFile(fileName)
+                        com.dadeyar.studio.motion.network.MotionTopicImageFetcher
+                            .fetchAndSaveTopicImage(query, dest)
+                            .onSuccess { usedQuery ->
+                                val list = project.scenes.toMutableList()
+                                val curOv = scene.mediaOverlay ?: SceneMediaOverlay()
+                                list[safeIdx] = scene.copy(mediaOverlay = curOv.copy(fileName = fileName, isVideo = false))
+                                onUpdateProject(project.copy(scenes = list))
+                                onShowMessage("تصویر مرتبط برای «$usedQuery» دریافت و به سکانس اضافه شد ✅")
+                            }
+                            .onFailure { err ->
+                                onShowMessage(err.message ?: "خطا در دریافت تصویر موضوعی از اینترنت")
+                            }
+                        fetchingWebImage = false
+                    }
+                }
+            ) {
+                if (fetchingWebImage) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(if (fetchingWebImage) "در حال جستجو..." else "دریافت تصویر/لوگو از وب")
             }
             OutlinedButton(onClick = { showOverlayUpscaleDialog = true }) {
                 Icon(Icons.Rounded.AspectRatio, contentDescription = null, modifier = Modifier.size(16.dp))

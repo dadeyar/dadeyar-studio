@@ -1,6 +1,5 @@
 package com.dadeyar.studio.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,14 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -36,7 +33,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -54,10 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.dadeyar.studio.data.AppSettings
 import com.dadeyar.studio.data.AspectRatio
-import com.dadeyar.studio.data.CommercialAdTemplate
-import com.dadeyar.studio.data.CommercialAdTemplates
 import com.dadeyar.studio.data.ProjectType
-import com.dadeyar.studio.data.StudioProject
 import com.dadeyar.studio.motion.model.MotionProject
 import com.dadeyar.studio.security.LicenseDuration
 import com.dadeyar.studio.security.LicenseStatus
@@ -72,48 +65,28 @@ import java.util.Locale
 fun HomeScreen(
     settings: AppSettings,
     licenseStatus: LicenseStatus,
-    commercialProjects: List<StudioProject>,
     motionProjects: List<MotionProject>,
     onCreateProject: (name: String, clientName: String, type: ProjectType, ratio: AspectRatio) -> Unit,
-    onCreateFromTemplate: (CommercialAdTemplate) -> Unit = {},
-    onOpenCommercialProject: (StudioProject) -> Unit,
     onOpenMotionProject: (MotionProject) -> Unit,
-    onDeleteCommercialProject: (String) -> Unit,
     onDeleteMotionProject: (String) -> Unit,
     onGoSettings: () -> Unit,
     onGoTools: () -> Unit
 ) {
-    var showCreateDialog by remember { mutableStateOf<ProjectType?>(null) }
+    var showCreateDialog by remember { mutableStateOf(false) }
     var showQuickHelp by remember { mutableStateOf(false) }
 
-    val totalProjectsCount = commercialProjects.size + motionProjects.size
-    val unifiedRecent = remember(commercialProjects, motionProjects) {
-        val commItems = commercialProjects.map { p ->
-            UnifiedRecentItem(
-                key = "comm_${p.id}",
-                title = p.name,
-                subtitle = buildString {
-                    if (p.clientName.isNotBlank()) append("مشتری: ${p.clientName}  •  ")
-                    append("🎬 ویدئو و تبلیغات  •  ${p.aspectRatio.labelFa}  •  ${p.scenes.size} شات")
-                },
-                updatedEpochMillis = p.updatedAtEpochSec * 1000L,
-                canDelete = true,
-                onOpen = { onOpenCommercialProject(p) },
-                onDelete = { onDeleteCommercialProject(p.id) }
-            )
-        }
-        val motItems = motionProjects.map { m ->
+    val unifiedRecent = remember(motionProjects) {
+        motionProjects.map { m ->
             UnifiedRecentItem(
                 key = "mot_${m.id}",
                 title = m.title,
-                subtitle = "✨ موشن‌گرافیک  •  ${m.aspectRatio.labelFa}  •  ${m.scenes.size} سکانس",
+                subtitle = "${m.renderEngine.titleFa}  •  ${m.aspectRatio.labelFa}  •  ${m.scenes.size} سکانس",
                 updatedEpochMillis = m.updatedAtMillis,
                 canDelete = motionProjects.size > 1,
                 onOpen = { onOpenMotionProject(m) },
                 onDelete = { onDeleteMotionProject(m.id) }
             )
-        }
-        (commItems + motItems).sortedByDescending { it.updatedEpochMillis }
+        }.sortedByDescending { it.updatedEpochMillis }
     }
     var projectSearchQuery by remember { mutableStateOf("") }
     val filteredRecent = remember(unifiedRecent, projectSearchQuery) {
@@ -148,7 +121,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("خوش آمدید به استدیو داده یار", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "نسخه ${com.dadeyar.studio.BuildConfig.VERSION_NAME} • استودیوی جامع تبلیغات و موشن‌گرافیک (راهکار های داده یار)",
+                        "نسخه ${com.dadeyar.studio.BuildConfig.VERSION_NAME} • استودیوی تخصصی موشن‌گرافیک فارسی (راهکار های داده یار)",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -156,7 +129,7 @@ fun HomeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     StudioTooltip("باز کردن راهنمای گام‌به‌گام شروع سریع استودیو") {
                         OutlinedButton(onClick = { showQuickHelp = true }) {
-                            Text("راهنمای سریع ❓")
+                            Text("راهنمای سریع")
                         }
                     }
                     StudioTooltip("مشاهده وضعیت لایسنس و ورود به تنظیمات") {
@@ -193,7 +166,7 @@ fun HomeScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("کلید API هوش مصنوعی هنوز ثبت نشده", style = MaterialTheme.typography.titleMedium, color = Color(0xFFFCD34D))
                             Text(
-                                "برای فعال‌سازی سناریونویسی، تحلیل ویدئو و دوبله با مدل ${settings.aiModelName} وارد تنظیمات شوید.",
+                                "برای فعال‌سازی سناریونویسی موشن‌گرافیک و صوت فارسی با مدل ${settings.aiModelName} وارد تنظیمات شوید.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color(0xFFFDE68A)
                             )
@@ -210,82 +183,31 @@ fun HomeScreen(
         }
 
         item {
-            Text("شروع پروژه جدید", style = MaterialTheme.typography.titleLarge)
+            Text("شروع سریع", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(8.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                StudioTooltip("ساخت پروژه جدید و ورود مستقیم به تایم‌لاین یکپارچه استودیو تبلیغات") {
+                StudioTooltip("ساخت پروژه موشن‌گرافیک فارسی جدید با موتور مدرن ۸ سبک یا کلاسیک") {
                     QuickStartCard(
-                        title = "پروژه ویدئوی تبلیغاتی (استودیو)",
-                        subtitle = "تایم‌لاین یکپارچه + ۳۲ قالب آماده + Google Flow، آفلاین و Video API + گوینده ایرانی",
-                        icon = Icons.Rounded.MovieCreation,
-                        accent = Color(0xFF22D3EE),
-                        onClick = { showCreateDialog = ProjectType.COMMERCIAL_AD },
-                        modifier = Modifier.weight(1f, fill = false).width(340.dp)
-                    )
-                }
-                StudioTooltip("ساخت پروژه موشن‌گرافیک فارسی جدید با تایم‌لاین زنده ۶۰ فریم") {
-                    QuickStartCard(
-                        title = "پروژه موشن‌گرافیک (استودیو)",
-                        subtitle = "۱۰۲ قالب انیمیشن فارسی + ۲۸ تم رنگی + مدیای هر سکانس + خروجی ۶۰ فریم",
+                        title = "پروژه موشن‌گرافیک جدید",
+                        subtitle = "موتور مدرن ۸ سبک + زیرنویس کلمه‌به‌کلمه + افکت صوتی آفلاین + صوت جمینای TTS",
                         icon = Icons.Rounded.AutoAwesome,
                         accent = Color(0xFF818CF8),
-                        onClick = { showCreateDialog = ProjectType.MOTION_GRAPHICS },
-                        modifier = Modifier.weight(1f, fill = false).width(340.dp)
+                        onClick = { showCreateDialog = true },
+                        modifier = Modifier.weight(1f, fill = false).width(360.dp)
                     )
                 }
-                StudioTooltip("ورود به ابزارهای تخصصی دوبله، کلون صدا، تبدیل گفتار به متن، کاراکتر و محیط") {
+                StudioTooltip("ورود به ابزارهای تخصصی دوبله، کلون صدا، تبدیل گفتار به متن و کارگاه مهارت ویدئو") {
                     QuickStartCard(
-                        title = "استودیوهای مستقل و کتابخانه",
-                        subtitle = "دوبله Auto-Dub • کلون صدا • صدا به متن • کاراکتر و محیط",
+                        title = "ابزارها و کتابخانه",
+                        subtitle = "کارگاه مهارت ویدئو • دوبله Auto-Dub • کلون صدا • صدا به متن",
                         icon = Icons.Rounded.VideoLibrary,
                         accent = Color(0xFF34D399),
                         onClick = onGoTools,
-                        modifier = Modifier.weight(1f, fill = false).width(340.dp)
+                        modifier = Modifier.weight(1f, fill = false).width(360.dp)
                     )
-                }
-            }
-        }
-
-        item {
-            var templateSearchQuery by remember { mutableStateOf("") }
-            val filteredTemplates = remember(templateSearchQuery) {
-                val q = templateSearchQuery.trim().lowercase()
-                if (q.isBlank()) CommercialAdTemplates.ALL
-                else CommercialAdTemplates.ALL.filter {
-                    it.titleFa.lowercase().contains(q) ||
-                        it.categoryFa.lowercase().contains(q) ||
-                        it.summaryFa.lowercase().contains(q)
-                }
-            }
-            Text("شروع سریع با قالب‌های آماده تبلیغاتی (${filteredTemplates.size})", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = templateSearchQuery,
-                onValueChange = { templateSearchQuery = it },
-                placeholder = { Text("جستجوی زنده قالب تبلیغاتی یا صنف (مثلاً حسابداری، خودرو، مسکن، هوش مصنوعی)...") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(filteredTemplates, key = { it.id }) { tpl ->
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier
-                            .width(260.dp)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
-                            .clickable { onCreateFromTemplate(tpl) }
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("${tpl.emoji}  ${tpl.titleFa}", style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                            Text(tpl.categoryFa, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            Text(tpl.summaryFa, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                        }
-                    }
                 }
             }
         }
@@ -296,12 +218,12 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("پروژه‌های اخیر ($totalProjectsCount)", style = MaterialTheme.typography.titleLarge)
-                StudioTooltip("ایجاد سفارش ویدئویی یا موشن‌گرافیک جدید با تایم‌لاین تازه") {
-                    OutlinedButton(onClick = { showCreateDialog = ProjectType.COMMERCIAL_AD }) {
+                Text("پروژه‌های موشن‌گرافیک (${motionProjects.size})", style = MaterialTheme.typography.titleLarge)
+                StudioTooltip("ایجاد پروژه موشن‌گرافیک جدید") {
+                    OutlinedButton(onClick = { showCreateDialog = true }) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("سفارش جدید")
+                        Text("پروژه جدید")
                     }
                 }
             }
@@ -310,7 +232,7 @@ fun HomeScreen(
                 OutlinedTextField(
                     value = projectSearchQuery,
                     onValueChange = { projectSearchQuery = it },
-                    placeholder = { Text("جستجوی زنده در پروژه‌های تبلیغاتی و موشن...") },
+                    placeholder = { Text("جستجو در پروژه‌های موشن‌گرافیک...") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -328,7 +250,7 @@ fun HomeScreen(
                 ) {
                     Box(modifier = Modifier.padding(28.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text(
-                            if (unifiedRecent.isEmpty()) "هنوز پروژه‌ای نساخته‌اید. از کارت‌های بالا اولین سفارش تبلیغاتی یا موشن‌گرافیک را بسازید."
+                            if (unifiedRecent.isEmpty()) "هنوز پروژه‌ای نساخته‌اید. از کارت بالا اولین موشن‌گرافیک را بسازید."
                             else "پروژه‌ای با عبارت «$projectSearchQuery» پیدا نشد.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -351,14 +273,14 @@ fun HomeScreen(
         )
     }
 
-    if (showCreateDialog != null) {
+    if (showCreateDialog) {
         CreateProjectDialog(
-            initialType = showCreateDialog!!,
+            initialType = ProjectType.MOTION_GRAPHICS,
             defaultRatio = settings.defaultAspectRatio,
-            onDismiss = { showCreateDialog = null },
+            onDismiss = { showCreateDialog = false },
             onConfirm = { name, client, type, ratio ->
                 onCreateProject(name, client, type, ratio)
-                showCreateDialog = null
+                showCreateDialog = false
             }
         )
     }
@@ -439,45 +361,34 @@ private fun UnifiedProjectRowCard(item: UnifiedRecentItem) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CreateProjectDialog(
-    initialType: ProjectType,
+    @Suppress("UNUSED_PARAMETER") initialType: ProjectType = ProjectType.MOTION_GRAPHICS,
     defaultRatio: AspectRatio,
     onDismiss: () -> Unit,
     onConfirm: (String, String, ProjectType, AspectRatio) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var clientName by remember { mutableStateOf("") }
-    var selectedType by remember { mutableStateOf(initialType) }
     var selectedRatio by remember { mutableStateOf(defaultRatio) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("ایجاد پروژه جدید") },
+        title = { Text("ایجاد پروژه موشن‌گرافیک جدید") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("نام پروژه یا محصول (مثلاً تبلیغ عطر بلو لیدی)") },
+                    label = { Text("نام پروژه یا موضوع (مثلاً معرفی محصول جدید)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = clientName,
                     onValueChange = { clientName = it },
-                    label = { Text("نام مشتری / برند (اختیاری)") },
+                    label = { Text("نام برند / پیج (اختیاری)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("نوع خط تولید:", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProjectType.entries.forEach { t ->
-                        FilterChip(
-                            selected = selectedType == t,
-                            onClick = { selectedType = t },
-                            label = { Text(t.titleFa) }
-                        )
-                    }
-                }
                 Text("ابعاد خروجی:", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AspectRatio.entries.forEach { r ->
@@ -493,8 +404,8 @@ fun CreateProjectDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val finalName = name.trim().ifBlank { "پروژه تبلیغاتی جدید" }
-                    onConfirm(finalName, clientName.trim(), selectedType, selectedRatio)
+                    val finalName = name.trim().ifBlank { "پروژه موشن جدید" }
+                    onConfirm(finalName, clientName.trim(), ProjectType.MOTION_GRAPHICS, selectedRatio)
                 }
             ) {
                 Text("ساخت پروژه")

@@ -115,9 +115,11 @@ class MotionVideoExporter(private val context: Context) {
                     rawVideoFiles = rawVideoFiles,
                     sceneOverlayImageFiles = sceneOverlayImageFiles,
                     outMp4 = tempFile,
-                    checkActive = { coroutineContext.ensureActive() }
+                    checkActive = { coroutineContext.ensureActive() },
+                    onFinalizing = { onProgress(0.94f, "نهایی‌سازی فایل MP4...") }
                 ) { videoProg ->
-                    onProgress(0.20f + videoProg * 0.74f, "رندر مدرن ${(videoProg * 100).toInt()}٪")
+                    val pct = (videoProg * 100).toInt().coerceIn(0, 99)
+                    onProgress(0.20f + videoProg * 0.72f, "رندر مدرن $pct٪")
                 }
             } else {
                 onProgress(0.22f, "رندر سخت‌افزاری ویدئو (${outW}×${outH})...")
@@ -134,14 +136,20 @@ class MotionVideoExporter(private val context: Context) {
                     sceneOverlayImageFiles = sceneOverlayImageFiles,
                     brandLogoBitmap = brandLogoBitmap,
                     outMp4 = tempFile,
-                    checkActive = { coroutineContext.ensureActive() }
+                    checkActive = { coroutineContext.ensureActive() },
+                    onFinalizing = { onProgress(0.94f, "نهایی‌سازی فایل MP4...") }
                 ) { videoProg ->
-                    onProgress(0.22f + videoProg * 0.72f, "رندر فریم‌ها ${(videoProg * 100).toInt()}٪")
+                    val pct = (videoProg * 100).toInt().coerceIn(0, 99)
+                    onProgress(0.22f + videoProg * 0.70f, "رندر فریم‌ها $pct٪")
                 }
             }
 
+            if (!tempFile.exists() || tempFile.length() < 1024L) {
+                throw IllegalStateException("فایل MP4 خروجی خالی یا ناقص ساخته شد؛ لطفاً دوباره تلاش کنید یا موتور کلاسیک را انتخاب کنید.")
+            }
+
             coroutineContext.ensureActive()
-            onProgress(0.96f, "ذخیره در گالری تبلت...")
+            onProgress(0.97f, "ذخیره در گالری تبلت...")
             val safeTitle = project.title.replace(Regex("[^\\p{L}\\p{N}_-]+"), "_").trim('_').ifBlank { "DadeyarMotion" }
             val fileName = "${safeTitle}_${System.currentTimeMillis() / 1000}.mp4"
             val savedUri = if (saveToGallery) saveMp4ToGallery(tempFile, fileName) else null
@@ -264,6 +272,7 @@ class MotionVideoExporter(private val context: Context) {
         brandLogoBitmap: Bitmap?,
         outMp4: File,
         checkActive: () -> Unit,
+        onFinalizing: () -> Unit = {},
         onVideoProgress: (Float) -> Unit
     ) {
         val vFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
@@ -290,30 +299,50 @@ class MotionVideoExporter(private val context: Context) {
         val info = MediaCodec.BufferInfo()
         var encodedFrameIdx = 0L
 
+        fun ensureMuxerStarted(format: MediaFormat) {
+            if (!muxerStarted) {
+                videoTrackIdx = muxer.addTrack(format)
+                if (audioPackets.isNotEmpty()) {
+                    audioTrackIdx = muxer.addTrack(audioFormat)
+                }
+                muxer.start()
+                muxerStarted = true
+            }
+        }
+
         fun drainEncoder(endOfStream: Boolean) {
-            if (endOfStream) codec.signalEndOfInputStream()
+            if (endOfStream) runCatching { codec.signalEndOfInputStream() }
+            val startMs = System.currentTimeMillis()
+            var lastActivityMs = startMs
             while (true) {
+                checkActive()
                 val outIdx = codec.dequeueOutputBuffer(info, if (endOfStream) 10_000L else 0L)
                 if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
                     if (!endOfStream) break
-                } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    if (!muxerStarted) {
-                        videoTrackIdx = muxer.addTrack(codec.outputFormat)
-                        audioTrackIdx = muxer.addTrack(audioFormat)
-                        muxer.start()
-                        muxerStarted = true
+                    val now = System.currentTimeMillis()
+                    if (now - lastActivityMs >= 2_500L || now - startMs >= 12_000L) {
+                        break
                     }
+                } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    lastActivityMs = System.currentTimeMillis()
+                    ensureMuxerStarted(codec.outputFormat)
                 } else if (outIdx >= 0) {
-                    val buf = codec.getOutputBuffer(outIdx)!!
+                    lastActivityMs = System.currentTimeMillis()
+                    val buf = codec.getOutputBuffer(outIdx)
                     if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) info.size = 0
-                    if (info.size > 0 && muxerStarted) {
-                        buf.position(info.offset)
-                        buf.limit(info.offset + info.size)
-                        val frameInfo = MediaCodec.BufferInfo().apply {
-                            set(0, info.size, encodedFrameIdx * 1_000_000L / fps, info.flags)
+                    if (buf != null && info.size > 0) {
+                        if (!muxerStarted) {
+                            runCatching { ensureMuxerStarted(codec.outputFormat) }
                         }
-                        muxer.writeSampleData(videoTrackIdx, buf, frameInfo)
-                        encodedFrameIdx++
+                        if (muxerStarted) {
+                            buf.position(info.offset)
+                            buf.limit(info.offset + info.size)
+                            val frameInfo = MediaCodec.BufferInfo().apply {
+                                set(0, info.size, encodedFrameIdx * 1_000_000L / fps, info.flags)
+                            }
+                            muxer.writeSampleData(videoTrackIdx, buf, frameInfo)
+                            encodedFrameIdx++
+                        }
                     }
                     codec.releaseOutputBuffer(outIdx, false)
                     if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
@@ -382,11 +411,17 @@ class MotionVideoExporter(private val context: Context) {
                     onVideoProgress((frame + 1).toFloat() / totalFrames.toFloat())
                 }
             }
+            onFinalizing()
             drainEncoder(true)
 
-            if (muxerStarted && audioTrackIdx >= 0) {
+            if (!muxerStarted || encodedFrameIdx == 0L) {
+                throw IllegalStateException("کدک ویدئوی دستگاه فریمی تولید نکرد.")
+            }
+
+            if (audioTrackIdx >= 0 && audioPackets.isNotEmpty()) {
                 val aInfo = MediaCodec.BufferInfo()
                 for (pkt in audioPackets) {
+                    checkActive()
                     val bb = ByteBuffer.wrap(pkt.data)
                     aInfo.set(0, pkt.data.size, pkt.presentationTimeUs, pkt.flags)
                     muxer.writeSampleData(audioTrackIdx, bb, aInfo)

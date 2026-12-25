@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -40,11 +41,10 @@ import kotlin.coroutines.resume
  */
 object WebMotionVideoExporter {
 
-    private data class MuxPacket(
-        val data: ByteArray,
-        val ptsUs: Long,
-        val flags: Int
-    )
+    private const val EOS_IDLE_TIMEOUT_MS = 2_500L
+    private const val EOS_MAX_TOTAL_MS = 12_000L
+    private const val WEBVIEW_LOAD_TIMEOUT_MS = 15_000L
+    private const val EVAL_JS_TIMEOUT_MS = 3_000L
 
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun encodeAndMuxWebV2(
@@ -61,8 +61,10 @@ object WebMotionVideoExporter {
         sceneOverlayImageFiles: Map<String, File>,
         outMp4: File,
         checkActive: () -> Unit,
+        onFinalizing: () -> Unit = {},
         onVideoProgress: (Float) -> Unit
     ) {
+        val safeTotalFrames = totalFrames.coerceAtLeast(1)
         val payloadJson = MotionV2PayloadBuilder.buildPayloadJson(project, timeline)
 
         val webView: WebView = withContext(Dispatchers.Main) {
@@ -99,30 +101,53 @@ object WebMotionVideoExporter {
         val info = MediaCodec.BufferInfo()
         var encodedFrameIdx = 0L
 
+        fun ensureMuxerStarted(format: MediaFormat) {
+            if (!muxerStarted) {
+                videoTrackIdx = muxer.addTrack(format)
+                if (audioPackets.isNotEmpty()) {
+                    audioTrackIdx = muxer.addTrack(audioFormat)
+                }
+                muxer.start()
+                muxerStarted = true
+            }
+        }
+
         fun drainEncoder(endOfStream: Boolean) {
-            if (endOfStream) codec.signalEndOfInputStream()
+            if (endOfStream) {
+                runCatching { codec.signalEndOfInputStream() }
+            }
+            val startMs = System.currentTimeMillis()
+            var lastActivityMs = startMs
             while (true) {
+                checkActive()
                 val outIdx = codec.dequeueOutputBuffer(info, if (endOfStream) 10_000L else 0L)
                 if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
                     if (!endOfStream) break
-                } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    if (!muxerStarted) {
-                        videoTrackIdx = muxer.addTrack(codec.outputFormat)
-                        audioTrackIdx = muxer.addTrack(audioFormat)
-                        muxer.start()
-                        muxerStarted = true
+                    val now = System.currentTimeMillis()
+                    if (now - lastActivityMs >= EOS_IDLE_TIMEOUT_MS || now - startMs >= EOS_MAX_TOTAL_MS) {
+                        // Guard against Qualcomm/Android 15 encoders that never emit EOS flag on Surface input
+                        break
                     }
+                } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    lastActivityMs = System.currentTimeMillis()
+                    ensureMuxerStarted(codec.outputFormat)
                 } else if (outIdx >= 0) {
-                    val buf = codec.getOutputBuffer(outIdx)!!
+                    lastActivityMs = System.currentTimeMillis()
+                    val buf = codec.getOutputBuffer(outIdx)
                     if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) info.size = 0
-                    if (info.size > 0 && muxerStarted) {
-                        buf.position(info.offset)
-                        buf.limit(info.offset + info.size)
-                        val frameInfo = MediaCodec.BufferInfo().apply {
-                            set(0, info.size, encodedFrameIdx * 1_000_000L / fps, info.flags)
+                    if (buf != null && info.size > 0) {
+                        if (!muxerStarted) {
+                            runCatching { ensureMuxerStarted(codec.outputFormat) }
                         }
-                        muxer.writeSampleData(videoTrackIdx, buf, frameInfo)
-                        encodedFrameIdx++
+                        if (muxerStarted) {
+                            buf.position(info.offset)
+                            buf.limit(info.offset + info.size)
+                            val frameInfo = MediaCodec.BufferInfo().apply {
+                                set(0, info.size, encodedFrameIdx * 1_000_000L / fps, info.flags)
+                            }
+                            muxer.writeSampleData(videoTrackIdx, buf, frameInfo)
+                            encodedFrameIdx++
+                        }
                     }
                     codec.releaseOutputBuffer(outIdx, false)
                     if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
@@ -136,7 +161,7 @@ object WebMotionVideoExporter {
 
         try {
             var lastBgKey = ""
-            for (frame in 0 until totalFrames) {
+            for (frame in 0 until safeTotalFrames) {
                 checkActive()
                 val t = frame.toFloat() / fps.toFloat()
                 val activeEntry = timeline.entryAt(t)
@@ -170,7 +195,11 @@ object WebMotionVideoExporter {
                     webView.draw(bitmapCanvas)
                 }
 
-                val surfCanvas = inputSurface.lockCanvas(null)
+                val surfCanvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    runCatching { inputSurface.lockHardwareCanvas() }.getOrElse { inputSurface.lockCanvas(null) }
+                } else {
+                    inputSurface.lockCanvas(null)
+                }
                 try {
                     surfCanvas.drawBitmap(frameBitmap, null, dstRect, null)
                 } finally {
@@ -178,15 +207,22 @@ object WebMotionVideoExporter {
                 }
 
                 drainEncoder(false)
-                if (frame % 10 == 0 || frame == totalFrames - 1) {
-                    onVideoProgress((frame + 1).toFloat() / totalFrames.toFloat())
+                if (frame % 10 == 0 || frame == safeTotalFrames - 1) {
+                    onVideoProgress((frame + 1).toFloat() / safeTotalFrames.toFloat())
                 }
             }
+
+            onFinalizing()
             drainEncoder(true)
 
-            if (muxerStarted && audioTrackIdx >= 0) {
+            if (!muxerStarted || encodedFrameIdx == 0L) {
+                throw IllegalStateException("کدک ویدئوی دستگاه فریمی تولید نکرد. لطفاً موتور کلاسیک (نسل ۱) را امتحان کنید.")
+            }
+
+            if (audioTrackIdx >= 0 && audioPackets.isNotEmpty()) {
                 val aInfo = MediaCodec.BufferInfo()
                 for ((bytes, meta) in audioPackets) {
+                    checkActive()
                     val bb = ByteBuffer.wrap(bytes)
                     aInfo.set(0, bytes.size, meta.first, meta.second)
                     muxer.writeSampleData(audioTrackIdx, bb, aInfo)
@@ -221,14 +257,16 @@ object WebMotionVideoExporter {
         val wv = WebView(context.applicationContext)
         wv.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
         wv.setBackgroundColor(Color.BLACK)
+        wv.resumeTimers()
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = false
             allowFileAccess = true
             allowContentAccess = false
             cacheMode = WebSettings.LOAD_NO_CACHE
-            useWideViewPort = true
+            useWideViewPort = false
             loadWithOverviewMode = false
+            textZoom = 100
         }
 
         val wSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
@@ -236,26 +274,35 @@ object WebMotionVideoExporter {
         wv.measure(wSpec, hSpec)
         wv.layout(0, 0, width, height)
 
-        suspendCancellableCoroutine<Unit> { cont ->
-            wv.webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    if (cont.isActive) cont.resume(Unit)
-                }
+        val loaded = withTimeoutOrNull(WEBVIEW_LOAD_TIMEOUT_MS) {
+            suspendCancellableCoroutine<Unit> { cont ->
+                wv.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        if (cont.isActive) cont.resume(Unit)
+                    }
 
-                override fun shouldInterceptRequest(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): WebResourceResponse? {
-                    val u = request?.url?.toString().orEmpty()
-                    // Strictly offline renderer: block accidental external network calls
-                    return if (u.startsWith("file:///android_asset/") || u.startsWith("data:") || u.startsWith("about:")) {
-                        null
-                    } else {
-                        WebResourceResponse("text/plain", "utf-8", null)
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): WebResourceResponse? {
+                        val u = request?.url?.toString().orEmpty()
+                        // Strictly offline renderer: block accidental external network calls
+                        return if (u.startsWith("file:///android_asset/") || u.startsWith("data:") || u.startsWith("about:")) {
+                            null
+                        } else {
+                            WebResourceResponse("text/plain", "utf-8", null)
+                        }
                     }
                 }
+                wv.loadUrl("file:///android_asset/motion_v2/engine.html")
             }
-            wv.loadUrl("file:///android_asset/motion_v2/engine.html")
+        }
+        if (loaded == null) {
+            runCatching {
+                wv.stopLoading()
+                wv.destroy()
+            }
+            throw IllegalStateException("بارگذاری موتور گرافیکی آفلاین (WebView) بیش از حد طول کشید.")
         }
 
         // Pre-register any attached scene overlay images (AI-generated vintage illustrations or product photos)
@@ -280,40 +327,59 @@ object WebMotionVideoExporter {
             }
         }
 
-        evalJs(wv, "window.loadPayload(${JSONObject.quote(payloadJson)});")
+        val fallbackDensity = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        val fitJs = """
+            window.loadPayload(${JSONObject.quote(payloadJson)});
+            (function() {
+              const dpr = (window.devicePixelRatio && window.devicePixelRatio > 0) ? window.devicePixelRatio : $fallbackDensity;
+              window.fitToViewport($width / dpr, $height / dpr);
+              window.setTime(0);
+            })();
+        """.trimIndent()
+        evalJs(wv, fitJs)
         // Allow fonts and initial layout to settle completely
         delay(220)
         waitVisualState(wv)
         return wv
     }
 
-    private suspend fun evalJs(webView: WebView, script: String) =
-        suspendCancellableCoroutine<String> { cont ->
-            webView.evaluateJavascript(script) { result ->
-                if (cont.isActive) cont.resume(result ?: "")
+    private suspend fun evalJs(webView: WebView, script: String): String =
+        withTimeoutOrNull(EVAL_JS_TIMEOUT_MS) {
+            suspendCancellableCoroutine<String> { cont ->
+                webView.evaluateJavascript(script) { result ->
+                    if (cont.isActive) cont.resume(result ?: "")
+                }
             }
-        }
+        } ?: ""
 
     private suspend fun waitVisualState(webView: WebView) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             suspendCancellableCoroutine<Unit> { cont ->
                 val handler = Handler(Looper.getMainLooper())
                 var done = false
+                lateinit var timeoutRunnable: Runnable
                 val finish = {
                     if (!done) {
                         done = true
+                        handler.removeCallbacks(timeoutRunnable)
                         if (cont.isActive) cont.resume(Unit)
                     }
                 }
-                handler.postDelayed(finish, 48L)
-                webView.postVisualStateCallback(System.nanoTime(), object : WebView.VisualStateCallback() {
-                    override fun onComplete(requestId: Long) {
-                        finish()
-                    }
-                })
+                timeoutRunnable = Runnable { finish() }
+                handler.postDelayed(timeoutRunnable, 28L)
+                cont.invokeOnCancellation { handler.removeCallbacks(timeoutRunnable) }
+                runCatching {
+                    webView.postVisualStateCallback(System.nanoTime(), object : WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) {
+                            finish()
+                        }
+                    })
+                }.onFailure {
+                    finish()
+                }
             }
         } else {
-            delay(20)
+            delay(16)
         }
     }
 

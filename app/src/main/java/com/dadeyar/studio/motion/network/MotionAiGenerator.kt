@@ -57,12 +57,14 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
               * "highlightWord": EXACTLY 1-2 key Persian words copied verbatim from "headline" to circle/highlight with a hand-drawn marker oval.
               * "sfxCue": one of "whoosh", "pop", "marker", "click", "paper", "stamp", "chime".
               * "timeLabel": short time badge like "۲۳:۰۰" or "۰۷:۳۰" ONLY when v2Style is NIGHT_TO_DAWN (otherwise "").
-              * Keep copy ultra-concise for crisp motion graphics: headline <= 7 words, subheadline <= 10 words, each card title <= 5 words, card subtitle <= 8 words, 0 emojis inside headlines or card titles.
-              * For the opening shot (index 0), favor HERO_HOOK. For the closing shot (index ${targetScenes - 1}), favor OUTRO_CTA.
+              * STRICT AUDIO-TO-VISUAL ALIGNMENT (CRITICAL): The narrator's exact words MUST match the visual elements shown on screen in the exact same order! Every "card" is a visual beat triggered while the narrator speaks that part of "narrationText". Do NOT invent generic placeholder cards.
+              * Keep copy ultra-concise for crisp motion graphics: headline <= 6 words, subheadline <= 9 words, each card title <= 4 words, card subtitle <= 7 words, 0 emojis inside headlines or card titles.
+              * High-Energy Pacing & Beats: NEVER write long slow monologue slides! Keep each shot punchy (target 4.5 to 6.5 seconds, 1-2 crisp energetic sentences in narrationText). Give EVERY shot 4 sequential beat cards (except OUTRO_CTA which uses 2-3 cards) whose titles mirror the exact spoken phrases in order so every 1.2-1.8 seconds a brand-new visual action pops onto the screen!
+              * For the opening shot (index 0), favor HERO_HOOK. For the closing shot (index ${targetScenes - 1}), favor OUTRO_CTA. Rotate energetically through SPLIT_TABLET_DIFF, NODE_CONNECTOR, CHECKLIST_NOTE, CHART_METRICS, TIMELINE_STEPS, COMMENT_QA, QUOTE_STAMP without repeating adjacent layouts.
               * When autoMix is false, keep v2Style fixed to "${currentProject.v2Style.name}".
             """.trimIndent()
         } else {
-            "- Keep headlines punchy and concise (<= 7 words), subheadline <= 10 words, card title <= 5 words."
+            "- Keep headlines punchy and concise (<= 6 words), subheadline <= 9 words, card title <= 4 words."
         }
 
         val systemPrompt = """
@@ -82,17 +84,17 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
                   "template": "exact enum name from SceneTemplate list",
                   "v2Style": "exact enum name from MotionV2Style list",
                   "v2Layout": "exact enum name from MotionV2Layout list",
-                  "headline": "punchy Persian headline (max 7 words, NO emojis)",
-                  "subheadline": "short Persian subheadline (max 10 words)",
-                  "highlightWord": "1-2 key words from headline",
+                  "headline": "punchy Persian headline (max 6 words, NO emojis)",
+                  "subheadline": "short Persian subheadline (max 9 words)",
+                  "highlightWord": "1-2 key words copied verbatim from headline",
                   "sfxCue": "whoosh | pop | marker | click | paper | stamp | chime",
                   "timeLabel": "",
-                  "narrationText": "natural spoken Iranian Persian narration (2-3 crisp sentences)",
-                  "captions": ["short subtitle line 1", "short subtitle line 2"],
+                  "narrationText": "natural spoken Iranian Persian narration (1-2 crisp energetic sentences tightly matching headline and cards)",
+                  "captions": ["short subtitle phrase 1", "short subtitle phrase 2", "short subtitle phrase 3"],
                   "cards": [
-                    {"title": "short title (max 5 words)", "subtitle": "short desc (max 8 words)", "badge": "جدید", "iconText": ""}
+                    {"title": "exact beat phrase from narration (max 4 words)", "subtitle": "short paired detail (max 7 words)", "badge": "۱", "iconText": ""}
                   ],
-                  "durationSec": 6.0
+                  "durationSec": 5.5
                 }
               ]
             }
@@ -101,7 +103,7 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
             - Pick diverse "template" values from: [$allTemplateNames]
             - Pick matching visual "theme" from: [$allThemeNames]
             - Pick "transitionStyle" from: [$allTransitions]
-            - For each scene, provide 2 to 4 crisp cards unless the layout is HERO_HOOK or OUTRO_CTA (which use 1-3 cards).
+            - Provide 4 sequential beat cards per scene (OUTRO_CTA: 2-3 cards). Card 1 MUST match the first phrase of narrationText, Card 2 the second phrase, Card 3 the third, Card 4 the payoff/result!
             $v2Direction
             - $voiceDirection
         """.trimIndent()
