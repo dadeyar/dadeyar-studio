@@ -398,6 +398,7 @@
     const dotCount = Math.min(entries.length, 10);
     dotsHost.innerHTML = Array.from({ length: dotCount }, (_, i) => `<div class="hud-dot" id="hd-${i}"></div>`).join('');
 
+    window.fitToViewport(window.innerWidth, window.innerHeight);
     window.setTime(0);
     return true;
   };
@@ -425,11 +426,20 @@
 
   window.fitToViewport = function (viewW, viewH) {
     const stage = document.getElementById('stage');
+    if (!stage) return;
     const baseW = stage.classList.contains('landscape') ? 1920 : 1080;
     const baseH = stage.classList.contains('landscape') ? 1080 : 1920;
-    const s = Math.min(viewW / baseW, viewH / baseH);
-    stage.style.transform = `scale(${s})`;
+    const vw = (viewW && viewW > 0) ? viewW : (document.documentElement.clientWidth || window.innerWidth || baseW);
+    const vh = (viewH && viewH > 0) ? viewH : (document.documentElement.clientHeight || window.innerHeight || baseH);
+    const s = Math.min(vw / baseW, vh / baseH);
+    const tx = (vw - baseW * s) * 0.5;
+    const ty = (vh - baseH * s) * 0.5;
+    stage.style.transform = `translate(${tx.toFixed(3)}px, ${ty.toFixed(3)}px) scale(${s.toFixed(6)})`;
   };
+
+  window.addEventListener('resize', () => {
+    window.fitToViewport(window.innerWidth, window.innerHeight);
+  });
 
   function updateCaption(activeNode, lt) {
     const wrap = document.getElementById('caption-wrap');

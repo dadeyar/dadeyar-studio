@@ -6,14 +6,20 @@
 html, body {
   width: 100%;
   height: 100%;
+  margin: 0;
+  padding: 0;
   overflow: hidden;
+  direction: ltr;
   font-family: 'Vazir', sans-serif;
   background: #080D1F;
   -webkit-font-smoothing: antialiased;
 }
 
 #stage {
-  position: relative;
+  position: fixed;
+  left: 0;
+  top: 0;
+  direction: rtl;
   width: 1080px;
   height: 1920px;
   overflow: hidden;

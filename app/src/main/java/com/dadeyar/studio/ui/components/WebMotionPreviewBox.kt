@@ -90,6 +90,7 @@ fun WebMotionPreviewBox(
                     allowFileAccess = true
                     allowContentAccess = false
                     cacheMode = WebSettings.LOAD_NO_CACHE
+                    textZoom = 100
                 }
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {

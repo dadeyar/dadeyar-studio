@@ -264,8 +264,9 @@ object WebMotionVideoExporter {
             allowFileAccess = true
             allowContentAccess = false
             cacheMode = WebSettings.LOAD_NO_CACHE
-            useWideViewPort = true
+            useWideViewPort = false
             loadWithOverviewMode = false
+            textZoom = 100
         }
 
         val wSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
@@ -326,7 +327,16 @@ object WebMotionVideoExporter {
             }
         }
 
-        evalJs(wv, "window.loadPayload(${JSONObject.quote(payloadJson)});")
+        val fallbackDensity = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        val fitJs = """
+            window.loadPayload(${JSONObject.quote(payloadJson)});
+            (function() {
+              const dpr = (window.devicePixelRatio && window.devicePixelRatio > 0) ? window.devicePixelRatio : $fallbackDensity;
+              window.fitToViewport($width / dpr, $height / dpr);
+              window.setTime(0);
+            })();
+        """.trimIndent()
+        evalJs(wv, fitJs)
         // Allow fonts and initial layout to settle completely
         delay(220)
         waitVisualState(wv)
