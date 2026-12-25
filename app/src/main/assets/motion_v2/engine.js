@@ -33,22 +33,209 @@
     'VINTAGE_EDITORIAL'
   ];
 
-  // Crisp inline SVG icon library (zero emojis!)
+  // Crisp inline SVG utility icons (zero emojis)
   const ICONS = {
-    bolt: c => `<svg width="34" height="34" viewBox="0 0 24 24" fill="none"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" stroke="${c}" stroke-width="2.2" stroke-linejoin="round" fill="${c}22"/></svg>`,
-    check: c => `<svg width="30" height="30" viewBox="0 0 24 24" fill="none"><path d="M5 13l4 4L19 7" stroke="${c}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-    spark: c => `<svg width="34" height="34" viewBox="0 0 24 24" fill="none"><path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2z" fill="${c}"/></svg>`,
-    cloud: c => `<svg width="44" height="44" viewBox="0 0 24 24" fill="none"><path d="M6.5 19H18a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.8 9.2 4.5 4.5 0 0 0 6.5 19Z" stroke="${c}" stroke-width="2.2" stroke-linejoin="round"/></svg>`,
-    device: c => `<svg width="42" height="42" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="12" rx="2" stroke="${c}" stroke-width="2.2"/><path d="M2 20H22" stroke="${c}" stroke-width="2.2" stroke-linecap="round"/></svg>`,
-    chart: c => `<svg width="34" height="34" viewBox="0 0 24 24" fill="none"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/></svg>`,
-    chat: c => `<svg width="34" height="34" viewBox="0 0 24 24" fill="none"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10z" stroke="${c}" stroke-width="2.2" stroke-linejoin="round"/></svg>`,
-    play: c => `<svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="M5 3.5v17l14.5-8.5L5 3.5z" fill="${c}"/></svg>`,
-    star: c => `<svg width="34" height="34" viewBox="0 0 24 24" fill="none"><path d="M12 3l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8 6.2 20.9l1.1-6.5L2.6 9.8l6.5-.9L12 3z" stroke="${c}" stroke-width="2" fill="${c}33" stroke-linejoin="round"/></svg>`
+    check: (c = '#FFFFFF', sz = 28) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none"><path d="M5 13l4 4L19 7" stroke="${c}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    play: (c = '#0F172A', sz = 32) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none"><path d="M5 3.5v17l14.5-8.5L5 3.5z" fill="${c}"/></svg>`,
+    spark: (c = '#2563EB', sz = 44) => `<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none"><path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2z" fill="${c}"/></svg>`
   };
-  const ICON_KEYS = ['spark', 'bolt', 'chart', 'cloud', 'device', 'chat', 'star'];
 
-  function iconFor(idx, color) {
-    return ICONS[ICON_KEYS[idx % ICON_KEYS.length]](color);
+  // ==================== 28-ENTRY MULTI-COLOR BRAND & TOPIC SVG LIBRARY ====================
+  const TOPIC_VISUALS = [
+    {
+      id: 'antigravity',
+      keys: ['آنتی‌گرویتی', 'آنتی گراویتی', 'antigravity'],
+      bg: '#DBEAFE', color: '#1D4ED8', label: 'Antigravity',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><path d="M32 9L54 49H40L32 32L24 49H10L32 9Z" fill="#2563EB"/><circle cx="32" cy="48" r="6" fill="#0F172A"/></svg>`
+    },
+    {
+      id: 'gemini',
+      keys: ['جمینای', 'gemini', 'هلیوم', 'helium'],
+      bg: '#EDE9FE', color: '#6D28D9', label: 'Gemini',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><defs><linearGradient id="gmG" x1="0" y1="0" x2="64" y2="64"><stop offset="0%" stop-color="#38BDF8"/><stop offset="50%" stop-color="#6366F1"/><stop offset="100%" stop-color="#EC4899"/></linearGradient></defs><path d="M32 6C34 22 42 30 58 32C42 34 34 42 32 58C30 42 22 34 6 32C22 30 30 22 32 6Z" fill="url(#gmG)"/></svg>`
+    },
+    {
+      id: 'google',
+      keys: ['گوگل', 'google'],
+      bg: '#FFFFFF', color: '#4285F4', label: 'Google',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><path d="M56 32.8c0-1.9-.2-3.7-.5-5.4H32v10.3h13.5c-.6 3.1-2.4 5.8-5.1 7.5v6.2h8.2c4.8-4.4 7.4-10.9 7.4-18.6z" fill="#4285F4"/><path d="M32 57c6.8 0 12.6-2.2 16.8-6.1l-8.2-6.2c-2.3 1.5-5.2 2.4-8.6 2.4-6.6 0-12.2-4.4-14.2-10.4H9.3v6.5C13.5 51.5 22.1 57 32 57z" fill="#34A853"/><path d="M17.8 36.7c-.5-1.5-.8-3.1-.8-4.7s.3-3.2.8-4.7v-6.5H9.3C7.6 24.2 6.6 28 6.6 32s1 7.8 2.7 11.2l8.5-6.5z" fill="#FBBC05"/><path d="M32 16.9c3.7 0 7.1 1.3 9.7 3.8l7.3-7.3C44.5 9.2 38.8 7 32 7 22.1 7 13.5 12.5 9.3 20.8l8.5 6.5c2-6 7.6-10.4 14.2-10.4z" fill="#EA4335"/></svg>`
+    },
+    {
+      id: 'android',
+      keys: ['اندروید', 'android'],
+      bg: '#DCFCE7', color: '#15803D', label: 'Android',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><path d="M19 20L14 12M45 20L50 12" stroke="#16A34A" stroke-width="4" stroke-linecap="round"/><path d="M14 40C14 27 22 19 32 19C42 19 50 27 50 40V46C50 48.2 48.2 50 46 50H18C15.8 50 14 48.2 14 46V40Z" fill="#22C55E"/><circle cx="24" cy="34" r="3.2" fill="#FFFFFF"/><circle cx="40" cy="34" r="3.2" fill="#FFFFFF"/><path d="M14 41H50" stroke="#15803D" stroke-width="2.5"/></svg>`
+    },
+    {
+      id: 'github',
+      keys: ['گیت‌هاب', 'گیت هاب', 'github', 'گیت'],
+      bg: '#E2E8F0', color: '#0F172A', label: 'GitHub',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="26" fill="#0F172A"/><path d="M25 50c-6 1.5-6-3-8.5-3.5M39 50v-6c0-2-.7-3.4-1.5-4.1 5-.6 10.2-2.5 10.2-11.2 0-2.5-.9-4.5-2.3-6.1.2-.6 1-2.9-.2-6 0 0-1.9-.6-6.2 2.3a21.4 21.4 0 0 0-11.2 0c-4.3-2.9-6.2-2.3-6.2-2.3-1.2 3.1-.4 5.4-.2 6-1.4 1.6-2.3 3.6-2.3 6.1 0 8.7 5.2 10.6 10.2 11.2-.6.6-1.2 1.6-1.4 3.1-.1.5-.1 1-.1 1.6v5.4" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    },
+    {
+      id: 'instagram',
+      keys: ['اینستاگرام', 'اینستا', 'ریلز', 'instagram', 'reels'],
+      bg: '#FCE7F3', color: '#DB2777', label: 'Instagram',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><defs><linearGradient id="igG" x1="8" y1="56" x2="56" y2="8"><stop offset="0%" stop-color="#F59E0B"/><stop offset="48%" stop-color="#EC4899"/><stop offset="100%" stop-color="#7C3AED"/></linearGradient></defs><rect x="8" y="8" width="48" height="48" rx="14" fill="url(#igG)"/><rect x="17" y="17" width="30" height="30" rx="9" stroke="#FFFFFF" stroke-width="4"/><circle cx="32" cy="32" r="7.5" stroke="#FFFFFF" stroke-width="4"/><circle cx="42" cy="22" r="2.8" fill="#FFFFFF"/></svg>`
+    },
+    {
+      id: 'telegram',
+      keys: ['تلگرام', 'telegram', 'کانال'],
+      bg: '#E0F2FE', color: '#0284C7', label: 'Telegram',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="26" fill="#0EA5E9"/><path d="M46 19L16 31.5L26.5 35.5L40 24.5L30.5 37.5L39.5 44.5L46 19Z" fill="#FFFFFF"/></svg>`
+    },
+    {
+      id: 'youtube',
+      keys: ['یوتیوب', 'youtube', 'شورتس'],
+      bg: '#FEE2E2', color: '#DC2626', label: 'YouTube',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><rect x="6" y="14" width="52" height="36" rx="11" fill="#EF4444"/><path d="M27 23L43 32L27 41V23Z" fill="#FFFFFF"/></svg>`
+    },
+    {
+      id: 'whatsapp',
+      keys: ['واتساپ', 'whatsapp'],
+      bg: '#DCFCE7', color: '#16A34A', label: 'WhatsApp',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="25" fill="#22C55E"/><path d="M22 44l2.5-8A16 16 0 1 1 32 48c-2.6 0-5-.6-7.2-1.7L22 44z" stroke="#FFFFFF" stroke-width="3.5" fill="none"/><path d="M27 27c1 5 6 10 11 11l3-3 4 2c-1 4-4 5-8 4-7-2-13-8-15-15-1-4 1-7 4-8l2 4-1 5z" fill="#FFFFFF"/></svg>`
+    },
+    {
+      id: 'openai',
+      keys: ['چت‌جی‌پی‌تی', 'openai', 'chatgpt', 'gpt'],
+      bg: '#CCFBF1', color: '#0F766E', label: 'AI',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="25" fill="#0F766E"/><path d="M32 14L47 23V41L32 50L17 41V23L32 14Z" stroke="#FFFFFF" stroke-width="3.5" stroke-linejoin="round"/><circle cx="32" cy="32" r="7" fill="#5EEAD4"/></svg>`
+    },
+    {
+      id: 'python',
+      keys: ['پایتون', 'python'],
+      bg: '#DBEAFE', color: '#1D4ED8', label: 'Python',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><path d="M32 10c-11 0-10 4.8-10 4.8l.1 5h10.2v1.6H18.1S11 20.6 11 32s6.2 10.6 6.2 10.6h3.7v-5.1s-.2-6.2 6.1-6.2h10.5s5.9.1 5.9-5.7V16S44.3 10 32 10zm-5.8 3.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4z" fill="#2563EB"/><path d="M32 54c11 0 10-4.8 10-4.8l-.1-5H31.7v-1.6h14.2S53 43.4 53 32s-6.2-10.6-6.2-10.6h-3.7v5.1s.2 6.2-6.1 6.2H26.5s-5.9-.1-5.9 5.7V48S19.7 54 32 54zm5.8-3.5a2 2 0 1 1 0-4 2 2 0 0 1 0 4z" fill="#FACC15"/></svg>`
+    },
+    {
+      id: 'kotlin',
+      keys: ['کوتلین', 'kotlin'],
+      bg: '#F3E8FF', color: '#7E22CE', label: 'Kotlin',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><defs><linearGradient id="ktG" x1="10" y1="54" x2="54" y2="10"><stop offset="0%" stop-color="#7F52FF"/><stop offset="55%" stop-color="#C711E1"/><stop offset="100%" stop-color="#FF8900"/></linearGradient></defs><path d="M12 12H52L32 32L52 52H12V12Z" fill="url(#ktG)"/></svg>`
+    },
+    {
+      id: 'docker',
+      keys: ['داکر', 'docker', 'کانتینر'],
+      bg: '#DBEAFE', color: '#0369A1', label: 'Docker',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><rect x="14" y="28" width="9" height="8" rx="1.5" fill="#0284C7"/><rect x="25" y="28" width="9" height="8" rx="1.5" fill="#0284C7"/><rect x="36" y="28" width="9" height="8" rx="1.5" fill="#0284C7"/><rect x="25" y="18" width="9" height="8" rx="1.5" fill="#38BDF8"/><path d="M9 39h44c-1 11-9 16-22 16-14 0-21-5-22-16z" fill="#0369A1"/></svg>`
+    },
+    {
+      id: 'apple',
+      keys: ['آیفون', 'اپل', 'iphone', 'apple', 'ios', 'مک'],
+      bg: '#E2E8F0', color: '#0F172A', label: 'Apple',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><path d="M40 16c2.6-3 4.3-7 3.8-11-3.7.2-8.2 2.4-10.7 5.5-2.3 2.7-4.4 6.9-3.8 10.9 4.1.3 8.2-2 10.7-5.4z" fill="#0F172A"/><path d="M47 34c0-6.5 5.3-9.7 5.5-9.8-3-4.4-7.7-5-9.3-5.1-3.9-.4-7.8 2.3-9.8 2.3s-5.1-2.3-8.4-2.2c-4.3.1-8.3 2.5-10.5 6.4-4.5 7.9-1.2 19.6 3.2 26 2.1 3.1 4.7 6.5 8 6.4 3.2-.1 4.4-2.1 8.3-2.1s5 2.1 8.4 2c3.5-.1 5.7-3.1 7.8-6.2 2.5-3.6 3.5-7.1 3.5-7.3-.1-.1-6.7-2.6-6.7-10.4z" fill="#0F172A"/></svg>`
+    },
+    {
+      id: 'xiaomi',
+      keys: ['شیائومی', 'xiaomi', 'ردمی', 'پد'],
+      bg: '#FFEDD5', color: '#EA580C', label: 'Xiaomi',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><rect x="8" y="8" width="48" height="48" rx="14" fill="#F97316"/><path d="M18 44V22h14c4.4 0 7 2.8 7 7.2V44h-6V30c0-1.6-.9-2.5-2.6-2.5H24V44h-6zm19-10h5v10h-5V34zm8-12h5v22h-5V22z" fill="#FFFFFF"/></svg>`
+    },
+    {
+      id: 'cloud',
+      keys: ['ابری', 'سرور', 'کلاد', 'cloud', 'server', 'هاست', 'deploy'],
+      bg: '#D1FAE5', color: '#047857', label: 'Cloud',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><path d="M18 47h29a11 11 0 0 0 1.4-21.9A15 15 0 0 0 19 20a11 11 0 0 0-1 27z" fill="#10B981"/><path d="M24 38h16M28 31l4-4 4 4" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    },
+    {
+      id: 'code',
+      keys: ['کد', 'کدنویسی', 'برنامه‌نویسی', 'برنامه نویسی', 'ترمینال', 'دیف', 'فایل', 'code', 'diff', 'api'],
+      bg: '#DBEAFE', color: '#1D4ED8', label: 'Code',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><rect x="8" y="10" width="48" height="44" rx="12" fill="#0F172A"/><path d="M25 23L16 32l9 9M39 23l9 9-9 9M35 20l-6 24" stroke="#38BDF8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    },
+    {
+      id: 'ai',
+      keys: ['هوش مصنوعی', 'ایجنت', 'ربات', 'agent', 'ai', 'مدل'],
+      bg: '#E0E7FF', color: '#4338CA', label: 'AI Agent',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><rect x="14" y="18" width="36" height="30" rx="12" fill="#4F46E5"/><circle cx="25" cy="33" r="4.5" fill="#FDE047"/><circle cx="39" cy="33" r="4.5" fill="#FDE047"/><path d="M32 10v8M26 42h12" stroke="#4F46E5" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="9" r="3.5" fill="#38BDF8"/></svg>`
+    },
+    {
+      id: 'device',
+      keys: ['تبلت', 'گوشی', 'موبایل', 'اپلیکیشن', 'اپ ', 'نرم‌افزار', 'mobile', 'tablet', 'app'],
+      bg: '#DBEAFE', color: '#1E3A8A', label: 'Mobile',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><rect x="14" y="7" width="36" height="50" rx="8" fill="#0F172A" stroke="#2563EB" stroke-width="3"/><rect x="19" y="13" width="26" height="34" rx="4" fill="#38BDF8" opacity="0.22"/><circle cx="32" cy="51.5" r="2.5" fill="#F8FAFC"/></svg>`
+    },
+    {
+      id: 'security',
+      keys: ['امنیت', 'رمز', 'قفل', 'حفاظت', 'تأیید', 'تایید', 'اثرانگشت', 'security', 'auth'],
+      bg: '#DCFCE7', color: '#15803D', label: 'Security',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><path d="M32 7L51 15v16c0 12.5-8.2 21.5-19 26-10.8-4.5-19-13.5-19-26V15L32 7z" fill="#10B981"/><path d="M23 32l6 6 12-13" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    },
+    {
+      id: 'speed',
+      keys: ['سرعت', 'سریع', 'فوری', 'لحظه', 'ثانیه', 'speed', 'fast', 'رعد'],
+      bg: '#FEF3C7', color: '#B45309', label: 'Fast',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><path d="M35 6L12 36h18l-4 22 26-30H34L35 6z" fill="#F59E0B" stroke="#B45309" stroke-width="2.5" stroke-linejoin="round"/></svg>`
+    },
+    {
+      id: 'audio',
+      keys: ['صدا', 'صوت', 'گوینده', 'نریشن', 'میکروفون', 'دوبله', 'tts', 'audio', 'voice'],
+      bg: '#FFE4E6', color: '#BE123C', label: 'Audio',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><rect x="24" y="10" width="16" height="28" rx="8" fill="#E11D48"/><path d="M16 32a16 16 0 0 0 32 0M32 48v8M23 56h18" stroke="#0F172A" stroke-width="4" stroke-linecap="round"/></svg>`
+    },
+    {
+      id: 'video',
+      keys: ['ویدیو', 'موشن', 'ادیت', 'تدوین', 'سکانس', 'کلیپ', 'video', 'motion', 'mp4'],
+      bg: '#E0E7FF', color: '#3730A3', label: 'Motion',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><rect x="8" y="14" width="48" height="36" rx="10" fill="#4338CA"/><path d="M27 23l15 9-15 9V23z" fill="#FBBF24"/></svg>`
+    },
+    {
+      id: 'growth',
+      keys: ['رشد', 'آمار', 'فروش', 'تحلیل', 'نمودار', 'نتیجه', 'growth', 'chart', 'kpi'],
+      bg: '#D1FAE5', color: '#047857', label: 'Growth',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><rect x="10" y="36" width="10" height="18" rx="3" fill="#38BDF8"/><rect x="27" y="25" width="10" height="29" rx="3" fill="#10B981"/><rect x="44" y="12" width="10" height="42" rx="3" fill="#F59E0B"/><path d="M12 29L29 18L47 9" stroke="#0F172A" stroke-width="3.5" stroke-linecap="round"/></svg>`
+    },
+    {
+      id: 'money',
+      keys: ['پول', 'درآمد', 'هزینه', 'ریال', 'تومان', 'دلار', 'قیمت', 'رایگان', 'money', 'price'],
+      bg: '#FEF3C7', color: '#B45309', label: 'Finance',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="24" fill="#F59E0B" stroke="#B45309" stroke-width="3"/><circle cx="32" cy="32" r="16" stroke="#FEF3C7" stroke-width="2.5"/><path d="M32 20v24M25 27c0-3 3.5-5 7-5s7 2 7 5-3.5 4.5-7 5-7 2.5-7 5 3.5 5 7 5 7-2 7-5" stroke="#0F172A" stroke-width="3.5" stroke-linecap="round"/></svg>`
+    },
+    {
+      id: 'time',
+      keys: ['شب', 'صبح', 'ساعت', 'زمان', 'خواب', 'بیدار', 'وقت', 'time'],
+      bg: '#E0F2FE', color: '#0369A1', label: 'Time',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><circle cx="32" cy="32" r="24" fill="#0F172A" stroke="#FBBF24" stroke-width="4"/><path d="M32 18v15l10 7" stroke="#FBBF24" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    },
+    {
+      id: 'database',
+      keys: ['دیتابیس', 'ذخیره', 'بکاپ', 'داده', 'database', 'storage', 'sql'],
+      bg: '#EDE9FE', color: '#6D28D9', label: 'Database',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><ellipse cx="32" cy="18" rx="20" ry="8" fill="#8B5CF6"/><path d="M12 18v28c0 4.4 9 8 20 8s20-3.6 20-8V18" fill="#7C3AED"/><path d="M12 31c0 4.4 9 8 20 8s20-3.6 20-8" stroke="#DDD6FE" stroke-width="3"/><ellipse cx="32" cy="18" rx="20" ry="8" fill="#A78BFA"/></svg>`
+    },
+    {
+      id: 'bell',
+      keys: ['اعلان', 'نوتیف', 'هشدار', 'پیام', 'زنگ', 'bell', 'notif'],
+      bg: '#FEF3C7', color: '#D97706', label: 'Alert',
+      svg: sz => `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" fill="none"><path d="M32 8c-9 0-16 7-16 16v13l-6 8h44l-6-8V24c0-9-7-16-16-16z" fill="#F59E0B"/><circle cx="32" cy="52" r="5" fill="#B45309"/></svg>`
+    }
+  ];
+
+  function resolveTopicVisual(text) {
+    const low = String(text || '').toLowerCase();
+    for (const v of TOPIC_VISUALS) {
+      if (v.keys.some(k => low.includes(k))) return v;
+    }
+    return null;
+  }
+
+  function matchCardVisual(text, fallbackIdx) {
+    const hit = resolveTopicVisual(text);
+    if (hit) return hit;
+    const defaults = ['ai', 'speed', 'cloud', 'growth', 'device', 'security'];
+    const id = defaults[fallbackIdx % defaults.length];
+    return TOPIC_VISUALS.find(v => v.id === id) || TOPIC_VISUALS[0];
+  }
+
+  function resolveSceneVisual(scene) {
+    const combined = [
+      scene.headline,
+      scene.subheadline,
+      scene.narration,
+      ...(scene.cards || []).map(c => `${c.title || ''} ${c.subtitle || ''}`)
+    ].join(' ');
+    return resolveTopicVisual(combined) || TOPIC_VISUALS.find(v => v.id === 'ai');
   }
 
   function highlightText(text, target, useOval, color) {
@@ -76,6 +263,34 @@
       return `${esc(before)}<span class="hl-word" style="color:${color};">${esc(mid)}<svg class="hl-oval-svg" viewBox="0 0 260 110" fill="none"><path class="anim-oval" d="M236 22 C196 4, 52 2, 18 30 C-10 54, 14 96, 86 102 C164 108, 246 92, 252 54 C256 30, 238 18, 212 16" stroke="${color}" stroke-width="7.5" stroke-linecap="round" fill="none"/></svg></span>${esc(after)}`;
     }
     return `${esc(before)}<span class="hl-word"><span class="hl-bg anim-marker" style="width:0%;"></span>${esc(mid)}</span>${esc(after)}`;
+  }
+
+  // Pull meaningful short phrases from narration to enrich cards/checklists automatically
+  function extractNarrationBullets(narration, minCount = 3) {
+    const clean = String(narration || '').replace(/[.!؟،]+/g, '|').split('|').map(s => s.trim()).filter(s => s.length >= 6);
+    if (clean.length >= minCount) return clean.slice(0, 4).map(s => ({ title: s.slice(0, 46), subtitle: '' }));
+    const words = String(narration || '').trim().split(/\s+/).filter(Boolean);
+    const out = [];
+    const chunk = Math.max(3, Math.ceil(words.length / minCount));
+    for (let i = 0; i < words.length && out.length < 4; i += chunk) {
+      out.push({ title: words.slice(i, i + chunk).join(' '), subtitle: '' });
+    }
+    return out;
+  }
+
+  function buildCodeDiffLines(scene) {
+    const vis = resolveSceneVisual(scene);
+    const tag = (vis?.label || 'Studio').replace(/[^a-zA-Z0-9]/g, '');
+    const c1 = (scene.cards || [])[0]?.title || '';
+    const c2 = (scene.cards || [])[1]?.title || '';
+    return [
+      { cls: '', txt: `fun render${tag}(frame: Int) {` },
+      { cls: 'del', txt: `- drawStaticSlide(scene)` },
+      { cls: 'add', txt: `+ bindTopicLogo("${tag.toLowerCase()}")` },
+      { cls: 'add', txt: `+ animateCard(${c1 ? '"step1"' : 'progress'})` },
+      { cls: 'add', txt: `+ syncAudioBeats(${c2 ? '"step2"' : 'cueIdx'})` },
+      { cls: '', txt: `}` }
+    ];
   }
 
   let STATE = {
@@ -109,33 +324,6 @@
     return idx === 0 ? 'HERO_HOOK' : cycle[(idx - 1) % cycle.length];
   }
 
-  function buildAmbientLayer() {
-    const layer = document.getElementById('ambient-layer');
-    if (!layer) return;
-    const shapes = [
-      { kind: 'ring', x: 8, y: 18, sz: 62 },
-      { kind: 'dot', x: 90, y: 24, sz: 18 },
-      { kind: 'plus', x: 14, y: 74, sz: 34 },
-      { kind: 'ring', x: 86, y: 68, sz: 48 },
-      { kind: 'diamond', x: 78, y: 12, sz: 24 },
-      { kind: 'dot', x: 20, y: 46, sz: 14 },
-      { kind: 'plus', x: 88, y: 48, sz: 28 },
-      { kind: 'diamond', x: 10, y: 58, sz: 20 }
-    ];
-    layer.innerHTML = shapes.map((s, i) => {
-      if (s.kind === 'ring') {
-        return `<div class="amb-item" data-i="${i}" data-x="${s.x}" data-y="${s.y}" style="width:${s.sz}px;height:${s.sz}px;border-radius:999px;border:3px solid currentColor;opacity:0.14;"></div>`;
-      }
-      if (s.kind === 'plus') {
-        return `<svg class="amb-item" data-i="${i}" data-x="${s.x}" data-y="${s.y}" width="${s.sz}" height="${s.sz}" viewBox="0 0 24 24" style="opacity:0.18;"><path d="M12 3v18M3 12h18" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>`;
-      }
-      if (s.kind === 'diamond') {
-        return `<div class="amb-item" data-i="${i}" data-x="${s.x}" data-y="${s.y}" style="width:${s.sz}px;height:${s.sz}px;border:3px solid currentColor;border-radius:6px;opacity:0.15;"></div>`;
-      }
-      return `<div class="amb-item" data-i="${i}" data-x="${s.x}" data-y="${s.y}" style="width:${s.sz}px;height:${s.sz}px;border-radius:999px;background:currentColor;opacity:0.20;"></div>`;
-    }).join('');
-  }
-
   function buildBgDecor(style, isAltAmber) {
     if (style === 'MINIMAL_BLUEPRINT') {
       return `<div class="bg-dots"></div>
@@ -146,12 +334,12 @@
       if (isAltAmber) return `<div class="diag-stripes anim-stripes"></div>`;
       return `<div class="persp-wrap"><div class="persp-grid anim-pgrid"></div></div>`;
     }
-    if (style === 'CREAM_GRID_EDU') return `<div class="bg-sq-grid anim-sqgrid"></div>`;
-    if (style === 'PAPER_COLLAGE') return `<div class="bg-halftone anim-half"></div>`;
+    if (style === 'CREAM_GRID_EDU') return `<div class="bg-sq-grid"></div>`;
+    if (style === 'PAPER_COLLAGE') return `<div class="bg-halftone"></div>`;
     if (style === 'NIGHT_TO_DAWN') {
-      const stars = Array.from({ length: 48 }, (_, i) => {
+      const stars = Array.from({ length: 44 }, (_, i) => {
         const x = ((i * 73) % 100);
-        const y = ((i * 41) % 60);
+        const y = ((i * 41) % 58);
         const r = 1.6 + (i % 3) * 1.1;
         return `<circle class="anim-twinkle" data-i="${i}" cx="${x}%" cy="${y}%" r="${r}" fill="#FFFFFF" opacity="${0.35 + (i % 4) * 0.16}"/>`;
       }).join('');
@@ -160,7 +348,7 @@
           <svg width="740" height="150" viewBox="0 0 740 150" fill="none">
             <rect x="70" y="102" width="600" height="28" rx="10" fill="#334155"/>
             <rect x="92" y="82" width="120" height="32" rx="12" fill="#E2E8F0"/>
-            <circle class="mascot-head" cx="152" cy="70" r="24" fill="#FDE68A"/>
+            <circle cx="152" cy="70" r="24" fill="#FDE68A"/>
             <rect x="190" y="70" width="380" height="44" rx="18" fill="#2563EB"/>
             <rect class="anim-night-bar" x="206" y="88" width="140" height="8" rx="4" fill="#38BDF8"/>
             <rect x="576" y="64" width="84" height="52" rx="12" fill="#0F172A" stroke="#F59E0B" stroke-width="3"/>
@@ -177,7 +365,7 @@
         <svg viewBox="0 660 1080 610" preserveAspectRatio="xMidYMax meet" style="width:100%;height:100%;">
           <rect x="90" y="780" width="230" height="270" rx="14" class="room-window" fill="#1E293B" stroke="#78350F" stroke-width="14"/>
           <circle class="room-celestial" cx="180" cy="865" r="28" fill="#FDE047"/>
-          <g class="room-cloud" opacity="0.6">
+          <g class="room-cloud" opacity="0.65">
             <rect x="120" y="960" width="84" height="22" rx="11" fill="#FFFFFF"/>
             <circle cx="148" cy="956" r="16" fill="#FFFFFF"/>
           </g>
@@ -192,6 +380,7 @@
           <rect x="806" y="895" width="44" height="100" rx="4" fill="#8B5CF6"/>
           <rect x="858" y="910" width="54" height="85" rx="4" fill="#EC4899"/>
           <rect x="800" y="998" width="180" height="14" fill="#451A03"/>
+          <!-- Rock-steady smiling blinking mascot -->
           <g class="room-mascot" transform="translate(540, 1140)">
             <rect x="-78" y="-110" width="156" height="180" rx="68" fill="#FFFFFF" stroke="#1E1B4B" stroke-width="8"/>
             <rect x="-78" y="-66" width="156" height="26" fill="#EF4444" stroke="#1E1B4B" stroke-width="4"/>
@@ -201,8 +390,8 @@
             <path d="M-16 14 Q0 28 16 14" stroke="#1E1B4B" stroke-width="6" fill="none" stroke-linecap="round"/>
           </g>
           <rect x="290" y="1210" width="500" height="28" rx="8" fill="#92400E" stroke="#451A03" stroke-width="6"/>
-          <rect class="room-laptop-glow" x="595" y="1142" width="132" height="68" rx="10" fill="#334155" stroke="#0F172A" stroke-width="6"/>
-          <rect x="615" y="1160" width="92" height="8" rx="4" fill="#38BDF8" opacity="0.7"/>
+          <rect x="595" y="1142" width="132" height="68" rx="10" fill="#334155" stroke="#0F172A" stroke-width="6"/>
+          <rect x="615" y="1160" width="92" height="8" rx="4" fill="#38BDF8" opacity="0.8"/>
         </svg>
       </div>`;
     }
@@ -213,131 +402,201 @@
     return '';
   }
 
-  function buildBodyMarkup(scene, layout, style, idx, accent) {
+  function buildBodyMarkup(scene, layout, style, idx, accent, dur, isAltAmber) {
     const cards = Array.isArray(scene.cards) ? scene.cards : [];
     const safeCard = (i, defTitle, defSub = '') => cards[i] || { title: defTitle, subtitle: defSub, badge: '' };
-    const overlayImg = STATE.overlayUrls[idx]
-      ? `<img class="overlay-photo anim-item" data-phase="0.08" src="${STATE.overlayUrls[idx]}" alt="" />`
+    const vis = resolveSceneVisual(scene);
+    const hasOverlay = Boolean(STATE.overlayUrls[idx]);
+    const overlayImg = hasOverlay
+      ? `<img class="overlay-photo anim-item" data-phase="0.06" src="${STATE.overlayUrls[idx]}" alt="" />`
       : '';
 
     const useOval = (style === 'MINIMAL_BLUEPRINT' || style === 'CREAM_GRID_EDU' || style === 'PAPER_COLLAGE');
     const hlHtml = highlightText(scene.headline || '', scene.highlightWord || '', useOval, accent);
-    const subHtml = scene.subheadline ? `<div class="subheadline anim-item" data-phase="0.14">${esc(scene.subheadline)}</div>` : '';
+    const subHtml = scene.subheadline ? `<div class="subheadline anim-item" data-phase="0.10">${esc(scene.subheadline)}</div>` : '';
+    const extraBullets = cards.length >= 2 ? cards.slice(0, 4) : extractNarrationBullets(scene.narration || scene.subheadline || scene.headline, 3);
+    const isLight = (style === 'MINIMAL_BLUEPRINT' || style === 'CREAM_GRID_EDU' || style === 'PAPER_COLLAGE' || style === 'ROOM_MASCOT_QA' || style === 'VINTAGE_EDITORIAL' || style === 'MINT_MINIMAL_TALKING');
 
+    // ---------------- HERO_HOOK (Massive wireframe tablet + brand logo + optional sub-stage wipe!) ----------------
     if (layout === 'HERO_HOOK') {
-      const chipCards = cards.length ? cards.slice(0, 3) : [{ title: 'سریع و هوشمند' }, { title: 'کیفیت حرفه‌ای' }];
-      const chips = chipCards.map((c, i) => `
-        <div class="clean-card anim-item anim-focus-chip" data-phase="${0.18 + i * 0.22}" data-ci="${i}" style="padding:16px 30px;border-radius:999px;display:flex;align-items:center;gap:12px;font-size:28px;font-weight:900;">
-          ${iconFor(i, accent)} <span>${esc(c.title)}</span>
-        </div>`).join('');
-      const heroGraphic = overlayImg || `
-        <div style="position:relative;width:440px;height:400px;display:flex;align-items:center;justify-content:center;">
-          <div class="hero-radar-ring anim-radar" data-offset="0"></div>
-          <div class="hero-radar-ring anim-radar" data-offset="0.5"></div>
-          <svg class="anim-hero-svg" width="440" height="400" viewBox="0 0 440 400" fill="none" style="position:relative;z-index:2;">
-            <circle cx="220" cy="200" r="176" stroke="${accent}" stroke-width="3" stroke-dasharray="10 10" opacity="0.48"/>
-            <circle class="anim-stroke" cx="220" cy="200" r="142" stroke="${accent}" stroke-width="5" stroke-linecap="round"/>
-            <rect class="anim-stroke" x="115" y="68" width="210" height="264" rx="30" stroke="currentColor" stroke-width="6" fill="var(--card-bg)"/>
-            <rect class="anim-stroke" x="148" y="116" width="144" height="72" rx="14" stroke="${accent}" stroke-width="4" fill="${accent}1E"/>
-            <rect class="anim-code-svg" data-i="0" x="148" y="212" width="144" height="12" rx="6" fill="${accent}" opacity="0.85"/>
-            <rect class="anim-code-svg" data-i="1" x="148" y="238" width="110" height="12" rx="6" fill="currentColor" opacity="0.38"/>
-            <rect class="anim-code-svg" data-i="2" x="148" y="264" width="128" height="12" rx="6" fill="#10B981" opacity="0.72"/>
-            <circle class="anim-orbit-dot" cx="362" cy="200" r="13" fill="${accent}"/>
-            <circle class="anim-orbit-dot2" cx="78" cy="200" r="9" fill="#38BDF8"/>
-          </svg>
+      const chipCards = cards.length ? cards.slice(0, 2) : [{ title: vis.label || 'نسخه هوشمند' }, { title: 'اجرای سریع و تمیز' }];
+      const primaryVis = matchCardVisual(chipCards[0].title, 0);
+      const secondaryVis = matchCardVisual(chipCards[1]?.title || '', 1);
+      const chipsHtml = `
+        <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:20px;">
+          <div class="anim-item" data-phase="0.22" style="background:${accent};color:${accent === '#FBBF24' || accent === '#EAB308' ? '#0F172A' : '#FFFFFF'};border:3px solid ${accent};border-radius:999px;padding:18px 36px;font-size:32px;font-weight:900;display:flex;align-items:center;gap:14px;box-shadow:0 14px 32px rgba(0,0,0,0.18);">
+            <span style="width:42px;height:42px;border-radius:99px;background:#FFFFFF;display:inline-flex;align-items:center;justify-content:center;">${primaryVis.svg(28)}</span>
+            <span>${esc(chipCards[0].title)}</span>
+          </div>
+          ${chipCards[1] ? `<div class="clean-card anim-item" data-phase="0.30" style="border-radius:999px;padding:18px 36px;font-size:32px;font-weight:900;display:flex;align-items:center;gap:14px;">
+            <span style="width:42px;height:42px;border-radius:99px;background:${secondaryVis.bg};display:inline-flex;align-items:center;justify-content:center;">${secondaryVis.svg(28)}</span>
+            <span>${esc(chipCards[1].title)}</span>
+          </div>` : ''}
         </div>`;
-      return `<div class="kicker-pill anim-item" data-phase="0.02">${esc(scene.timeLabel || 'نکته کلیدی')}</div>
-        <div class="headline anim-item" data-phase="0.05">${hlHtml}</div>
-        ${heroGraphic}
-        ${subHtml}
-        <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:16px;margin-bottom:46px;">${chips}</div>`;
+
+      const heroMedia = hasOverlay
+        ? `<div class="anim-item" data-phase="0.08" style="position:relative;display:flex;justify-content:center;">
+             <img class="overlay-photo" style="max-height:460px;max-width:780px;" src="${STATE.overlayUrls[idx]}" alt="" />
+             <div style="position:absolute;bottom:-18px;left:-18px;width:96px;height:96px;border-radius:26px;background:${vis.bg};border:4px solid #0F172A;display:flex;align-items:center;justify-content:center;box-shadow:0 14px 28px rgba(0,0,0,0.25);">${vis.svg(62)}</div>
+           </div>`
+        : `<div class="anim-item" data-phase="0.06" style="width:520px;height:520px;display:flex;align-items:center;justify-content:center;">
+            <svg width="520" height="520" viewBox="0 0 640 640" fill="none">
+              <circle cx="320" cy="320" r="276" stroke="currentColor" stroke-width="2.5" stroke-dasharray="10 10" opacity="0.28"/>
+              <circle class="anim-stroke" cx="320" cy="320" r="230" stroke="${accent}" stroke-width="5.5" stroke-linecap="round"/>
+              <rect class="anim-stroke" x="148" y="106" width="344" height="428" rx="42" stroke="currentColor" stroke-width="6" fill="var(--card-bg)"/>
+              <line class="anim-stroke" x1="196" y1="184" x2="444" y2="184" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity="0.45"/>
+              <rect class="anim-stroke" x="196" y="218" width="248" height="132" rx="22" stroke="${accent}" stroke-width="4.5" fill="${vis.bg}"/>
+              <g transform="translate(274, 238)">${vis.svg(92)}</g>
+              <rect class="anim-stroke" x="196" y="372" width="114" height="106" rx="18" stroke="currentColor" stroke-width="4" fill="var(--card-bg)" opacity="0.88"/>
+              <rect class="anim-stroke" x="330" y="372" width="114" height="106" rx="18" stroke="currentColor" stroke-width="4" fill="var(--card-bg)" opacity="0.88"/>
+              <rect x="218" y="406" width="70" height="12" rx="6" fill="${accent}" opacity="0.82"/>
+              <rect x="218" y="432" width="48" height="10" rx="5" fill="currentColor" opacity="0.28"/>
+              <rect x="352" y="406" width="70" height="12" rx="6" fill="#10B981" opacity="0.85"/>
+              <rect x="352" y="432" width="54" height="10" rx="5" fill="currentColor" opacity="0.28"/>
+              <circle class="anim-orbit-dot" cx="550" cy="320" r="14" fill="${accent}"/>
+            </svg>
+          </div>`;
+
+      const styleBgMap = {
+        MINIMAL_BLUEPRINT: '#F7F7F2',
+        PRODUCT_SAAS: '#0A1024',
+        CREAM_GRID_EDU: '#FAF6ED',
+        PAPER_COLLAGE: '#B68C5D',
+        MINT_MINIMAL_TALKING: '#F0FDF4',
+        NIGHT_TO_DAWN: '#0F172A',
+        ROOM_MASCOT_QA: '#F5EFE6',
+        VINTAGE_EDITORIAL: '#F2E7D0'
+      };
+      const subBg = isAltAmber ? '#FBBF24' : (styleBgMap[style] || '#0A1024');
+      const hasSubStage = dur >= 7.5 && extraBullets.length >= 2;
+      const partB = hasSubStage ? `
+        <div class="sub-stage anim-substage" data-split="0.54" style="background:${subBg};clip-path:inset(0 100% 0 0);z-index:8;padding:0 16px;">
+          <div style="width:126px;height:126px;border-radius:34px;background:${vis.bg};border:4px solid var(--card-border);display:flex;align-items:center;justify-content:center;box-shadow:0 20px 44px rgba(0,0,0,0.16);">${vis.svg(78)}</div>
+          <div class="headline" style="font-size:64px;">${esc(scene.subheadline || 'چرا این موضوع مهم است؟')}</div>
+          <div class="stack-list">
+            ${extraBullets.slice(0, 3).map((b, bi) => {
+              const bv = matchCardVisual(b.title, bi);
+              return `<div class="summary-pill-row anim-sub-row" data-si="${bi}" style="color:${isLight ? '#0F172A' : '#F8FAFC'};">
+                <div style="width:62px;height:62px;border-radius:18px;background:${bv.bg};display:flex;align-items:center;justify-content:center;flex-shrink:0;">${bv.svg(40)}</div>
+                <div style="flex:1;text-align:right;">${esc(b.title)}</div>
+                <div class="list-badge" style="width:46px;height:46px;">${ICONS.check('#FFFFFF', 24)}</div>
+              </div>`;
+            }).join('')}
+          </div>
+        </div>` : '';
+
+      return `<div class="kicker-pill anim-item" data-phase="0.01">${esc(scene.timeLabel || 'نکته کلیدی')}</div>
+        <div class="headline anim-item" data-phase="0.04">${hlHtml}</div>
+        ${heroMedia}
+        ${chipsHtml}
+        ${partB}`;
     }
 
+    // ---------------- SPLIT_TABLET_DIFF (Full dual-pane tablet + code diff + separate glowing approval bar!) ----------------
     if (layout === 'SPLIT_TABLET_DIFF') {
-      const c0 = safeCard(0, 'تحلیل سناریو', 'ساخت ساختار صحنه‌ها');
-      const c1 = safeCard(1, 'رندر مدرن', 'انیمیشن پیوسته و تمیز');
-      const c2 = safeCard(2, 'تأیید نهایی', 'آماده انتشار');
-      return `<div class="headline anim-item" data-phase="0.03">${hlHtml}</div>
-        <div class="tablet-mock anim-item" data-phase="0.10" style="margin-bottom:44px;">
-          <div class="scan-line anim-scanline"></div>
-          <div style="display:flex;justify-content:space-between;font-size:21px;color:#94A3B8;font-weight:700;padding:0 12px 10px;border-bottom:1px solid rgba(148,163,184,0.2);">
-            <span>${esc(scene.subheadline || 'پیش‌نمایش هوشمند')}</span>
-            <span class="anim-live-badge" style="color:#10B981;">● زنده</span>
-          </div>
-          <div class="tablet-grid">
-            <div class="tab-pane anim-pane" data-pi="0">
-              <div style="font-size:24px;font-weight:900;color:#FBBF24;">${esc(c0.title)}</div>
-              <div style="font-size:21px;color:#CBD5E1;line-height:1.45;">${esc(c0.subtitle || 'پردازش سریع با هوش مصنوعی')}</div>
-              <div class="code-bars">
-                <div class="code-bar-line"><div class="code-bar-fill anim-cfill" data-i="0" style="width:0%;"></div></div>
-                <div class="code-bar-line"><div class="code-bar-fill anim-cfill" data-i="1" style="width:0%;"></div></div>
-                <div class="code-bar-line"><div class="code-bar-fill anim-cfill" data-i="2" style="width:0%;"></div></div>
-              </div>
-              <div class="prog-track" style="margin-top:8px;"><div class="prog-fill anim-prog" style="width:0%;"></div></div>
-            </div>
-            <div class="tab-pane anim-pane" data-pi="1">
-              <div style="font-size:24px;font-weight:900;color:#34D399;">${esc(c1.title)}</div>
-              <div style="font-size:21px;color:#CBD5E1;line-height:1.45;">${esc(c1.subtitle || 'آماده بررسی و خروجی')}</div>
-              <div class="code-bars">
-                <div class="code-bar-line"><div class="code-bar-fill anim-cfill" data-i="3" style="width:0%;background:linear-gradient(90deg,#34D399,#FBBF24);"></div></div>
-                <div class="code-bar-line"><div class="code-bar-fill anim-cfill" data-i="4" style="width:0%;background:linear-gradient(90deg,#34D399,#FBBF24);"></div></div>
-              </div>
-              <div class="anim-approve-btn" style="margin-top:auto;padding:12px 18px;border-radius:14px;background:#10B981;color:#fff;font-size:23px;font-weight:900;text-align:center;">${esc(c2.title)} ✓</div>
-            </div>
-          </div>
-        </div>`;
-    }
+      const c0 = safeCard(0, 'درخواست کاربر', scene.narration?.slice(0, 56) || 'ساخت انیمیشن روان و حرفه‌ای');
+      const c1 = safeCard(1, 'پردازش زنده', 'چیدمان RTL و گرافیک تمیز در حال ساخت است...');
+      const c2 = safeCard(2, 'تغییرات آماده بررسی است ✓', 'اجرای بیلد نهایی');
+      const diffLines = buildCodeDiffLines(scene);
+      const rightPaneInner = hasOverlay
+        ? `<div class="pane-hdr"><span>تصویر مرتبط</span><span style="color:#38BDF8;font-size:19px;">${esc(vis.label)}</span></div>
+           <img src="${STATE.overlayUrls[idx]}" alt="" style="width:100%;height:100%;max-height:290px;object-fit:cover;border-radius:18px;border:2px solid rgba(148,163,184,0.28);" />`
+        : `<div class="pane-hdr"><span>بررسی تغییرات</span><span style="color:#FBBF24;font-size:19px;">+${toFaNum(3)} فایل</span></div>
+           ${diffLines.map((dl, di) => `<div class="diff-line ${dl.cls} anim-diff-line" data-di="${di}">${esc(dl.txt)}</div>`).join('')}`;
 
-    if (layout === 'NODE_CONNECTOR') {
-      const c0 = safeCard(0, 'مرحله اول', 'ورودی و تحلیل');
-      const c1 = safeCard(1, 'نتیجه نهایی', 'خروجی دقیق و سریع');
-      return `<div class="headline anim-item" data-phase="0.03">${hlHtml}</div>
-        <div class="status-chip-live anim-node-status"><span class="status-dot-live"></span><span class="node-status-txt">ارسال هوشمند...</span></div>
-        <div class="nodes-row" style="margin-bottom:18px;">
-          <svg viewBox="0 0 920 220" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:2;">
-            <path class="anim-stroke" d="M 390 120 C 440 30, 480 30, 530 120" stroke="${accent}" stroke-width="7" stroke-dasharray="14 10" fill="none" stroke-linecap="round"/>
-            <path class="anim-stroke" d="M 530 140 C 480 220, 440 220, 390 140" stroke="#10B981" stroke-width="5" stroke-dasharray="10 10" fill="none" stroke-linecap="round" opacity="0.65"/>
-            <circle class="anim-wire-dot" cx="460" cy="70" r="13" fill="${accent}"/>
-            <circle class="anim-wire-dot2" cx="460" cy="180" r="10" fill="#10B981"/>
-          </svg>
-          <div class="clean-card anim-item anim-node-card" data-phase="0.10" data-ni="0" style="text-align:center;">
-            <div style="width:94px;height:94px;border-radius:26px;background:${accent}22;margin:0 auto 18px;display:flex;align-items:center;justify-content:center;">${ICONS.device(accent)}</div>
-            <div style="font-size:34px;font-weight:900;margin-bottom:10px;">${esc(c0.title)}</div>
-            <div style="font-size:25px;font-weight:700;color:var(--muted);line-height:1.45;">${esc(c0.subtitle)}</div>
+      return `<div class="headline anim-item" data-phase="0.02" style="font-size:68px;">${hlHtml}</div>
+        ${subHtml}
+        <div class="tablet-frame anim-item" data-phase="0.08">
+          <div class="tablet-topbar">
+            <span style="display:inline-flex;align-items:center;gap:10px;"><span style="width:30px;height:30px;border-radius:8px;background:${vis.bg};display:inline-flex;align-items:center;justify-content:center;">${vis.svg(22)}</span>${esc(vis.label || 'داده‌یار استودیو')}</span>
+            <span style="color:#10B981;">● متصل و زنده</span>
           </div>
-          <div class="clean-card anim-item anim-node-card" data-phase="0.30" data-ni="1" style="text-align:center;">
-            <div style="width:94px;height:94px;border-radius:26px;background:#10B98122;margin:0 auto 18px;display:flex;align-items:center;justify-content:center;">${ICONS.cloud('#10B981')}</div>
-            <div style="font-size:34px;font-weight:900;margin-bottom:10px;">${esc(c1.title)}</div>
-            <div style="font-size:25px;font-weight:700;color:var(--muted);line-height:1.45;">${esc(c1.subtitle)}</div>
+          <div class="tablet-panes">
+            <div class="t-pane">
+              <div class="pane-hdr"><span>گفت‌وگو با هوش مصنوعی</span><span style="width:12px;height:12px;border-radius:99px;background:#10B981;box-shadow:0 0 12px #10B981;"></span></div>
+              <div class="chat-b user anim-chat-b" data-ci="0">${esc(c0.subtitle || c0.title)}</div>
+              <div class="chat-b ai anim-chat-b" data-ci="1">
+                ${esc(c1.subtitle || c1.title)}
+                <div class="prog-track"><div class="prog-fill anim-prog" style="width:0%;"></div></div>
+              </div>
+              <div class="chat-b done anim-chat-b" data-ci="2">${esc(c2.title)}</div>
+            </div>
+            <div class="t-pane">${rightPaneInner}</div>
           </div>
         </div>
-        ${subHtml}`;
-    }
-
-    if (layout === 'CHECKLIST_NOTE' || layout === 'TIMELINE_STEPS') {
-      const items = (cards.length ? cards : [
-        { title: 'گام اول: طراحی دقیق' },
-        { title: 'گام دوم: صوت و زیرنویس' },
-        { title: 'گام سوم: خروجی حرفه‌ای' }
-      ]).slice(0, 4);
-      const isPaper = (style === 'PAPER_COLLAGE' || style === 'CREAM_GRID_EDU');
-      const stepSpan = 0.62 / Math.max(1, items.length);
-      const rows = items.map((c, i) => `
-        <div class="list-row anim-item anim-step-row" data-phase="${(0.08 + i * stepSpan).toFixed(2)}" data-si="${i}" style="padding:12px 18px;border-radius:20px;border:2.5px solid transparent;">
-          <div class="list-badge anim-step-badge" data-si="${i}">${layout === 'TIMELINE_STEPS' ? toFaNum(i + 1) : ICONS.check('#FFFFFF')}</div>
-          <div style="flex:1;">
-            <div>${esc(c.title)}</div>
-            ${c.subtitle ? `<div style="font-size:23px;font-weight:400;color:var(--muted);">${esc(c.subtitle)}</div>` : ''}
+        <div class="approval-bar anim-approval-bar">
+          <div>
+            <div class="anim-ap-title" style="font-size:30px;font-weight:900;color:#FFFFFF;">منتظر تأیید شما</div>
+            <div style="font-size:22px;color:#94A3B8;margin-top:4px;">${esc(c2.subtitle || 'بررسی و تأیید مرحله بعدی')}</div>
           </div>
-        </div>`).join('');
-      const boxCls = isPaper ? 'torn-strip' : 'clean-card';
-      const tapes = isPaper ? `<div class="tape-bar" style="right:64px;transform:rotate(-7deg);"></div><div class="tape-bar" style="left:64px;transform:rotate(6deg);"></div>` : '';
-      return `<div class="headline anim-item" data-phase="0.03">${hlHtml}</div>
-        <div class="${boxCls} stack-list anim-item" data-phase="0.06" style="${isPaper ? 'transform:rotate(-1deg);margin-bottom:48px;' : 'margin-bottom:48px;'}">
-          ${tapes}${rows}
+          <div class="approval-btn anim-ap-btn">تأیید و اجرا</div>
         </div>`;
     }
 
+    // ---------------- NODE_CONNECTOR (Two-story layout: 2 tilted cards + curved arch + full torn-paper checklist!) ----------------
+    if (layout === 'NODE_CONNECTOR') {
+      const c0 = safeCard(0, 'مرحله اول', 'ورودی و پردازش');
+      const c1 = safeCard(1, 'خروجی نهایی', 'اجرا در سرور ابری');
+      const v0 = matchCardVisual(`${c0.title} ${c0.subtitle || ''}`, 4);
+      const v1 = matchCardVisual(`${c1.title} ${c1.subtitle || ''}`, 2);
+      const noteItems = (cards.length >= 3 ? cards.slice(0, 4) : extraBullets).slice(0, 3);
+      return `<div class="headline anim-item" data-phase="0.02" style="font-size:70px;">${hlHtml}</div>
+        <div class="nodes-row">
+          <svg viewBox="0 0 920 220" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:2;">
+            <path class="anim-stroke" d="M 380 118 C 440 28, 480 28, 540 118" stroke="#10B981" stroke-width="7" stroke-dasharray="14 10" fill="none" stroke-linecap="round"/>
+            <circle class="anim-wire-dot" cx="460" cy="64" r="13" fill="#F59E0B"/>
+          </svg>
+          <div class="clean-card anim-item" data-phase="0.08" style="text-align:center;transform:rotate(-1.2deg);border-color:#1C1917;">
+            <div class="node-icon-box" style="background:${v0.bg};">${v0.svg(66)}</div>
+            <div style="font-size:33px;font-weight:900;margin-bottom:8px;">${esc(c0.title)}</div>
+            <div style="font-size:24px;font-weight:700;color:var(--muted);line-height:1.42;">${esc(c0.subtitle || 'اتصال هوشمند و مستقیم')}</div>
+          </div>
+          <div class="clean-card anim-item" data-phase="0.16" style="text-align:center;transform:rotate(1.2deg);border-color:#1C1917;">
+            <div class="node-icon-box" style="background:${v1.bg};">${v1.svg(66)}</div>
+            <div style="font-size:33px;font-weight:900;margin-bottom:8px;">${esc(c1.title)}</div>
+            <div style="font-size:24px;font-weight:700;color:var(--muted);line-height:1.42;">${esc(c1.subtitle || 'آماده و سریع در هر لحظه')}</div>
+          </div>
+        </div>
+        ${hasOverlay ? `<img class="overlay-photo anim-item" data-phase="0.22" style="max-height:240px;max-width:740px;" src="${STATE.overlayUrls[idx]}" alt="" />` : ''}
+        <div class="torn-strip anim-item" data-phase="0.24" style="width:100%;max-width:900px;display:flex;flex-direction:column;gap:18px;">
+          <div class="tape-bar" style="right:64px;transform:rotate(-7deg);"></div>
+          <div class="tape-bar" style="left:64px;transform:rotate(6deg);"></div>
+          ${noteItems.map((ni, bi) => `
+            <div class="list-row anim-note-row" data-si="${bi}" style="opacity:0.25;">
+              <div class="list-badge anim-note-badge" data-si="${bi}">${ICONS.check('#FFFFFF', 26)}</div>
+              <div style="flex:1;color:#1C1917;">${esc(ni.title)}</div>
+            </div>`).join('')}
+        </div>`;
+    }
+
+    // ---------------- CHECKLIST_NOTE / TIMELINE_STEPS ----------------
+    if (layout === 'CHECKLIST_NOTE' || layout === 'TIMELINE_STEPS') {
+      const items = (cards.length ? cards : extraBullets).slice(0, 4);
+      const isPaper = (style === 'PAPER_COLLAGE' || style === 'CREAM_GRID_EDU');
+      const boxCls = isPaper ? 'torn-strip' : 'clean-card';
+      const tapes = isPaper ? `<div class="tape-bar" style="right:64px;transform:rotate(-7deg);"></div><div class="tape-bar" style="left:64px;transform:rotate(6deg);"></div>` : '';
+      const headerThumb = hasOverlay
+        ? `<img class="overlay-photo anim-item" data-phase="0.06" style="max-height:280px;max-width:780px;" src="${STATE.overlayUrls[idx]}" alt="" />`
+        : `<div class="anim-item" data-phase="0.05" style="width:108px;height:108px;border-radius:30px;background:${vis.bg};border:3px solid var(--card-border);display:flex;align-items:center;justify-content:center;box-shadow:0 14px 28px rgba(0,0,0,0.14);">${vis.svg(66)}</div>`;
+      return `${headerThumb}
+        <div class="headline anim-item" data-phase="0.02" style="font-size:66px;">${hlHtml}</div>
+        <div class="${boxCls} stack-list anim-item" data-phase="0.08" style="${isPaper ? 'transform:rotate(-0.8deg);' : ''}">
+          ${tapes}
+          ${items.map((c, i) => {
+            const cv = matchCardVisual(`${c.title} ${c.subtitle || ''}`, i);
+            return `<div class="list-row anim-step-row" data-si="${i}" style="padding:14px 18px;border-radius:22px;border:3px solid transparent;">
+              <div class="list-badge anim-step-badge" data-si="${i}" style="${layout === 'TIMELINE_STEPS' ? `background:${accent};color:${accent === '#FBBF24' || accent === '#EAB308' ? '#0F172A' : '#FFFFFF'};` : ''}">${layout === 'TIMELINE_STEPS' ? toFaNum(i + 1) : ICONS.check('#FFFFFF', 26)}</div>
+              <div style="flex:1;">
+                <div style="${isPaper ? 'color:#1C1917;' : ''}">${esc(c.title)}</div>
+                ${c.subtitle ? `<div style="font-size:23px;font-weight:400;color:${isPaper ? '#57534E' : 'var(--muted)'};">${esc(c.subtitle)}</div>` : ''}
+              </div>
+              <div style="width:52px;height:52px;border-radius:16px;background:${cv.bg};display:flex;align-items:center;justify-content:center;flex-shrink:0;">${cv.svg(34)}</div>
+            </div>`;
+          }).join('')}
+        </div>`;
+    }
+
+    // ---------------- CHART_METRICS ----------------
     if (layout === 'CHART_METRICS') {
       const bars = (cards.length >= 2 ? cards : [
         { title: '۲۵٪', subtitle: 'شروع' },
@@ -345,69 +604,98 @@
         { title: '۸۰٪', subtitle: 'شتاب' },
         { title: '۱۰۰٪', subtitle: 'نتیجه' }
       ]).slice(0, 4);
-      const heights = [38, 62, 82, 96];
-      const barHtml = bars.map((c, i) => {
-        const h = heights[i % heights.length];
-        return `<div class="bar-col anim-bar-col" data-bi="${i}">
-          <div style="font-size:24px;font-weight:900;color:var(--accent);text-align:center;line-height:1.25;">${esc(c.title)}</div>
-          <div class="bar-rect anim-bar" data-h="${h}" data-bi="${i}" style="height:0%;"></div>
+      const heights = [36, 60, 80, 96];
+      const barHtml = bars.map((c, i) => `
+        <div class="bar-col">
+          <div style="font-size:26px;font-weight:900;color:var(--accent);text-align:center;">${esc(c.title)}</div>
+          <div class="bar-rect anim-bar" data-h="${heights[i % heights.length]}" data-bi="${i}" style="height:0%;"></div>
           <div class="bar-label-sub">${esc(c.subtitle || toFaNum(i + 1))}</div>
-        </div>`;
-      }).join('');
+        </div>`).join('');
       const waveBars = Array.from({ length: 18 }, (_, i) => `<rect class="anim-wave" data-i="${i}" x="${i * 22}" y="20" width="10" height="32" rx="5" fill="${accent}"/>`).join('');
-      return `<div class="headline anim-item" data-phase="0.03">${hlHtml}</div>
+      return `<div style="display:flex;align-items:center;gap:16px;" class="anim-item" data-phase="0.01">
+          <div style="width:74px;height:74px;border-radius:20px;background:${vis.bg};border:3px solid var(--card-border);display:flex;align-items:center;justify-content:center;">${vis.svg(46)}</div>
+          <div class="kicker-pill">${esc(scene.timeLabel || 'آمار و نتیجه')}</div>
+        </div>
+        <div class="headline anim-item" data-phase="0.03" style="font-size:68px;">${hlHtml}</div>
         <div class="clean-card chart-wrap anim-item" data-phase="0.08">
           <svg viewBox="0 0 800 320" preserveAspectRatio="none" style="position:absolute;inset:24px 32px 64px;width:calc(100% - 64px);height:calc(100% - 88px);pointer-events:none;z-index:1;">
-            <path class="anim-stroke" d="M 60 270 Q 260 220 420 140 T 740 36" stroke="${accent}" stroke-width="5" stroke-dasharray="12 10" fill="none" opacity="0.55" stroke-linecap="round"/>
+            <path class="anim-stroke" d="M 740 270 Q 540 220 380 140 T 60 36" stroke="${accent}" stroke-width="5.5" stroke-dasharray="12 10" fill="none" opacity="0.6" stroke-linecap="round"/>
           </svg>
           ${barHtml}
         </div>
-        <svg width="396" height="58" viewBox="0 0 396 72" style="margin-top:2px;">${waveBars}</svg>
-        <div style="margin-bottom:46px;">${subHtml}</div>`;
+        <svg width="396" height="58" viewBox="0 0 396 72">${waveBars}</svg>
+        ${subHtml}`;
     }
 
+    // ---------------- COMMENT_QA ----------------
     if (layout === 'COMMENT_QA') {
       const q = safeCard(0, 'سوال مخاطب', scene.subheadline || 'این ابزار چطور کار می‌کنه؟');
-      const a = safeCard(1, 'پاسخ سریع', 'خیلی ساده؛ کافیه موضوع رو بنویسی تا خودش بسازه.');
-      return `<div style="display:flex;flex-direction:column;gap:34px;width:100%;max-width:860px;">
-        <div class="clean-card anim-item" data-phase="0.04" style="border-color:${accent};align-self:flex-start;width:92%;">
-          <div style="font-size:22px;font-weight:700;color:${accent};margin-bottom:8px;">${esc(q.title)}</div>
-          <div style="font-size:30px;font-weight:900;line-height:1.42;">${esc(q.subtitle || scene.headline)}</div>
+      const a = safeCard(1, 'پاسخ سریع', scene.narration?.slice(0, 95) || 'خیلی ساده؛ موضوع رو بنویس تا خودش بسازه.');
+      return `<div style="display:flex;flex-direction:column;gap:28px;width:100%;max-width:860px;">
+        <div class="clean-card anim-item" data-phase="0.03" style="border-color:${accent};align-self:flex-start;width:92%;display:flex;align-items:flex-start;gap:18px;">
+          <div style="width:68px;height:68px;border-radius:20px;background:${vis.bg};display:flex;align-items:center;justify-content:center;flex-shrink:0;">${vis.svg(44)}</div>
+          <div style="flex:1;">
+            <div style="font-size:22px;font-weight:700;color:${accent};margin-bottom:6px;">${esc(q.title)}</div>
+            <div style="font-size:31px;font-weight:900;line-height:1.42;">${esc(q.subtitle || scene.headline)}</div>
+          </div>
         </div>
-        <div class="typing-dots anim-typing" style="align-self:flex-end;">
-          <span></span><span></span><span></span>
-        </div>
-        <div class="torn-strip anim-reply-card" style="align-self:flex-end;width:94%;transform:rotate(-1deg);opacity:0;">
+        <div class="typing-dots anim-typing" style="align-self:flex-end;"><span></span><span></span><span></span></div>
+        <div class="torn-strip anim-reply-card" style="align-self:flex-end;width:94%;transform:rotate(-0.8deg);opacity:0;">
           <div class="tape-bar" style="right:48px;transform:rotate(-6deg);"></div>
           <div class="tape-bar" style="left:48px;transform:rotate(5deg);"></div>
-          <div style="font-size:22px;font-weight:700;color:#DC2626;margin-bottom:8px;">${esc(a.title)}</div>
-          <div style="font-size:32px;font-weight:900;line-height:1.42;">${esc(a.subtitle || scene.subheadline || scene.headline)}</div>
+          <div style="font-size:22px;font-weight:700;color:#DC2626;margin-bottom:6px;">${esc(a.title)}</div>
+          <div style="font-size:32px;font-weight:900;line-height:1.42;color:#1C1917;">${esc(a.subtitle || scene.subheadline || scene.headline)}</div>
+          ${hasOverlay ? `<img src="${STATE.overlayUrls[idx]}" alt="" style="margin-top:16px;width:100%;max-height:220px;object-fit:cover;border-radius:16px;" />` : ''}
         </div>
       </div>`;
     }
 
+    // ---------------- QUOTE_STAMP (ZERO shake!) ----------------
     if (layout === 'QUOTE_STAMP') {
       return `${overlayImg}
-        <div class="clean-card anim-item anim-shake-box" data-phase="0.06" style="max-width:860px;text-align:center;position:relative;padding:58px 52px;margin-bottom:46px;">
+        <div class="clean-card anim-item" data-phase="0.05" style="max-width:860px;text-align:center;position:relative;padding:56px 52px;">
+          <div style="width:94px;height:94px;border-radius:26px;background:${vis.bg};border:3px solid var(--card-border);display:flex;align-items:center;justify-content:center;margin:0 auto 22px;">${vis.svg(58)}</div>
           <div class="headline" style="font-size:58px;">${hlHtml}</div>
-          ${subHtml ? `<div style="margin-top:20px;">${subHtml}</div>` : ''}
+          ${subHtml ? `<div style="margin-top:18px;">${subHtml}</div>` : ''}
           <svg class="stamp-burst anim-burst" viewBox="0 0 200 200" fill="none">
             <path d="M100 6V28M100 172V194M6 100H28M172 100H194M33 33L49 49M151 151L167 167M167 33L151 49M49 151L33 167" stroke="#B91C1C" stroke-width="6" stroke-linecap="round"/>
           </svg>
-          <div class="red-stamp anim-stamp" style="position:absolute;left:-46px;bottom:-68px;transform:rotate(-12deg) scale(0);">تأیید<br>شد!</div>
+          <div class="red-stamp anim-stamp" style="position:absolute;left:-46px;bottom:-66px;transform:rotate(-12deg) scale(0);">تأیید<br>شد!</div>
         </div>`;
     }
 
-    // OUTRO_CTA
-    return `<div style="position:relative;width:190px;height:190px;display:flex;align-items:center;justify-content:center;">
-        <div class="hero-radar-ring anim-radar" data-offset="0" style="width:210px;height:210px;margin-left:-105px;margin-top:-105px;"></div>
-        <div class="anim-item" data-phase="0.04" style="position:relative;z-index:2;width:162px;height:162px;border-radius:42px;background:linear-gradient(135deg,${accent},#6366F1);display:flex;align-items:center;justify-content:center;box-shadow:0 24px 60px rgba(0,0,0,0.28);">
-          <svg width="86" height="86" viewBox="0 0 64 64" fill="none"><path d="M32 8L56 50H42L32 31L22 50H8L32 8Z" fill="#FFFFFF"/><circle cx="32" cy="48" r="6" fill="#0F172A"/></svg>
+    // ---------------- OUTRO_CTA (Two-part finale: Energetic amber summary -> Deep dark logo & CTA!) ----------------
+    const hasAmberSummary = dur >= 4.8;
+    const summaryItems = (cards.length ? cards : extraBullets).slice(0, 3);
+    const darkLayer = `
+      <div class="sub-stage anim-outro-dark" data-has-summary="${hasAmberSummary ? '1' : '0'}" style="inset:-2px;background:radial-gradient(circle at 50% 35%, #162447 0%, #090E1E 65%, #04060E 100%);color:#FFFFFF;z-index:9;padding:110px 64px 190px;${hasAmberSummary ? 'clip-path:inset(100% 0 0 0);' : ''}">
+        <div style="width:190px;height:190px;border-radius:52px;background:linear-gradient(135deg,#38BDF8 0%,#6366F1 55%,#FBBF24 100%);display:flex;align-items:center;justify-content:center;box-shadow:0 24px 70px rgba(99,102,241,0.45);margin-bottom:10px;">
+          <div style="width:158px;height:158px;border-radius:42px;background:#FFFFFF;display:flex;align-items:center;justify-content:center;">${vis.svg(102)}</div>
+        </div>
+        <div class="headline" style="color:#FFFFFF;font-size:74px;">${esc(scene.headline || 'همین حالا شروع کن')}</div>
+        ${scene.subheadline ? `<div class="subheadline" style="color:#CBD5E1;">${esc(scene.subheadline)}</div>` : ''}
+        <div class="cta-pill anim-cta" style="background:#FBBF24;color:#0F172A;box-shadow:0 0 0 12px rgba(251,191,36,0.22), 0 22px 55px rgba(251,191,36,0.38);">
+          ${ICONS.play('#0F172A', 34)}<span>${esc(cards[0]?.title || 'همین حالا امتحان کن')}</span>
+        </div>
+      </div>`;
+
+    if (!hasAmberSummary) return darkLayer;
+
+    return `<div style="position:absolute;inset:0;background:#FBBF24;color:#0F172A;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:120px 64px 200px;">
+        <div class="diag-stripes"></div>
+        <div style="position:relative;z-index:2;background:#0F172A;color:#FBBF24;font-size:66px;font-weight:900;padding:14px 48px;border-radius:30px;box-shadow:0 22px 46px rgba(15,23,42,0.24);">جمع‌بندی سریع</div>
+        <div class="stack-list" style="position:relative;z-index:2;max-width:820px;">
+          ${summaryItems.map((it, si) => {
+            const iv = matchCardVisual(it.title, si);
+            return `<div class="summary-pill-row anim-amber-row" data-si="${si}" style="background:#FFFFFF;border:4px solid #0F172A;color:#0F172A;box-shadow:0 12px 0 rgba(15,23,42,0.14);">
+              <div style="width:56px;height:56px;border-radius:16px;background:${iv.bg};display:flex;align-items:center;justify-content:center;flex-shrink:0;">${iv.svg(36)}</div>
+              <div style="flex:1;text-align:right;">${esc(it.title)}</div>
+              <div class="list-badge" style="width:46px;height:46px;">${ICONS.check('#FFFFFF', 24)}</div>
+            </div>`;
+          }).join('')}
         </div>
       </div>
-      <div class="headline anim-item" data-phase="0.10">${hlHtml}</div>
-      ${subHtml}
-      <div class="cta-pill anim-cta" style="margin-bottom:54px;">${ICONS.play('#0F172A')}<span>${esc(cards[0]?.title || 'همین حالا امتحان کن')}</span></div>`;
+      ${darkLayer}`;
   }
 
   function prepStrokes(root) {
@@ -432,8 +720,6 @@
     stage.style.width = isLand ? '1920px' : '1080px';
     stage.style.height = isLand ? '1080px' : '1920px';
 
-    buildAmbientLayer();
-
     const host = document.getElementById('scene-host');
     host.innerHTML = '';
 
@@ -441,13 +727,17 @@
     entries.forEach((entry, idx) => {
       const style = resolveStyle(entry, idx, payload);
       const layout = resolveLayout(entry, idx, entries.length);
-      const isAltAmber = style === 'PRODUCT_SAAS' && idx % 2 === 1;
+      const isAltAmber = style === 'PRODUCT_SAAS' && idx % 2 === 1 && layout !== 'SPLIT_TABLET_DIFF' && layout !== 'OUTRO_CTA';
       const accent = isAltAmber ? '#0F172A' : (STYLE_ACCENTS[style] || '#FBBF24');
+      const dur = Math.max(0.5, (entry.endSec || 0) - (entry.startSec || 0));
 
       const node = document.createElement('div');
       node.className = `scene-layer st-${style}${isAltAmber ? ' alt-amber' : ''}`;
       node.style.display = 'none';
-      node.innerHTML = `${buildBgDecor(style, isAltAmber)}<div class="content-shell">${buildBodyMarkup(entry, layout, style, idx, accent)}</div>`;
+      const bodyMarkup = buildBodyMarkup(entry, layout, style, idx, accent, dur, isAltAmber);
+      node.innerHTML = layout === 'OUTRO_CTA'
+        ? bodyMarkup
+        : `${buildBgDecor(style, isAltAmber)}<div class="content-shell">${bodyMarkup}</div>`;
       host.appendChild(node);
       prepStrokes(node);
 
@@ -457,7 +747,8 @@
         style,
         layout,
         isAltAmber,
-        accent
+        accent,
+        dur
       });
     });
 
@@ -537,58 +828,16 @@
     const activeIdx = Math.max(0, cue.words.findIndex(w => lt >= w.startSec && lt < w.endSec));
     const resolvedIdx = activeIdx === -1 ? (lt >= cue.words[cue.words.length - 1].startSec ? cue.words.length - 1 : 0) : activeIdx;
     const accent = activeNode.isAltAmber ? '#FBBF24' : activeNode.accent;
-    const enter = easeOutBack(prog(local, 0, 0.16));
-    // Never fade below 0.80 so captions stay crisp and never flicker on cue swaps
-    box.style.opacity = (0.80 + 0.20 * prog(local, 0, 0.08)).toFixed(2);
-    box.style.transform = `translateY(${((1 - enter) * 10).toFixed(1)}px)`;
-    box.style.borderColor = accent + 'BB';
+    box.style.opacity = (0.86 + 0.14 * prog(local, 0, 0.08)).toFixed(2);
+    box.style.transform = `translateY(${((1 - easeOutCubic(prog(local, 0, 0.14))) * 8).toFixed(1)}px)`;
+    box.style.borderColor = accent + 'CC';
     box.innerHTML = cue.words.map((w, i) => {
       if (i === resolvedIdx) {
         const lightBg = (accent === '#FBBF24' || accent === '#EAB308' || accent === '#F59E0B');
         return `<span class="cw" style="background:${accent};color:${lightBg ? '#0F172A' : '#FFFFFF'};">${esc(w.text)}</span>`;
       }
-      return `<span class="cw" style="color:${i < resolvedIdx ? '#FFFFFF' : 'rgba(255,255,255,0.60)'};">${esc(w.text)}</span>`;
+      return `<span class="cw" style="color:${i < resolvedIdx ? '#FFFFFF' : 'rgba(255,255,255,0.62)'};">${esc(w.text)}</span>`;
     }).join('');
-  }
-
-  function updateLiveActionDock(activeNode, lt, dur, cueInfo) {
-    const dock = document.getElementById('live-action-dock');
-    const iconEl = document.getElementById('lad-icon');
-    const textEl = document.getElementById('lad-text');
-    const ringEl = document.getElementById('lad-ring-prog');
-    if (!dock || !activeNode || activeNode.layout === 'OUTRO_CTA' || activeNode.style === 'ROOM_MASCOT_QA' || dur < 4.8) {
-      if (dock) dock.style.display = 'none';
-      return;
-    }
-    const cards = Array.isArray(activeNode.entry.cards) ? activeNode.entry.cards : [];
-    const showAfter = Math.min(2.0, dur * 0.20);
-    if (lt < showAfter || (!cards.length && !activeNode.entry.subheadline)) {
-      dock.style.display = 'none';
-      return;
-    }
-    // Cycle every ~2.8s or aligned with spoken cue index
-    const beatIdx = cueInfo.idx >= 0 ? cueInfo.idx : Math.floor((lt - showAfter) / 2.8);
-    const beatCount = Math.max(1, cards.length || 2);
-    const card = cards[beatIdx % cards.length];
-    const label = card ? (card.badge ? `${card.badge} • ${card.title}` : card.title) : (activeNode.entry.subheadline || activeNode.entry.headline);
-    if (!label) {
-      dock.style.display = 'none';
-      return;
-    }
-    const accent = activeNode.isAltAmber ? '#FBBF24' : activeNode.accent;
-    const localBeat = cueInfo.idx >= 0 ? cueInfo.cueProg : (((lt - showAfter) % 2.8) / 2.8);
-    const pop = easeOutBack(clamp(localBeat / 0.18));
-    dock.style.display = 'flex';
-    dock.style.borderColor = accent + 'CC';
-    dock.style.opacity = clamp(localBeat / 0.10, 0.72, 1).toFixed(2);
-    dock.style.transform = `translateX(-50%) translateY(${((1 - pop) * 14).toFixed(1)}px) scale(${(0.95 + 0.05 * pop).toFixed(3)})`;
-    iconEl.innerHTML = iconFor(beatIdx % Math.max(1, beatCount), accent);
-    textEl.textContent = label;
-    if (ringEl) {
-      ringEl.setAttribute('stroke', accent);
-      const circ = 81.68;
-      ringEl.setAttribute('stroke-dashoffset', (circ * (1 - localBeat)).toFixed(2));
-    }
   }
 
   window.setTime = function (t) {
@@ -601,10 +850,10 @@
     if (activeIdx === -1) activeIdx = STATE.sceneNodes.length - 1;
     const activeNode = STATE.sceneNodes[activeIdx];
     const activeLt = Math.max(0, time - activeNode.entry.startSec);
-    const activeDur = Math.max(0.5, activeNode.entry.endSec - activeNode.entry.startSec);
+    const activeDur = activeNode.dur;
     const cueInfo = resolveActiveCue(activeNode, activeLt);
 
-    // Top reel progress ribbon
+    // Sleek top reel progress ribbon
     const topFill = document.getElementById('top-progress-fill');
     if (topFill) {
       topFill.style.width = `${(time / total * 100).toFixed(2)}%`;
@@ -612,39 +861,21 @@
       topFill.style.background = `linear-gradient(90deg, ${accent}, #38BDF8)`;
     }
 
-    // Living ambient parallax shapes
-    const ambLayer = document.getElementById('ambient-layer');
-    if (ambLayer) {
-      const isLight = (activeNode.style === 'MINIMAL_BLUEPRINT' || activeNode.style === 'CREAM_GRID_EDU' || activeNode.style === 'PAPER_COLLAGE' || activeNode.style === 'ROOM_MASCOT_QA' || activeNode.style === 'VINTAGE_EDITORIAL' || (activeNode.style === 'MINT_MINIMAL_TALKING' && !STATE.hasBgFrame) || activeNode.isAltAmber);
-      ambLayer.style.color = isLight ? '#0F172A' : '#FFFFFF';
-      ambLayer.querySelectorAll('.amb-item').forEach(el => {
-        const i = parseFloat(el.dataset.i || '0');
-        const bx = parseFloat(el.dataset.x || '50');
-        const by = parseFloat(el.dataset.y || '50');
-        const dx = Math.sin(time * (0.45 + i * 0.08) + i) * 18;
-        const dy = Math.cos(time * (0.38 + i * 0.07) + i * 1.7) * 26;
-        const rot = (time * (12 + i * 4)) % 360;
-        el.style.left = `${bx}%`;
-        el.style.top = `${by}%`;
-        el.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) rotate(${rot.toFixed(1)}deg)`;
-      });
-    }
-
-    // Animate scene layers
+    // Animate scene layers — 100% ROCK STEADY (zero panX/panY/beatPunch/jitter!)
     STATE.sceneNodes.forEach((n, i) => {
       const start = n.entry.startSec;
       const end = n.entry.endSec;
-      const visible = (time >= start - 0.32 && time <= end + 0.32) || i === activeIdx;
+      const visible = (time >= start - 0.30 && time <= end + 0.30) || i === activeIdx;
       n.el.style.display = visible ? 'block' : 'none';
       if (!visible) return;
 
       const lt = Math.max(0, time - start);
-      const dur = Math.max(0.5, end - start);
+      const dur = n.dur;
       const phase = clamp(lt / dur);
-      const isEntering = i > 0 && time < start + 0.36;
+      const isEntering = i > 0 && time < start + 0.38;
 
       if (isEntering) {
-        const p = easeInOutCubic(prog(time, start - 0.12, 0.45));
+        const p = easeInOutCubic(prog(time, start - 0.10, 0.44));
         if (n.style === 'PAPER_COLLAGE' || n.style === 'VINTAGE_EDITORIAL') {
           n.el.style.clipPath = `inset(0 0 ${(1 - p) * 100}% 0)`;
         } else if (n.style === 'PRODUCT_SAAS') {
@@ -656,18 +887,11 @@
         n.el.style.clipPath = 'none';
       }
 
-      // Living camera rig: continuous drift + cue-synced micro beat punch!
-      const cueLocal = (i === activeIdx && cueInfo.cue) ? (lt - cueInfo.cue.startSec) : 99;
-      const beatPunch = cueLocal >= 0 && cueLocal < 0.36 ? Math.sin(cueLocal / 0.36 * Math.PI) * 0.022 : 0;
-      const camScale = 1 + phase * 0.055 + Math.sin(lt * 0.7) * 0.006 + beatPunch;
-      const panX = Math.sin(lt * 0.42 + i) * 10;
-      const panY = Math.cos(lt * 0.34 + i) * 8;
-      // Subtle paper stop-motion feel on PAPER_COLLAGE
-      const jitter = n.style === 'PAPER_COLLAGE' ? Math.sin(Math.floor(lt * 4) * 12.9) * 0.35 : 0;
-      n.el.style.transform = `translate(${panX.toFixed(1)}px, ${panY.toFixed(1)}px) scale(${camScale.toFixed(4)}) rotate(${jitter.toFixed(2)}deg)`;
-      n.el.style.opacity = i === activeIdx ? 1 : 0.9;
+      // Locked steady stage! No shaking, no wobbling, no drifting.
+      n.el.style.transform = 'none';
+      n.el.style.opacity = i === activeIdx ? 1 : 0.92;
 
-      // Living style backgrounds
+      // Living style backgrounds (smooth & steady)
       if (n.style === 'NIGHT_TO_DAWN') {
         const skyP = easeInOutCubic(clamp(time / total));
         const r1 = Math.round(lerp(8, 251, skyP));
@@ -679,16 +903,16 @@
         n.el.style.background = `linear-gradient(180deg, rgb(${r2},${g2},${b2}) 0%, rgb(${r1},${g1},${b1}) 100%)`;
         n.el.querySelectorAll('.anim-twinkle').forEach(s => {
           const si = parseFloat(s.dataset.i || '0');
-          s.setAttribute('opacity', (0.25 + 0.7 * Math.abs(Math.sin(lt * 2.1 + si * 0.8))).toFixed(2));
+          s.setAttribute('opacity', (0.28 + 0.68 * Math.abs(Math.sin(lt * 1.9 + si * 0.8))).toFixed(2));
         });
         n.el.querySelectorAll('.anim-zzz').forEach(z => {
           const zi = parseFloat(z.dataset.i || '0');
-          const zp = (lt * 0.42 + zi * 0.33) % 1;
-          z.setAttribute('transform', `translate(${(Math.sin(zp * Math.PI * 2) * 8).toFixed(1)}, ${(-zp * 28).toFixed(1)})`);
-          z.setAttribute('opacity', (Math.sin(zp * Math.PI)).toFixed(2));
+          const zp = (lt * 0.40 + zi * 0.33) % 1;
+          z.setAttribute('transform', `translate(${(Math.sin(zp * Math.PI * 2) * 7).toFixed(1)}, ${(-zp * 26).toFixed(1)})`);
+          z.setAttribute('opacity', Math.sin(zp * Math.PI).toFixed(2));
         });
         const nightBar = n.el.querySelector('.anim-night-bar');
-        if (nightBar) nightBar.setAttribute('width', (40 + ((lt * 0.25) % 1) * 300).toFixed(1));
+        if (nightBar) nightBar.setAttribute('width', (40 + ((lt * 0.24) % 1) * 300).toFixed(1));
         const clk = n.el.querySelector('.anim-clock-hand');
         if (clk) clk.setAttribute('transform', `rotate(${(lt * 90) % 360} 618 90)`);
       }
@@ -696,230 +920,213 @@
         n.el.classList.toggle('talking-dark', STATE.hasBgFrame);
       }
       if (n.style === 'ROOM_MASCOT_QA') {
-        const isDay = phase > 0.48;
+        const isDay = phase > 0.46;
         const win = n.el.querySelector('.room-window');
         const cel = n.el.querySelector('.room-celestial');
         const cloud = n.el.querySelector('.room-cloud');
         if (win) win.setAttribute('fill', isDay ? '#7DD3FC' : '#1E293B');
         if (cel) {
           cel.setAttribute('fill', isDay ? '#FACC15' : '#FEF08A');
-          cel.setAttribute('cy', (885 - Math.sin(phase * Math.PI) * 52).toFixed(1));
+          cel.setAttribute('cy', (885 - Math.sin(phase * Math.PI) * 50).toFixed(1));
         }
-        if (cloud) cloud.setAttribute('transform', `translate(${(Math.sin(lt * 0.4) * 32).toFixed(1)}, 0)`);
-        const blink = (lt % 2.9) > 2.74;
+        if (cloud) cloud.setAttribute('transform', `translate(${(Math.sin(lt * 0.35) * 28).toFixed(1)}, 0)`);
+        const blink = (lt % 3.1) > 2.94;
         n.el.querySelectorAll('.mascot-eye').forEach(e => e.setAttribute('r', blink ? '1.5' : '8'));
-        const mascot = n.el.querySelector('.room-mascot');
-        if (mascot) mascot.setAttribute('transform', `translate(540, ${(1140 + Math.sin(lt * 2.8) * 10).toFixed(1)}) rotate(${(Math.sin(lt * 1.4) * 3).toFixed(1)})`);
       }
 
-      n.el.querySelectorAll('.anim-pgrid').forEach(el => { el.style.backgroundPosition = `0 ${lt * 78}px`; });
-      n.el.querySelectorAll('.anim-stripes').forEach(el => { el.style.transform = `translateX(${lt * 46}px)`; });
-      n.el.querySelectorAll('.anim-sqgrid').forEach(el => { el.style.backgroundPosition = `${lt * 14}px ${-lt * 14}px`; });
-      n.el.querySelectorAll('.anim-half').forEach(el => { el.style.transform = `rotate(${lt * 10}deg)`; });
-      n.el.querySelectorAll('.anim-rot-slow').forEach(el => { el.style.transform = `rotate(${lt * 9}deg)`; });
-      n.el.querySelectorAll('.anim-rot-rev').forEach(el => { el.style.transform = `rotate(${-lt * 7}deg)`; });
+      n.el.querySelectorAll('.anim-pgrid').forEach(el => { el.style.backgroundPosition = `0 ${(lt * 72).toFixed(1)}px`; });
+      n.el.querySelectorAll('.anim-stripes').forEach(el => { el.style.transform = `translateX(${(lt * 40).toFixed(1)}px)`; });
+      n.el.querySelectorAll('.anim-rot-slow').forEach(el => { el.style.transform = `rotate(${(lt * 8).toFixed(1)}deg)`; });
+      n.el.querySelectorAll('.anim-rot-rev').forEach(el => { el.style.transform = `rotate(${(-lt * 6).toFixed(1)}deg)`; });
 
-      // Staggered entrances paced across ACTUAL speaking duration (phase 0..1)
+      // Smooth staggered entrances
       n.el.querySelectorAll('.anim-item').forEach(el => {
         const dp = el.dataset.phase ? parseFloat(el.dataset.phase) : 0;
-        const startT = dp * Math.min(dur, 9.0);
-        const p = easeOutBack(prog(lt, startT, 0.46));
+        const startT = dp * Math.min(dur, 6.0);
+        const p = easeOutBack(prog(lt, startT, 0.44));
         el.style.opacity = prog(lt, startT, 0.22);
-        el.style.transform = `translateY(${((1 - p) * 36).toFixed(1)}px)`;
+        el.style.transform = `translateY(${((1 - p) * 28).toFixed(1)}px)`;
       });
 
-      // Radar rings pulsing continuously on HERO_HOOK / OUTRO_CTA
-      n.el.querySelectorAll('.anim-radar').forEach(el => {
-        const off = parseFloat(el.dataset.offset || '0');
-        const rp = (lt * 0.55 + off) % 1;
-        el.style.transform = `scale(${(0.75 + rp * 0.95).toFixed(3)})`;
-        el.style.opacity = ((1 - rp) * 0.55).toFixed(3);
-      });
-
-      // SVG live strokes & hand-drawn ovals
+      // SVG live stroke draws & hand-drawn ovals
       n.el.querySelectorAll('.anim-stroke').forEach((el, si) => {
         const len = parseFloat(el.dataset.len || '0');
-        if (len > 0) el.style.strokeDashoffset = `${(len * (1 - easeInOutCubic(prog(lt, 0.12 + si * 0.12, 0.95)))).toFixed(1)}`;
+        if (len > 0) el.style.strokeDashoffset = `${(len * (1 - easeInOutCubic(prog(lt, 0.14 + si * 0.14, 0.90)))).toFixed(1)}`;
       });
       n.el.querySelectorAll('.anim-oval').forEach(el => {
         const len = parseFloat(el.dataset.len || '0');
-        if (len > 0) el.style.strokeDashoffset = `${(len * (1 - easeInOutCubic(prog(lt, 0.55, 0.78)))).toFixed(1)}`;
+        if (len > 0) el.style.strokeDashoffset = `${(len * (1 - easeInOutCubic(prog(lt, 0.55, 0.72)))).toFixed(1)}`;
       });
       n.el.querySelectorAll('.anim-marker').forEach(el => {
-        el.style.width = `${(easeOutCubic(prog(lt, 0.35, 0.65)) * 108).toFixed(1)}%`;
+        el.style.width = `${(easeOutCubic(prog(lt, 0.36, 0.62)) * 108).toFixed(1)}%`;
       });
 
-      // Hero SVG live typing lines + orbiting dots
-      n.el.querySelectorAll('.anim-code-svg').forEach(el => {
-        const ci = parseFloat(el.dataset.i || '0');
-        const baseW = ci === 0 ? 144 : (ci === 1 ? 110 : 128);
-        const cp = (lt * 0.48 + ci * 0.28) % 1;
-        const w = ci === 2 ? baseW * (0.3 + 0.7 * Math.sin(cp * Math.PI)) : baseW * (0.55 + 0.45 * Math.sin(cp * Math.PI));
-        el.setAttribute('width', w.toFixed(1));
-      });
+      // HERO orbit dot
       n.el.querySelectorAll('.anim-orbit-dot').forEach(el => {
-        const a = lt * 1.9;
-        el.setAttribute('cx', (220 + Math.cos(a) * 142).toFixed(1));
-        el.setAttribute('cy', (200 + Math.sin(a) * 142).toFixed(1));
-      });
-      n.el.querySelectorAll('.anim-orbit-dot2').forEach(el => {
-        const a = -lt * 1.35 + 1.2;
-        el.setAttribute('cx', (220 + Math.cos(a) * 176).toFixed(1));
-        el.setAttribute('cy', (200 + Math.sin(a) * 176).toFixed(1));
+        const a = lt * 1.45;
+        el.setAttribute('cx', (320 + Math.cos(a) * 230).toFixed(1));
+        el.setAttribute('cy', (320 + Math.sin(a) * 230).toFixed(1));
       });
 
-      // Active focus chip cycling on HERO_HOOK
-      const focusChips = n.el.querySelectorAll('.anim-focus-chip');
-      if (focusChips.length) {
-        const activeCi = Math.floor(lt / 2.4) % focusChips.length;
-        focusChips.forEach((chip, ci) => {
-          const isAct = ci === activeCi && lt > 1.2;
-          chip.style.borderColor = isAct ? n.accent : '';
-          chip.style.boxShadow = isAct ? `0 0 0 4px ${n.accent}33, 0 18px 36px rgba(0,0,0,0.22)` : '';
+      // HERO Part B sub-stage wipe (clean scene change inside long hero shot!)
+      n.el.querySelectorAll('.anim-substage').forEach(ss => {
+        const split = parseFloat(ss.dataset.split || '0.54');
+        const sp = easeInOutCubic(prog(phase, split, 0.08));
+        ss.style.clipPath = `inset(0 ${(1 - sp) * 100}% 0 0)`;
+        ss.style.display = phase >= split - 0.01 ? 'flex' : 'none';
+        ss.querySelectorAll('.anim-sub-row').forEach((row, ri) => {
+          const rp = easeOutBack(prog(phase, split + 0.06 + ri * 0.10, 0.08));
+          row.style.opacity = prog(phase, split + 0.05 + ri * 0.10, 0.04);
+          row.style.transform = `translateY(${((1 - rp) * 22).toFixed(1)}px)`;
         });
-      }
+      });
 
-      // SPLIT_TABLET_DIFF live continuous motion
-      n.el.querySelectorAll('.anim-scanline').forEach(el => {
-        const sp = (lt * 0.42) % 1;
-        el.style.top = `${(sp * 100).toFixed(1)}%`;
-        el.style.opacity = Math.sin(sp * Math.PI).toFixed(2);
+      // SPLIT_TABLET_DIFF chat bubbles, syntax diff lines & approval flip
+      const clickPhase = clamp(0.62, 0.45, 0.72);
+      const clickTime = Math.min(Math.max(2.6, dur * clickPhase), dur - 0.9);
+      n.el.querySelectorAll('.anim-chat-b').forEach((cb, ci) => {
+        const bt = 0.28 + ci * (Math.min(dur * 0.18, 0.95));
+        const bp = easeOutBack(prog(lt, bt, 0.36));
+        cb.style.opacity = prog(lt, bt, 0.18);
+        cb.style.transform = `translateY(${((1 - bp) * 18).toFixed(1)}px)`;
       });
-      n.el.querySelectorAll('.anim-cfill').forEach(el => {
-        const ci = parseFloat(el.dataset.i || '0');
-        const cp = (lt * 0.36 + ci * 0.19) % 1;
-        el.style.width = `${(18 + easeInOutCubic(Math.min(1, cp * 1.4)) * 82).toFixed(1)}%`;
+      n.el.querySelectorAll('.anim-prog').forEach(pf => {
+        pf.style.width = `${(easeInOutCubic(prog(lt, 0.8, Math.max(1.2, clickTime - 1.0))) * 100).toFixed(1)}%`;
       });
-      n.el.querySelectorAll('.anim-prog').forEach(el => {
-        const pp = (lt * 0.25) % 1;
-        el.style.width = `${(easeInOutCubic(Math.min(1, pp * 1.25)) * 100).toFixed(1)}%`;
+      n.el.querySelectorAll('.anim-diff-line').forEach((dl, di) => {
+        const dt = 0.45 + di * 0.22;
+        const dp = easeOutCubic(prog(lt, dt, 0.32));
+        dl.style.opacity = dp;
+        dl.style.transform = `translateX(${((1 - dp) * 18).toFixed(1)}px)`;
       });
-      n.el.querySelectorAll('.anim-approve-btn').forEach(btn => {
-        const cycle = lt % 4.2;
-        const pressed = cycle > 1.55 && cycle < 1.85;
+      const approved = lt >= clickTime + 0.08;
+      n.el.querySelectorAll('.anim-approval-bar').forEach(bar => {
+        const bp = easeOutBack(prog(lt, 0.55, 0.42));
+        bar.style.opacity = prog(lt, 0.55, 0.22);
+        bar.style.transform = `translateY(${((1 - bp) * 24).toFixed(1)}px)`;
+        bar.style.borderColor = approved ? '#10B981' : '#FBBF24';
+      });
+      n.el.querySelectorAll('.anim-ap-title').forEach(tEl => {
+        tEl.textContent = approved ? 'تأیید و اجرا شد!' : 'منتظر تأیید شما';
+        tEl.style.color = approved ? '#6EE7B7' : '#FFFFFF';
+      });
+      n.el.querySelectorAll('.anim-ap-btn').forEach(btn => {
+        btn.textContent = approved ? 'تأیید شد ✓' : 'تأیید و اجرا';
+        btn.style.background = approved ? '#10B981' : '#FBBF24';
+        btn.style.color = approved ? '#FFFFFF' : '#0F172A';
+        btn.style.boxShadow = approved ? '0 0 0 8px rgba(16,185,129,0.28)' : '0 10px 26px rgba(251,191,36,0.35)';
+        const pressed = lt >= clickTime - 0.04 && lt < clickTime + 0.14;
         btn.style.transform = `scale(${pressed ? 0.92 : 1})`;
-        btn.style.background = cycle > 1.65 && cycle < 3.4 ? '#059669' : '#10B981';
-        btn.style.boxShadow = cycle > 1.65 && cycle < 3.4 ? '0 0 0 6px rgba(16,185,129,0.32)' : 'none';
-      });
-      n.el.querySelectorAll('.anim-live-badge').forEach(b => {
-        b.style.opacity = (0.55 + 0.45 * Math.sin(lt * 5.0)).toFixed(2);
       });
 
-      // NODE_CONNECTOR bi-directional data flow + alternating card spotlight
+      // NODE_CONNECTOR smooth packet & progressive torn-paper checklist ticks
       n.el.querySelectorAll('.anim-wire-dot').forEach(el => {
-        const p = (lt * 0.78) % 1;
-        el.setAttribute('cx', (390 + p * 140).toFixed(1));
-        el.setAttribute('cy', (120 - Math.sin(p * Math.PI) * 62).toFixed(1));
+        const p = (lt * 0.65) % 1;
+        el.setAttribute('cx', (380 + p * 160).toFixed(1));
+        el.setAttribute('cy', (118 - Math.sin(p * Math.PI) * 58).toFixed(1));
       });
-      n.el.querySelectorAll('.anim-wire-dot2').forEach(el => {
-        const p = (lt * 0.62 + 0.5) % 1;
-        el.setAttribute('cx', (530 - p * 140).toFixed(1));
-        el.setAttribute('cy', (140 + Math.sin(p * Math.PI) * 58).toFixed(1));
-      });
-      const nodeCards = n.el.querySelectorAll('.anim-node-card');
-      if (nodeCards.length >= 2) {
-        const focusNi = Math.floor(lt / 2.8) % 2;
-        nodeCards.forEach((card, ni) => {
-          const isAct = ni === focusNi;
-          card.style.borderColor = isAct ? (ni === 0 ? n.accent : '#10B981') : '';
-          card.style.boxShadow = isAct ? `0 0 0 5px ${(ni === 0 ? n.accent : '#10B981')}35, 0 26px 54px rgba(0,0,0,0.22)` : '';
+      const noteRows = n.el.querySelectorAll('.anim-note-row');
+      if (noteRows.length) {
+        noteRows.forEach((row, si) => {
+          const st = Math.min(dur * 0.28, 1.3) + si * ((dur * 0.56) / Math.max(1, noteRows.length));
+          const sp = easeOutBack(prog(lt, st, 0.36));
+          row.style.opacity = (0.28 + 0.72 * prog(lt, st, 0.16)).toFixed(2);
+          row.style.transform = `translateX(${((1 - sp) * 16).toFixed(1)}px)`;
+          const badge = row.querySelector('.anim-note-badge');
+          if (badge) badge.style.transform = `scale(${(0.75 + 0.25 * sp).toFixed(3)})`;
         });
-        const statusTxt = n.el.querySelector('.node-status-txt');
-        if (statusTxt) {
-          const sp = Math.floor(lt / 2.8) % 3;
-          statusTxt.textContent = sp === 0 ? 'ارسال خودکار...' : (sp === 1 ? 'در حال همگام‌سازی...' : 'همگام شد ✓');
-        }
       }
 
-      // CHECKLIST_NOTE / TIMELINE_STEPS active speaking spotlight
+      // CHECKLIST_NOTE / TIMELINE_STEPS progressive reveal + calm accent spotlight
       const stepRows = n.el.querySelectorAll('.anim-step-row');
       if (stepRows.length) {
-        const activeSi = Math.min(stepRows.length - 1, Math.floor(clamp((phase - 0.08) / 0.72) * stepRows.length));
+        const activeSi = Math.min(stepRows.length - 1, Math.floor(clamp((phase - 0.08) / 0.76) * stepRows.length));
         stepRows.forEach((row, si) => {
+          const showAt = 0.06 + si * (0.68 / Math.max(1, stepRows.length));
+          const rp = easeOutBack(prog(phase, showAt, 0.10));
+          row.style.opacity = (0.25 + 0.75 * prog(phase, showAt, 0.06)).toFixed(2);
+          row.style.transform = `translateY(${((1 - rp) * 14).toFixed(1)}px)`;
           const isAct = si === activeSi && phase >= 0.08;
-          row.style.background = isAct ? `${n.accent}1A` : 'transparent';
+          row.style.background = isAct ? `${n.accent}18` : 'transparent';
           row.style.borderColor = isAct ? n.accent : 'transparent';
-        });
-        n.el.querySelectorAll('.anim-step-badge').forEach((badge, si) => {
-          const isAct = si === activeSi && phase >= 0.08;
-          badge.style.transform = `scale(${isAct ? (1.1 + 0.08 * Math.sin(lt * 7)).toFixed(3) : '1'})`;
         });
       }
 
-      // CHART_METRICS staggered bars + active bar glow + live wave
-      const bars = n.el.querySelectorAll('.anim-bar');
-      if (bars.length) {
-        const activeBi = Math.floor(lt / 2.2) % bars.length;
-        bars.forEach((el, bi) => {
-          const target = parseFloat(el.dataset.h || '60');
-          const barStart = (0.08 + bi * 0.12) * Math.min(dur, 8.0);
-          const surge = easeOutBack(prog(lt, barStart, 0.72));
-          const breathe = 1 + 0.03 * Math.sin(lt * 3.5 + bi);
-          el.style.height = `${clamp(target * surge * breathe, 0, 100).toFixed(1)}%`;
-          el.style.boxShadow = bi === activeBi && lt > 1.2 ? `0 0 0 5px ${n.accent}55, 0 14px 32px rgba(0,0,0,0.28)` : '0 12px 26px rgba(0,0,0,0.18)';
-        });
-      }
+      // CHART_METRICS rising bars + calm equalizer
+      n.el.querySelectorAll('.anim-bar').forEach((el, bi) => {
+        const target = parseFloat(el.dataset.h || '60');
+        const barStart = (0.10 + bi * 0.13) * Math.min(dur, 6.5);
+        const surge = easeOutBack(prog(lt, barStart, 0.68));
+        el.style.height = `${clamp(target * surge, 0, 100).toFixed(1)}%`;
+      });
       n.el.querySelectorAll('.anim-wave').forEach(el => {
         const wi = parseFloat(el.dataset.i || '0');
-        const h = 14 + Math.abs(Math.sin(lt * 5.8 + wi * 0.78)) * 46;
+        const h = 14 + Math.abs(Math.sin(lt * 5.2 + wi * 0.75)) * 42;
         el.setAttribute('height', h.toFixed(1));
         el.setAttribute('y', ((72 - h) / 2).toFixed(1));
       });
 
       // COMMENT_QA typing dots -> reply snap
-      const replyAt = Math.min(2.4, dur * 0.32);
+      const replyAt = Math.min(2.2, dur * 0.32);
       n.el.querySelectorAll('.anim-typing').forEach(tbox => {
         const showTyping = lt >= 0.45 && lt < replyAt;
         tbox.style.display = showTyping ? 'inline-flex' : 'none';
         if (showTyping) {
           tbox.querySelectorAll('span').forEach((dot, di) => {
-            const dy = Math.sin(lt * 10 - di * 1.1) * 6;
-            dot.style.transform = `translateY(${dy.toFixed(1)}px)`;
+            dot.style.transform = `translateY(${(Math.sin(lt * 9.5 - di * 1.1) * 6).toFixed(1)}px)`;
           });
         }
       });
       n.el.querySelectorAll('.anim-reply-card').forEach(rc => {
-        const rp = easeOutBack(prog(lt, replyAt, 0.48));
+        const rp = easeOutBack(prog(lt, replyAt, 0.42));
         rc.style.opacity = prog(lt, replyAt, 0.18);
-        rc.style.transform = `rotate(-1deg) translateY(${((1 - rp) * 34).toFixed(1)}px) scale(${(0.92 + 0.08 * rp).toFixed(3)})`;
+        rc.style.transform = `rotate(-0.8deg) translateY(${((1 - rp) * 28).toFixed(1)}px)`;
       });
 
-      // QUOTE_STAMP slam + burst + micro screen-shake
-      const stampAt = Math.min(2.2, dur * 0.34);
+      // QUOTE_STAMP crisp stamp bounce (zero card shake!)
+      const stampAt = Math.min(2.1, dur * 0.36);
       n.el.querySelectorAll('.anim-stamp').forEach(el => {
-        const sp = easeOutBack(prog(lt, stampAt, 0.38));
+        const sp = easeOutBack(prog(lt, stampAt, 0.36));
         el.style.transform = `rotate(-12deg) scale(${sp.toFixed(3)})`;
         el.style.opacity = prog(lt, stampAt, 0.12);
       });
       n.el.querySelectorAll('.anim-burst').forEach(el => {
-        const bp = prog(lt, stampAt + 0.06, 0.55);
+        const bp = prog(lt, stampAt + 0.05, 0.50);
         el.style.opacity = (bp > 0 && bp < 1 ? (1 - bp) * 0.9 : 0).toFixed(2);
         el.style.transform = `scale(${(0.65 + bp * 0.55).toFixed(3)})`;
       });
-      n.el.querySelectorAll('.anim-shake-box').forEach(el => {
-        const st = lt - stampAt;
-        if (st >= 0 && st < 0.28) {
-          const decay = (1 - st / 0.28);
-          el.style.transform = `translate(${(Math.sin(st * 85) * 9 * decay).toFixed(1)}px, ${(Math.cos(st * 70) * 6 * decay).toFixed(1)}px)`;
-        }
-      });
 
-      // OUTRO_CTA pulse
-      n.el.querySelectorAll('.anim-cta').forEach(el => {
-        const pulse = lt > 0.7 ? 1 + 0.05 * Math.sin((lt - 0.7) * 6.5) : 1;
-        el.style.transform = `scale(${(easeOutBack(prog(lt, 0.35, 0.45)) * pulse).toFixed(3)})`;
+      // OUTRO_CTA two-part amber summary -> dark finale wipe
+      n.el.querySelectorAll('.anim-amber-row').forEach((row, si) => {
+        const sp = easeOutBack(prog(phase, 0.08 + si * 0.09, 0.09));
+        row.style.opacity = prog(phase, 0.07 + si * 0.09, 0.04);
+        row.style.transform = `translateY(${((1 - sp) * 22).toFixed(1)}px)`;
+      });
+      n.el.querySelectorAll('.anim-outro-dark').forEach(dk => {
+        const hasSum = dk.dataset.hasSummary === '1';
+        if (hasSum) {
+          const wp = easeInOutCubic(prog(phase, 0.46, 0.10));
+          dk.style.clipPath = `inset(${(1 - wp) * 100}% 0 0 0)`;
+        }
+        const cta = dk.querySelector('.anim-cta');
+        if (cta) {
+          const ctaStart = hasSum ? dur * 0.56 : 0.32;
+          const pulse = lt > ctaStart + 0.55 ? 1 + 0.04 * Math.sin((lt - ctaStart - 0.55) * 5.5) : 1;
+          cta.style.transform = `scale(${(easeOutBack(prog(lt, ctaStart, 0.42)) * pulse).toFixed(3)})`;
+        }
       });
     });
 
-    // Update top HUD (display:none when hidden so dots never shrink!)
+    // Top HUD (hide pill cleanly with display:none so dots keep 14px height)
     const pill = document.getElementById('hud-pill');
     const showPill = payload.showHeaderPill !== false && Boolean(payload.headerLabel);
     pill.style.display = showPill ? 'inline-block' : 'none';
-    const isLight = (activeNode.style === 'MINIMAL_BLUEPRINT' || activeNode.style === 'CREAM_GRID_EDU' || activeNode.style === 'PAPER_COLLAGE' || activeNode.style === 'ROOM_MASCOT_QA' || activeNode.style === 'VINTAGE_EDITORIAL' || (activeNode.style === 'MINT_MINIMAL_TALKING' && !STATE.hasBgFrame) || activeNode.isAltAmber);
+    const isLight = (activeNode.style === 'MINIMAL_BLUEPRINT' || activeNode.style === 'CREAM_GRID_EDU' || activeNode.style === 'PAPER_COLLAGE' || activeNode.style === 'ROOM_MASCOT_QA' || activeNode.style === 'VINTAGE_EDITORIAL' || (activeNode.style === 'MINT_MINIMAL_TALKING' && !STATE.hasBgFrame) || activeNode.isAltAmber)
+      && !(activeNode.layout === 'OUTRO_CTA' && (activeDur < 4.8 || activeLt / activeDur >= 0.46));
     if (showPill) {
       pill.textContent = payload.headerLabel;
       pill.style.color = isLight ? '#0F172A' : '#F8FAFC';
-      pill.style.background = isLight ? 'rgba(255,255,255,0.82)' : 'rgba(15,23,42,0.72)';
+      pill.style.background = isLight ? 'rgba(255,255,255,0.85)' : 'rgba(15,23,42,0.75)';
       pill.style.borderColor = isLight ? 'rgba(15,23,42,0.2)' : 'rgba(255,255,255,0.24)';
     }
 
@@ -942,25 +1149,28 @@
       d.style.background = i === activeDot ? activeNode.accent : (i < activeDot ? (isLight ? '#0F172A' : '#FFFFFF') : (isLight ? 'rgba(15,23,42,0.22)' : 'rgba(255,255,255,0.28)'));
     }
 
-    // Repeating cursor & tap cue on OUTRO_CTA and SPLIT_TABLET_DIFF
+    // Crisp single cursor swoop + click + ripple on SPLIT_TABLET_DIFF approval bar & OUTRO_CTA button
     const cursor = document.getElementById('cursor');
     const ring = document.getElementById('tap-ring');
     const isLand = document.getElementById('stage').classList.contains('landscape');
     if (activeNode.layout === 'SPLIT_TABLET_DIFF') {
-      const cyc = activeLt % 4.2;
-      if (cyc >= 0.7 && cyc <= 2.3) {
-        const mp = easeInOutCubic(prog(cyc, 0.7, 0.75));
-        const cx = (isLand ? 1160 : 720) - mp * (isLand ? 310 : 280);
-        const cy = (isLand ? 700 : 1220) - mp * (isLand ? 130 : 165);
-        const tapP = cyc >= 1.50 ? prog(cyc, 1.50, 0.55) : 0;
+      const clickT = Math.min(Math.max(2.6, activeDur * 0.62), activeDur - 0.9);
+      const startMove = clickT - 0.72;
+      if (activeLt >= startMove && activeLt <= clickT + 0.95) {
+        const mp = easeInOutCubic(prog(activeLt, startMove, 0.70));
+        const endX = isLand ? 435 : 205;
+        const endY = isLand ? 868 : 1295;
+        const cx = endX + 260 * (1 - mp);
+        const cy = endY + 180 * (1 - mp);
+        const tapP = activeLt >= clickT ? prog(activeLt, clickT, 0.55) : 0;
         cursor.style.display = 'block';
         cursor.style.left = `${cx.toFixed(1)}px`;
         cursor.style.top = `${cy.toFixed(1)}px`;
         cursor.style.transform = `scale(${tapP > 0 && tapP < 0.35 ? 0.84 : 1})`;
         if (tapP > 0 && tapP < 1) {
           ring.style.display = 'block';
-          ring.style.left = `${(cx + 6).toFixed(1)}px`;
-          ring.style.top = `${(cy + 6).toFixed(1)}px`;
+          ring.style.left = `${(endX + 6).toFixed(1)}px`;
+          ring.style.top = `${(endY + 6).toFixed(1)}px`;
           ring.style.borderColor = '#10B981';
           ring.style.transform = `translate(-50%, -50%) scale(${(0.25 + tapP * 1.45).toFixed(2)})`;
           ring.style.opacity = (1 - tapP).toFixed(2);
@@ -972,21 +1182,25 @@
         ring.style.display = 'none';
       }
     } else if (activeNode.layout === 'OUTRO_CTA') {
-      const cyc = activeLt % 3.2;
-      if (cyc >= 0.6 && cyc <= 2.2) {
-        const mp = easeInOutCubic(prog(cyc, 0.6, 0.75));
-        const cx = (isLand ? 1240 : 780) - mp * (isLand ? 280 : 240);
-        const cy = (isLand ? 860 : 1480) - mp * (isLand ? 160 : 200);
-        const tapP = cyc >= 1.40 ? prog(cyc, 1.40, 0.55) : 0;
+      const hasSum = activeDur >= 4.8;
+      const clickT = Math.min(activeDur - 0.8, hasSum ? activeDur * 0.78 : Math.max(1.4, activeDur * 0.60));
+      const startMove = clickT - 0.72;
+      if (activeLt >= startMove && activeLt <= activeDur) {
+        const mp = easeInOutCubic(prog(activeLt, startMove, 0.70));
+        const endX = isLand ? 960 : 540;
+        const endY = isLand ? 680 : 1140;
+        const cx = endX + 240 * (1 - mp);
+        const cy = endY + 210 * (1 - mp);
+        const tapP = activeLt >= clickT ? prog(activeLt, clickT, 0.55) : 0;
         cursor.style.display = 'block';
         cursor.style.left = `${cx.toFixed(1)}px`;
         cursor.style.top = `${cy.toFixed(1)}px`;
         cursor.style.transform = `scale(${tapP > 0 && tapP < 0.35 ? 0.84 : 1})`;
         if (tapP > 0 && tapP < 1) {
           ring.style.display = 'block';
-          ring.style.left = `${(cx + 6).toFixed(1)}px`;
-          ring.style.top = `${(cy + 6).toFixed(1)}px`;
-          ring.style.borderColor = activeNode.accent;
+          ring.style.left = `${(endX + 6).toFixed(1)}px`;
+          ring.style.top = `${(endY + 6).toFixed(1)}px`;
+          ring.style.borderColor = '#FBBF24';
           ring.style.transform = `translate(-50%, -50%) scale(${(0.25 + tapP * 1.45).toFixed(2)})`;
           ring.style.opacity = (1 - tapP).toFixed(2);
         } else {
@@ -1001,7 +1215,6 @@
       ring.style.display = 'none';
     }
 
-    updateLiveActionDock(activeNode, activeLt, activeDur, cueInfo);
     updateCaption(activeNode, activeLt, cueInfo);
   };
 })();

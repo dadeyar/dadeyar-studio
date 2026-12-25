@@ -22,8 +22,8 @@ android {
         applicationId = "com.dadeyar.studio"
         minSdk = 28
         targetSdk = 35
-        versionCode = 29
-        versionName = "2.3.0"
+        versionCode = 30
+        versionName = "2.4.0"
 
         buildConfigField("String", "DEFAULT_BALE_BOT_TOKEN", "\"${propOrEmpty("BALE_BOT_TOKEN")}\"")
         buildConfigField("String", "DEFAULT_BALE_CHAT_ID", "\"${propOrEmpty("BALE_CHAT_ID")}\"")

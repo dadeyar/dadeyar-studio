@@ -271,4 +271,40 @@ class MotionV2EngineTests {
         assertEquals(MotionV2Style.MINIMAL_BLUEPRINT, fixedResult.scenes[0].v2Style)
         assertEquals(MotionV2Style.MINIMAL_BLUEPRINT, fixedResult.scenes[1].v2Style)
     }
+
+    @Test
+    fun topicImageFetcherMapsKeywordsAndParsesBestRasterUrl() {
+        val fetcher = com.dadeyar.studio.motion.network.MotionTopicImageFetcher
+        assertEquals(
+            "Android robot logo",
+            fetcher.buildSearchQuery("معرفی اپ اندروید", "روی گوشی اندروید اجرا میشه")
+        )
+        assertEquals(
+            "Google Gemini logo",
+            fetcher.buildSearchQuery("قدرت جمینای", "تولید خودکار سناریو")
+        )
+        assertEquals(
+            "GitHub logo",
+            fetcher.buildSearchQuery("انتشار در گیت‌هاب", "")
+        )
+
+        val mockJson = """
+            {
+              "query": {
+                "pages": {
+                  "1": {
+                    "imageinfo": [{"mime": "image/svg+xml", "url": "https://example.com/icon.svg"}]
+                  },
+                  "2": {
+                    "imageinfo": [{"mime": "image/jpeg", "thumburl": "https://example.com/photo.jpg", "thumbwidth": 800}]
+                  },
+                  "3": {
+                    "imageinfo": [{"mime": "image/png", "thumburl": "https://example.com/logo.png", "thumbwidth": 640}]
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        assertEquals("https://example.com/logo.png", fetcher.parseBestImageUrl(mockJson))
+    }
 }

@@ -35,48 +35,61 @@ object MotionSfxSynthesizer {
             // 1. Transition cue at scene start
             when {
                 style == MotionV2Style.PAPER_COLLAGE || style == MotionV2Style.VINTAGE_EDITORIAL || cue == "paper" ->
-                    addPaperFlip(leftBuf, rightBuf, (start - 0.08f).coerceAtLeast(0f), 0.16f)
+                    addPaperFlip(leftBuf, rightBuf, (start - 0.08f).coerceAtLeast(0f), 0.21f)
                 idx == 0 ->
-                    addWhoosh(leftBuf, rightBuf, 0f, 0.34f, 0.11f, upward = true)
+                    addWhoosh(leftBuf, rightBuf, 0f, 0.36f, 0.16f, upward = true)
                 else ->
-                    addWhoosh(leftBuf, rightBuf, (start - 0.10f).coerceAtLeast(0f), 0.38f, 0.14f, upward = idx % 2 == 1)
+                    addWhoosh(leftBuf, rightBuf, (start - 0.10f).coerceAtLeast(0f), 0.42f, 0.20f, upward = idx % 2 == 1)
             }
 
             // 2. Highlight marker / oval scratch cue
             if (entry.scene.highlightWord.isNotBlank() || style == MotionV2Style.MINIMAL_BLUEPRINT || style == MotionV2Style.CREAM_GRID_EDU) {
-                addMarkerScratch(leftBuf, rightBuf, start + 0.72f, 0.52f, 0.06f)
+                addMarkerScratch(leftBuf, rightBuf, start + 0.65f, 0.58f, 0.085f)
             }
 
-            // 3. Staggered subtle UI card pops
+            // 3. Staggered crisp UI card pops
             val popCount = entry.scene.cards.size.coerceIn(1, 3)
             for (c in 0 until popCount) {
-                addPop(leftBuf, rightBuf, start + 0.36f + c * 0.28f, 460f + c * 90f, 0.08f)
+                addPop(leftBuf, rightBuf, start + 0.32f + c * 0.28f, 480f + c * 90f, 0.12f)
             }
 
-            // 3b. Gentle mid-shot beat pops aligned with live action dock on longer shots (> 6s)
+            // 3b. Subtle mid-shot card/checklist pops on longer shots (> 6s)
             val sceneDur = (entry.endSec - entry.startSec).coerceAtLeast(0f)
             if (sceneDur >= 6.0f) {
-                var beatT = 2.8f
+                var beatT = 2.6f
                 var beatIdx = 0
-                while (beatT < sceneDur - 1.2f && beatIdx < 5) {
-                    addPop(leftBuf, rightBuf, start + beatT, 520f + (beatIdx % 3) * 85f, 0.055f)
-                    beatT += 2.8f
+                while (beatT < sceneDur - 1.2f && beatIdx < 4) {
+                    addPop(leftBuf, rightBuf, start + beatT, 540f + (beatIdx % 3) * 85f, 0.085f)
+                    beatT += 2.6f
                     beatIdx++
                 }
             }
 
-            // 4. Optional signature cue (stamp / click / chime)
+            // 4. Optional signature cue (stamp / approval click+chime / finale resolve)
+            val layoutName = entry.scene.v2Layout.name
+            val isLast = idx == timeline.entries.lastIndex
             when {
-                cue == "stamp" || style == MotionV2Style.VINTAGE_EDITORIAL ->
-                    addStampThud(leftBuf, rightBuf, start + (sceneDur * 0.34f).coerceIn(0.8f, 2.2f), 0.16f)
-                cue == "click" || idx == timeline.entries.lastIndex -> {
-                    addClick(leftBuf, rightBuf, start + 1.45f, 0.16f)
-                    if (idx == timeline.entries.lastIndex) {
-                        addChime(leftBuf, rightBuf, start + 1.54f, floatArrayOf(523.25f, 659.25f, 783.99f), 0.11f, 0.85f)
+                cue == "stamp" || layoutName == "QUOTE_STAMP" || style == MotionV2Style.VINTAGE_EDITORIAL ->
+                    addStampThud(leftBuf, rightBuf, start + (sceneDur * 0.36f).coerceIn(0.8f, 2.1f), 0.20f)
+                layoutName == "SPLIT_TABLET_DIFF" -> {
+                    val clickAt = (sceneDur * 0.62f).coerceIn(2.6f, (sceneDur - 0.9f).coerceAtLeast(2.6f))
+                    addClick(leftBuf, rightBuf, start + clickAt, 0.22f)
+                    addChime(leftBuf, rightBuf, start + clickAt + 0.08f, floatArrayOf(587.33f, 880.0f), 0.15f, 0.65f)
+                }
+                isLast -> {
+                    val clickAt = if (sceneDur >= 4.8f) sceneDur * 0.78f else (sceneDur * 0.60f).coerceAtLeast(1.4f)
+                    val safeClick = clickAt.coerceAtMost((sceneDur - 0.8f).coerceAtLeast(0.4f))
+                    if (sceneDur >= 4.8f) {
+                        addWhoosh(leftBuf, rightBuf, start + sceneDur * 0.45f, 0.40f, 0.18f, upward = false)
                     }
+                    addClick(leftBuf, rightBuf, start + safeClick, 0.22f)
+                    addChime(leftBuf, rightBuf, start + safeClick + 0.06f, floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f), 0.16f, 0.95f)
+                }
+                cue == "click" -> {
+                    addClick(leftBuf, rightBuf, start + 1.45f, 0.22f)
                 }
                 cue == "chime" ->
-                    addChime(leftBuf, rightBuf, start + 1.15f, floatArrayOf(587.33f, 880.0f), 0.10f, 0.55f)
+                    addChime(leftBuf, rightBuf, start + 1.15f, floatArrayOf(587.33f, 880.0f), 0.14f, 0.60f)
             }
         }
     }
