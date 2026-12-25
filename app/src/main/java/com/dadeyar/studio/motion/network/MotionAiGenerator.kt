@@ -58,6 +58,7 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
               * "sfxCue": one of "whoosh", "pop", "marker", "click", "paper", "stamp", "chime".
               * "timeLabel": short time badge like "۲۳:۰۰" or "۰۷:۳۰" ONLY when v2Style is NIGHT_TO_DAWN (otherwise "").
               * Keep copy ultra-concise for crisp motion graphics: headline <= 7 words, subheadline <= 10 words, each card title <= 5 words, card subtitle <= 8 words, 0 emojis inside headlines or card titles.
+              * Pacing & Action Beats: NEVER write long 12-15s monologue slides! Keep each shot punchy (target 4.5 to 7.0 seconds, 1-2 crisp sentences in narrationText). Give EVERY shot 3 to 4 cards whose titles/badges represent sequential action beats matching what the speaker says so the live motion dock & spotlight choreography visibly advance with the voiceover!
               * For the opening shot (index 0), favor HERO_HOOK. For the closing shot (index ${targetScenes - 1}), favor OUTRO_CTA.
               * When autoMix is false, keep v2Style fixed to "${currentProject.v2Style.name}".
             """.trimIndent()
@@ -87,12 +88,12 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
                   "highlightWord": "1-2 key words from headline",
                   "sfxCue": "whoosh | pop | marker | click | paper | stamp | chime",
                   "timeLabel": "",
-                  "narrationText": "natural spoken Iranian Persian narration (2-3 crisp sentences)",
+                  "narrationText": "natural spoken Iranian Persian narration (1-2 crisp energetic sentences)",
                   "captions": ["short subtitle line 1", "short subtitle line 2"],
                   "cards": [
-                    {"title": "short title (max 5 words)", "subtitle": "short desc (max 8 words)", "badge": "جدید", "iconText": ""}
+                    {"title": "beat action title (max 5 words)", "subtitle": "short desc (max 8 words)", "badge": "گام ۱", "iconText": ""}
                   ],
-                  "durationSec": 6.0
+                  "durationSec": 5.5
                 }
               ]
             }
@@ -101,7 +102,7 @@ class MotionAiGenerator(private val aiService: AiProviderService) {
             - Pick diverse "template" values from: [$allTemplateNames]
             - Pick matching visual "theme" from: [$allThemeNames]
             - Pick "transitionStyle" from: [$allTransitions]
-            - For each scene, provide 2 to 4 crisp cards unless the layout is HERO_HOOK or OUTRO_CTA (which use 1-3 cards).
+            - Provide 3 to 4 sequential beat cards per scene (OUTRO_CTA may use 1-2 cards) so the visual stage animates new actions throughout the entire voiceover.
             $v2Direction
             - $voiceDirection
         """.trimIndent()

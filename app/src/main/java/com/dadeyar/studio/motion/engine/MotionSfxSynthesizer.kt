@@ -53,14 +53,26 @@ object MotionSfxSynthesizer {
                 addPop(leftBuf, rightBuf, start + 0.36f + c * 0.28f, 460f + c * 90f, 0.08f)
             }
 
+            // 3b. Gentle mid-shot beat pops aligned with live action dock on longer shots (> 6s)
+            val sceneDur = (entry.endSec - entry.startSec).coerceAtLeast(0f)
+            if (sceneDur >= 6.0f) {
+                var beatT = 2.8f
+                var beatIdx = 0
+                while (beatT < sceneDur - 1.2f && beatIdx < 5) {
+                    addPop(leftBuf, rightBuf, start + beatT, 520f + (beatIdx % 3) * 85f, 0.055f)
+                    beatT += 2.8f
+                    beatIdx++
+                }
+            }
+
             // 4. Optional signature cue (stamp / click / chime)
             when {
                 cue == "stamp" || style == MotionV2Style.VINTAGE_EDITORIAL ->
-                    addStampThud(leftBuf, rightBuf, start + 1.05f, 0.16f)
+                    addStampThud(leftBuf, rightBuf, start + (sceneDur * 0.34f).coerceIn(0.8f, 2.2f), 0.16f)
                 cue == "click" || idx == timeline.entries.lastIndex -> {
-                    addClick(leftBuf, rightBuf, start + 1.55f, 0.16f)
+                    addClick(leftBuf, rightBuf, start + 1.45f, 0.16f)
                     if (idx == timeline.entries.lastIndex) {
-                        addChime(leftBuf, rightBuf, start + 1.62f, floatArrayOf(523.25f, 659.25f, 783.99f), 0.11f, 0.85f)
+                        addChime(leftBuf, rightBuf, start + 1.54f, floatArrayOf(523.25f, 659.25f, 783.99f), 0.11f, 0.85f)
                     }
                 }
                 cue == "chime" ->
